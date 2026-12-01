@@ -228,6 +228,11 @@ import SwiftUI
     let dreamPrompt = DreamR.prompt(index: dreamIndex, batch: [(path: "knowledge/tea.md", raw: "# Tea\n")])
     precondition(dreamPrompt.contains("branch:") && dreamPrompt.contains("## Related") && dreamPrompt.contains("=== knowledge/tea.md ==="))
     precondition(DreamR.Frequency.weekly.interval == 7 * 86_400 && DreamR.Frequency.onDemand.interval == nil)
+    // No new note is named for a date.
+    let datedReply = ##"{"summary": "x", "notes": [{"path": "journal/2026-11-28.md", "content": "# 2026-11-28"}, {"path": "knowledge/sailing.md", "content": "# Sailing"}]}"##
+    let datedPlan = try Reorganizer.parse(datedReply, notes: [], existing: [])
+    precondition(datedPlan.changes.map { $0.path } == ["knowledge/sailing.md"] && datedPlan.skipped == ["journal/2026-11-28.md"])
+    precondition(DreamR.prompt(index: "", batch: []).contains("A date is never a category"))
 
     // Asking WavR AIs to compare their memories with the atlas.
     let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")

@@ -99,11 +99,12 @@ fn rank(name: &str) -> usize {
 pub fn branch_path(raw: &str) -> String {
     raw.split(['/', '>', '›'])
         .map(literal)
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.is_empty() && !is_date_like(p))
         .take(3)
         .collect::<Vec<_>>()
         .join(" / ")
 }
+pub use editr_core::map::is_date_like;
 /// The `### ` sub-branch name of a line, if it is one.
 pub fn sub_heading(line: &str) -> Option<&str> {
     line.strip_prefix("### ").map(str::trim)
@@ -274,7 +275,10 @@ impl Doc {
     /// Append a statement to a group, inside a `### ` sub-branch when one is named. A missing
     /// sub-branch is created at the end of the group; statements without one stay above them.
     pub fn append_in(&mut self, group: Group, sub: Option<&str>, line: String) {
-        let sub = sub.map(literal).filter(|s| !s.is_empty());
+        // A date is never a sub-branch; the statement's tag keeps its date.
+        let sub = sub
+            .map(literal)
+            .filter(|s| !s.is_empty() && !is_date_like(s));
         let titled = group.is_none();
         let lines = self.lines_mut(group);
         // In the opening passage, statements go below the `# Title` line.
@@ -492,9 +496,19 @@ pub struct Effective {
     pub merged: Vec<Uuid>,
 }
 pub fn effective(s: &Store, path: &str, waiting: &[Pending]) -> Result<Effective> {
+    effective_with(s, path, waiting, s.config.write_mode == "approval")
+}
+/// Like [`effective`], building on pending proposals whenever `staging`, as changes that are
+/// always reviewed do, whatever the write mode.
+pub fn effective_with(
+    s: &Store,
+    path: &str,
+    waiting: &[Pending],
+    staging: bool,
+) -> Result<Effective> {
     let current = s.raw(path)?;
     let base = current.as_ref().map(|c| hash(c.as_bytes()));
-    if s.config.write_mode == "approval" {
+    if staging {
         let matching: Vec<_> = waiting
             .iter()
             .filter(|p| p.target == path && p.base == base)

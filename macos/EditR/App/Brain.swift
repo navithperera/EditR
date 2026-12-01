@@ -507,6 +507,27 @@ enum Sheet: String, Identifiable {
     }
   }
   /// Check the vault. With `stageFixes`, also stage proposals for the problems a rule can fix.
+  /// Tidy Up: stage the note-format upgrade, including re-filing anything filed under a date,
+  /// then show the suggested changes in the Review Queue. Returns a sentence for the owner.
+  @discardableResult func tidyUp() async -> String {
+    struct Migration: Decodable { struct Staged: Decodable { let path: String }; let staged: [Staged] }
+    do {
+      let result = try await engine.run(["migrate"] + guardArgs, as: Migration.self)
+      let notes = Set(result.staged.map(\.path)).count
+      await refresh()
+      guard notes > 0 else {
+        status = "Your notes are already tidy."
+        return status
+      }
+      area = .review
+      status = "Suggested changes to \(notes) \(notes == 1 ? "note" : "notes"). Review them in the Review Queue; nothing changes until you approve."
+      return status
+    } catch {
+      self.error = error.localizedDescription
+      return error.localizedDescription
+    }
+  }
+
   func audit(stageFixes: Bool = false) {
     struct Report: Decodable {
       struct Staged: Decodable { let path: String }

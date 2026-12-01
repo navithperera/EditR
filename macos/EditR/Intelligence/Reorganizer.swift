@@ -32,6 +32,11 @@ enum Reorganizer {
   /// Apple Intelligence's context is small; larger requests go to another AI.
   static let appleLimit = 9000
 
+  /// A name that is only a date, such as 2026-11-28, 2026-03 or 2026. Matches the engine's rule.
+  static func isDateLike(_ name: String) -> Bool {
+    name.range(of: #"^\d{4}([-_./]\d{1,2}){0,2}$"#, options: .regularExpression) != nil
+  }
+
   static func hash(_ text: String) -> String {
     SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
   }
@@ -52,6 +57,7 @@ enum Reorganizer {
       exactly as written, on the same line as its fact.
       - Notes live in profile/, projects/, knowledge/ or journal/ with lowercase-hyphenated .md names. \
       New notes go in those folders too. Link related notes with [[note name]] where it helps.
+      - A date is never a category, branch, heading or note name; keep dates in each fact's tag.
       - Change, create or delete only these notes.
 
       Reply with one JSON object and nothing else:
@@ -91,7 +97,10 @@ enum Reorganizer {
         let content = item["content"] as? String, !seen.contains(path)
       else { continue }
       // Overwriting a note the AI wasn't shown would lose what's in it.
-      guard valid(path), chosen[path] != nil || !existing.contains(path) else {
+      // A new note is never named for a date.
+      let stem = (path as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "")
+      let dated = chosen[path] == nil && isDateLike(stem)
+      guard valid(path), !dated, chosen[path] != nil || !existing.contains(path) else {
         skipped.append(path)
         continue
       }

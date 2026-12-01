@@ -379,6 +379,8 @@ struct Overview: View {
             }
             Button("Check Memories", systemImage: "checklist") { brain.audit() }
             Button("Reorganize with AI", systemImage: "wand.and.sparkles") { brain.reorganize([]) }
+            Button("Tidy Up Notes", systemImage: "sparkles.rectangle.stack") { Task { await brain.tidyUp() } }
+              .help("File loose facts under categories and re-file anything filed under a date. You review every change.")
           }.editrButton().labelStyle(.titleAndIcon)
         }
         if !brain.status.isEmpty {

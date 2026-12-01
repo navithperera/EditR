@@ -80,10 +80,99 @@ fn default_branch(path: &str, kind: &str) -> Vec<String> {
 pub fn split_branch(raw: &str) -> Vec<String> {
     raw.split(['/', '>', '›'])
         .map(str::trim)
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.is_empty() && !is_date_like(p))
         .take(3)
         .map(str::to_owned)
         .collect()
+}
+
+/// A name that is only a date or a period, such as 2026, 2026-03, 2026-03-14, March 2026,
+/// 14 Mar 2026, Q1 2026, Week 12 or Summer 2026. Dates belong in statement tags, never as a
+/// category, branch, heading or note of their own.
+pub fn is_date_like(name: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "jan",
+        "january",
+        "feb",
+        "february",
+        "mar",
+        "march",
+        "apr",
+        "april",
+        "may",
+        "jun",
+        "june",
+        "jul",
+        "july",
+        "aug",
+        "august",
+        "sep",
+        "sept",
+        "september",
+        "oct",
+        "october",
+        "nov",
+        "november",
+        "dec",
+        "december",
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+        "h1",
+        "h2",
+        "week",
+        "wk",
+        "spring",
+        "summer",
+        "autumn",
+        "fall",
+        "winter",
+        "of",
+        "the",
+        "st",
+        "nd",
+        "rd",
+        "th",
+        "mon",
+        "monday",
+        "tue",
+        "tuesday",
+        "wed",
+        "wednesday",
+        "thu",
+        "thursday",
+        "fri",
+        "friday",
+        "sat",
+        "saturday",
+        "sun",
+        "sunday",
+        "fy",
+        "ay",
+    ];
+    let lower = name.trim().to_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let ordinal = |t: &str| {
+        let digits = t.trim_end_matches(|c: char| c.is_alphabetic());
+        !digits.is_empty()
+            && digits.chars().all(|c| c.is_ascii_digit())
+            && ["", "st", "nd", "rd", "th"].contains(&&t[digits.len()..])
+    };
+    !tokens.is_empty()
+        && tokens.iter().any(|t| t.chars().any(|c| c.is_ascii_digit()))
+        && tokens.iter().all(|t| {
+            (t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit()))
+                || ordinal(t)
+                || WORDS.contains(t)
+                || (t.len() <= 4
+                    && t.starts_with(['q', 'h', 'w'])
+                    && t[1..].chars().all(|c| c.is_ascii_digit()))
+                || (t.starts_with("fy") && t[2..].chars().all(|c| c.is_ascii_digit()))
+        })
 }
 
 /// Build the map. Profile sections come first in note order, then other branches as found.
@@ -108,15 +197,23 @@ pub fn build(db: &Connection) -> Result<Vec<Node>> {
         "SELECT heading, statements FROM note_subsections WHERE path = ? AND section = ? ORDER BY ord",
     )?;
     for (path, section, total) in sections {
-        let subs = sub_query
+        let mut subs = sub_query
             .query_map([&path, &section], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let place: Vec<String> = if path == PREFERENCES {
-            vec!["Preferences".into(), section.clone()]
+        // A date is never a branch: its statements show under the category itself.
+        subs.retain(|(sub, _)| !is_date_like(sub));
+        // Nor a category: a dated section shows under Other until Tidy Up re-files it.
+        let category = if is_date_like(&section) {
+            "Other".to_owned()
         } else {
-            vec![section.clone()]
+            section.clone()
+        };
+        let place: Vec<String> = if path == PREFERENCES {
+            vec!["Preferences".into(), category]
+        } else {
+            vec![category]
         };
         let node = root.at(&place);
         let direct = total - subs.iter().map(|(_, n)| n).sum::<i64>();
@@ -225,4 +322,40 @@ pub fn render(nodes: &[Node]) -> String {
         walk(&mut out, node, 0);
     }
     out
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::is_date_like;
+    #[test]
+    fn dates_are_not_categories() {
+        for d in [
+            "2026",
+            "2026-03",
+            "2026-03-14",
+            "March 2026",
+            "14 Mar 2026",
+            "Mar 14th, 2026",
+            "Q1 2026",
+            "Week 12",
+            "Summer 2026",
+            "2026/11/28",
+            "FY26",
+            "28 November",
+        ] {
+            assert!(is_date_like(d), "{d}");
+        }
+        for d in [
+            "MSc",
+            "Academics",
+            "May",
+            "Plans & goals",
+            "Web 3",
+            "Thesis 2",
+            "Projects",
+            "B2B",
+        ] {
+            assert!(!is_date_like(d), "{d}");
+        }
+    }
 }

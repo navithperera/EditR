@@ -119,7 +119,11 @@ checks = {
     "projects/garden-planner.md": "projects/garden-planner.md" in notes,
     "knowledge/people/priya.md": "knowledge/people/priya.md" in notes,
     "a Japanese or spaced repetition note": any("japanese" in p or "spaced" in p for p in notes),
-    "journal/2026-11-18.md": "journal/2026-11-18.md" in notes,
+    # A dated release joins the note it is about, keeping its date; a date is never a note.
+    "the EditR release is dated in the EditR note": "2026-11-18" in body("projects/editr.md")
+    and "shipped" in body("projects/editr.md").lower(),
+    "no note is named for a date": not any(
+        __import__("re").fullmatch(r"\d{4}(-\d{2}){0,2}", os.path.basename(p)[:-3]) for p in notes),
     "Priya links to EditR": "[[projects/editr" in body("knowledge/people/priya.md"),
     "Priya sits under Relationships in the memory map": "branch: Relationships / "
     in notes.get("knowledge/people/priya.md", ""),
@@ -132,15 +136,9 @@ if expect_gemini:
     checks["Swift examples preference"] = "swift" in body("profile/preferences.md")
 expected = {
     "profile/core.md", "profile/preferences.md", "projects/editr.md", "projects/garden-planner.md",
-    "knowledge/people/priya.md", "journal/2026-11-18.md",
+    "knowledge/people/priya.md",
 }
-# A journal entry for a date the exports state is a legitimate place for a dated change.
-stated = "".join(f.read_text() for f in __import__("pathlib").Path(__file__).parent.glob("fixtures/*.md"))
-extra = sorted(
-    p for p in notes
-    if p not in expected and "japanese" not in p and "spaced" not in p
-    and not (p.startswith("journal/") and os.path.basename(p)[:-3] in stated)
-)
+extra = sorted(p for p in notes if p not in expected and "japanese" not in p and "spaced" not in p)
 passed = sum(checks.values())
 missed = [name for name, ok in checks.items() if not ok]
 print(f"  score {passed}/{len(checks)}" + (f"; missed: {missed}" if missed else "")

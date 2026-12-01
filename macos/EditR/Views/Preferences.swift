@@ -227,21 +227,10 @@ private struct ChangeSettings: View {
       }
       Section("Maintenance") {
         LabeledContent {
-          Button("Tidy Up…") {
-            Task {
-              struct Migration: Decodable { struct Staged: Decodable { let path: String }; let staged: [Staged] }
-              do {
-                let result = try await brain.engine.run(["migrate"] + brain.guardArgs, as: Migration.self)
-                notice =
-                  result.staged.isEmpty
-                  ? "Your notes are already tidy."
-                  : "Suggested changes to \(result.staged.count) \(result.staged.count == 1 ? "note" : "notes"). Review them in the Review Queue."
-                await brain.refresh()
-              } catch { notice = error.localizedDescription }
-            }
-          }.disabled(brain.vault == nil)
+          Button("Tidy Up…") { Task { notice = await brain.tidyUp() } }
+            .disabled(brain.vault == nil)
         } label: {
-          titled("Tidy up older notes", "Puts loose profile facts under their categories and marks finished projects as completed. Every change waits in the Review Queue for you.")
+          titled("Tidy up older notes", "Puts loose profile facts under their categories, marks finished projects as completed, and re-files anything filed under a date (such as a journal day) into real categories, keeping each memory's date. Every change waits in the Review Queue for you.")
         }
         LabeledContent {
           Button("Check Now") { Task { await brain.refresh() } }

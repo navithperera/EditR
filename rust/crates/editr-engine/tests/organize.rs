@@ -63,7 +63,6 @@ fn organizes_imports_into_the_memory_structure() {
     assert_eq!(
         targets,
         [
-            "journal/2026-11-18.md",
             "knowledge/people/priya.md",
             "knowledge/spaced-repetition-helps-alex.md",
             "profile/core.md",
@@ -145,8 +144,13 @@ fn organizes_imports_into_the_memory_structure() {
             && priya.contains("branch: Relationships / Mentors"),
         "{priya}"
     );
-    let journal = fs::read_to_string(vault.join("journal/2026-11-18.md")).unwrap();
-    assert!(journal.contains("[[projects/editr|EditR]]"), "{journal}");
+    // The dated event joined the EditR note with its date in the tag; no date note exists.
+    assert!(!vault.join("journal/2026-11-18.md").exists());
+    let editr = fs::read_to_string(vault.join("projects/editr.md")).unwrap();
+    assert!(
+        editr.contains("Shipped EditR 0.2.0.") && editr.contains("2026-11-18"),
+        "{editr}"
+    );
     let links = call("atlas links", json!({}));
     assert!(
         links
@@ -223,7 +227,10 @@ fn organizes_imports_into_the_memory_structure() {
     );
     let prefs = fs::read_to_string(vault.join("profile/preferences.md")).unwrap();
     assert!(
-        prefs.contains("## Writing style\n\n- Prefers British spelling.")
+        prefs.find("## Writing style").unwrap() < prefs.find("- Prefers British spelling.").unwrap()
+            && prefs.find("- Prefers British spelling.").unwrap() < prefs.find("## Formatting").unwrap()
+            // A preference without a category goes where its words say.
+            && prefs.find("## Writing style").unwrap() < prefs.find("- Wants British spelling").unwrap()
             && prefs.find("## Other").unwrap() < prefs.find("- Prefers short replies.").unwrap(),
         "{prefs}"
     );

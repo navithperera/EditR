@@ -4,7 +4,7 @@
 //! where it lives and writes it deterministically: it routes facts to notes, keeps provenance,
 //! moves replaced facts under `## History`, links related notes, and stages one proposal per note.
 use crate::dates::stamp;
-use crate::note::{Doc, PREFERENCE_SECTIONS, PROFILE_SECTIONS, effective, heading, pending, stage};
+use crate::note::{Doc, PREFERENCE_SECTIONS, PROFILE_SECTIONS, effective, heading, pending};
 use anyhow::{Result, ensure};
 use editr_core::provenance::{self, Record};
 use editr_core::storage::{Store, today};
@@ -334,8 +334,39 @@ const ABOUT_OWNER: [&str; 22] = [
 fn route(f: &Fact, known: &[(String, String)]) -> (String, String, &'static str) {
     let mut k = kind(f);
     let subject = f.subject.as_deref().unwrap_or("").trim().to_lowercase();
-    if k == "journal" && !f.when().is_some_and(|d| d.len() == 10) {
-        // An imported event without a day is background, not something that happened today.
+    // A date is never a note or category: a dated event is filed by what it is about, and its
+    // statement's tag keeps the date. About nothing in particular, it belongs to the owner.
+    let subject = if crate::note::is_date_like(&subject) {
+        String::new()
+    } else {
+        subject
+    };
+    if k == "journal" {
+        if subject.is_empty()
+            && let Some(topic) = f.related.as_ref().and_then(|r| r.first())
+        {
+            let mut g = f.clone();
+            g.subject = Some(topic.clone());
+            return route(&g, known);
+        }
+        // An event about something that already has a note joins that note.
+        let key = slug(&subject);
+        if !key.is_empty()
+            && let Some((p, t)) = known
+                .iter()
+                .find(|(p, t)| t.eq_ignore_ascii_case(&subject) || stem(p) == key)
+        {
+            let k = if p.starts_with("projects/") {
+                "project"
+            } else if p.starts_with("knowledge/people/") {
+                "person"
+            } else {
+                "knowledge"
+            };
+            if !p.starts_with("journal/") && !p.starts_with("profile/") {
+                return (p.clone(), t.clone(), k);
+            }
+        }
         k = if OWNER.contains(&subject.as_str()) || subject.is_empty() {
             "profile"
         } else {
@@ -358,10 +389,6 @@ fn route(f: &Fact, known: &[(String, String)]) -> (String, String, &'static str)
     match k {
         "profile" => ("profile/core.md".into(), "Core profile".into(), k),
         "preference" => ("profile/preferences.md".into(), "Preferences".into(), k),
-        "journal" => {
-            let day = f.when().filter(|d| d.len() == 10).unwrap_or_else(today);
-            (format!("journal/{day}.md"), day, k)
-        }
         _ => {
             let mut subject = f.subject.as_deref().unwrap_or("").trim().to_owned();
             if GENERIC.contains(&subject.to_lowercase().as_str()) || slug(&subject).is_empty() {
@@ -448,7 +475,15 @@ fn section_for(f: &Fact, kind: &str) -> Option<String> {
         .section
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty() && !crate::note::is_date_like(s));
+    // A profile fact without a section goes where its words say, not under Other.
+    let inferred = (kind == "profile" || kind == "preference") && wanted.is_none();
+    if inferred {
+        return Some(heading(crate::sections::classify(
+            &f.claim,
+            kind == "preference",
+        )));
+    }
     let allowed: &[&str] = match kind {
         "profile" => &PROFILE_SECTIONS,
         "preference" => &PREFERENCE_SECTIONS,
@@ -503,9 +538,9 @@ pub fn single_facts(f: Fact) -> Vec<Fact> {
         .collect()
 }
 
-/// File what an agent learned in a session as one dated journal entry, through the same path
-/// as other facts: `journal/<date>.md`, under a section named for the agent, with Related links
-/// to the notes the session was about.
+/// File what an agent learned in a session, through the same path as other facts: each item
+/// goes into the note for the topic it is about (or the owner's profile, under the category its
+/// words suggest), dated by the session in its statement's tag. A date is never a note.
 pub fn save_session(
     s: &Store,
     source: &str,
@@ -535,28 +570,32 @@ pub fn save_session(
         !lines.is_empty(),
         "Write at least one thing the session established"
     );
-    let label = {
-        let name = source.trim();
-        let mut c = name.chars();
-        c.next()
-            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-            .unwrap_or_default()
-    };
     let facts = lines
         .into_iter()
-        .map(|claim| Fact {
-            kind: Some("journal".into()),
-            claim,
-            effective: Some(day.clone()),
-            section: Some(format!("{label} session")),
-            related: Some(topics.to_vec()),
-            conversation: conversation.map(str::to_owned),
-            ..Default::default()
+        .map(|claim| {
+            // The topic this item names, else the session's only topic, else the owner.
+            let own = format!(" {} ", norm(&claim));
+            let about = topics
+                .iter()
+                .find(|t| !norm(t).is_empty() && own.contains(&format!(" {} ", norm(t))))
+                .or(if topics.len() == 1 {
+                    topics.first()
+                } else {
+                    None
+                })
+                .cloned();
+            Fact {
+                kind: Some("journal".into()),
+                claim,
+                effective: Some(day.clone()),
+                learned: Some(day.clone()),
+                related: Some(about.into_iter().chain(topics.iter().cloned()).collect()),
+                conversation: conversation.map(str::to_owned),
+                ..Default::default()
+            }
         })
         .collect();
-    let mut result = apply(s, source, facts)?;
-    result["path"] = json!(format!("journal/{day}.md"));
-    Ok(result)
+    apply(s, source, facts)
 }
 
 /// Give facts without their own conversation the import's conversation ID or title.
@@ -599,11 +638,18 @@ pub fn plan(s: &Store, facts: &[Fact]) -> Result<Value> {
 
 /// Write facts into their notes. Each note changes once; Approval Queue stages one proposal.
 pub fn apply(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
+    apply_with(s, source, facts, false)
+}
+/// Like [`apply`], but always staged for the owner's review, whatever the write mode.
+pub fn apply_for_review(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
+    apply_with(s, source, facts, true)
+}
+fn apply_with(s: &Store, source: &str, facts: Vec<Fact>, review: bool) -> Result<Value> {
     let source = slug(source);
     ensure!(!source.is_empty(), "Name the AI the memories came from");
     let known = titles(s)?;
     let waiting = pending(s)?;
-    let approval = s.config.write_mode == "approval";
+    let approval = review || s.config.write_mode == "approval";
     let mut groups: BTreeMap<String, (String, &'static str, Vec<Fact>)> = BTreeMap::new();
     let mut order = vec![];
     // Notes this import creates count as known, so later facts about them join them.
@@ -640,7 +686,7 @@ pub fn apply(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
     // Every current statement in the vault, to catch the same fact filed elsewhere.
     let mut vault: Vec<(String, String)> = vec![];
     for (path, _) in &known {
-        if let Some(doc) = effective(s, path, &waiting)
+        if let Some(doc) = crate::note::effective_with(s, path, &waiting, approval)
             .ok()
             .and_then(|e| e.text)
             .and_then(|t| Doc::read(&t).ok())
@@ -666,7 +712,7 @@ pub fn apply(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
     for path in order {
         let (title, k, facts) = &groups[&path];
         let result = (|| -> Result<Option<Value>> {
-            let before = effective(s, &path, &waiting)?;
+            let before = crate::note::effective_with(s, &path, &waiting, approval)?;
             let mut doc = match &before.text {
                 Some(t) => Doc::read(t)?,
                 None => Doc::fresh(&path, title, k)?,
@@ -908,7 +954,8 @@ pub fn apply(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
                     "memories"
                 }
             );
-            let outcome = stage(s, &path, &before, &text, &source, &reason)?;
+            let outcome =
+                crate::note::stage_as(s, &path, &before, &text, &source, &reason, review)?;
             let current = &before.current;
             Ok(Some(json!({
                 "path": path, "title": title,
@@ -1040,9 +1087,16 @@ mod tests {
         );
         let mut j = fact("journal", "EditR", "Shipped");
         j.date = Some("2026-11-18".into());
-        assert_eq!(route(&j, &known).0, "journal/2026-11-18.md");
+        // A dated event joins the note it is about; the date stays in its tag, never a note.
+        assert_eq!(route(&j, &known).0, "projects/editr.md");
         j.date = Some("2026-11".into());
-        assert_eq!(route(&j, &known).0, "knowledge/editr.md");
+        assert_eq!(route(&j, &known).0, "projects/editr.md");
+        let mut day = fact("journal", "2026-11-18", "Went hiking.");
+        day.date = Some("2026-11-18".into());
+        assert_eq!(route(&day, &known).0, "profile/core.md");
+        let mut about = fact("journal", "", "Fixed the release script.");
+        about.related = Some(vec!["EditR".into()]);
+        assert_eq!(route(&about, &known).0, "projects/editr.md");
         assert_eq!(
             route(&fact("person", "The owner", "x"), &known).0,
             "profile/core.md"

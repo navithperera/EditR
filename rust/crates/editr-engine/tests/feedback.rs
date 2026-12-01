@@ -837,18 +837,25 @@ fn a_session_summary_is_one_call() {
                "topics": ["Case competition"]}),
     );
     let today = editr_core::storage::today();
-    let path = format!("journal/{today}.md");
-    assert_eq!(result["path"], path);
+    // Filed in the note for the session's topic, dated in each statement's tag: no date note.
+    let path = "projects/case-competition.md";
     assert_eq!(result["new"], 2, "{result}");
-    let entry = v.read(&path);
-    assert!(entry.contains(&format!(
-        "## Claude session\n\n- Decided to submit the thesis in June 2027. _(claude · effective {today})_\n- Will ask Iris to review chapter 2."
-    )), "{entry}");
-    assert!(entry.contains("[[projects/case-competition|Case competition]]"));
+    assert!(v.read(&format!("journal/{today}.md")).is_empty());
+    let entry = v.read(path);
+    assert!(
+        entry.contains("- Decided to submit the thesis in June 2027. _(claude"),
+        "{entry}"
+    );
+    assert!(
+        entry.contains("- Will ask Iris to review chapter 2."),
+        "{entry}"
+    );
+    assert!(entry.contains(&today), "{entry}");
     // Saving the same summary again changes nothing.
     let again = call(
         "session save",
-        json!({"source_ai": "claude", "summary": "Decided to submit the thesis in June 2027."}),
+        json!({"source_ai": "claude", "summary": "Decided to submit the thesis in June 2027.",
+               "topics": ["Case competition"]}),
     );
     assert_eq!(again["duplicate"], 1);
     let records = call("provenance", json!({"path": path}));
@@ -1112,5 +1119,61 @@ fn wavr_chats_are_saved_and_organized() {
             json!({"content": json!({"title": "x", "posts": []}).to_string()})
         )
         .contains("nothing in this chat")
+    );
+}
+
+/// A date is never a category, branch or note. Tidy Up moves dated map places, dated profile
+/// headings and notes named for a date into real categories, and stages every change.
+#[test]
+fn tidy_up_refiles_dates_into_categories() {
+    let v = Vault::open("dated", "direct");
+    let result = call("migrate", json!({}));
+    let staged = result["staged"].as_array().unwrap();
+    assert!(!staged.is_empty(), "{result}");
+    // Nothing changes until the owner approves, even in direct mode.
+    assert!(v.read("journal/2026-11-28.md").contains("sail"));
+    for p in call("proposals list", json!({})).as_array().unwrap() {
+        call("proposals approve", json!({"id": p["proposal_id"]}));
+    }
+    // The dated note is gone; its statements joined real notes with their dates kept.
+    assert!(v.read("journal/2026-11-28.md").is_empty());
+    let project = v.read("projects/tide-gauge-viewer.md");
+    assert!(
+        project.contains("Shipped the tide-gauge viewer's first release.")
+            && project.contains("2026-11-28"),
+        "{project}"
+    );
+    assert!(
+        project.contains("branch: Projects / Software") && !project.contains("2026 /"),
+        "{project}"
+    );
+    let core = v.read("profile/core.md");
+    assert!(
+        core.contains("Started learning to sail.") && core.contains("personal"),
+        "{core}"
+    );
+    assert!(
+        !core.contains("### 2025") && !core.contains("## March 2026"),
+        "{core}"
+    );
+    assert!(
+        core.contains("- Finished a diving course.") && core.contains("- Moved to Porto."),
+        "{core}"
+    );
+    // The map shows categories, never dates.
+    let map = call("map read", json!({}));
+    let text = map.to_string();
+    assert!(
+        !text.contains("\"2026\"")
+            && !text.contains("2026-11-28\",\"children")
+            && !text.contains("March 2026"),
+        "{text}"
+    );
+    // A second Tidy Up finds nothing left to do.
+    assert!(
+        call("migrate", json!({}))["staged"]
+            .as_array()
+            .unwrap()
+            .is_empty()
     );
 }

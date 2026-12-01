@@ -91,6 +91,9 @@ private struct MemoryCommands: Commands {
         .keyboardShortcut("k")
       Button("Share with Other AIs", systemImage: "arrow.left.arrow.right") { if Brain.shared.vault != nil { Brain.shared.sheet = .bridge } }
         .keyboardShortcut("b", modifiers: [.command, .shift])
+      Button("Tidy Up Notes", systemImage: "sparkles.rectangle.stack") {
+        if Brain.shared.vault != nil { Task { await Brain.shared.tidyUp() } }
+      }
       Button("Dream Now", systemImage: "moon.stars") {
         if Brain.shared.vault != nil { Brain.shared.dreamr.start(Brain.shared) }
       }.disabled(brain.dreamr.running)

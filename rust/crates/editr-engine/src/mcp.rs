@@ -292,7 +292,7 @@ impl Brain {
         call("provenance", json!(a), &peer).await
     }
     #[tool(
-        description = "At the end of a session, save a dated summary of what you learned in one call. Files it in journal/YYYY-MM-DD.md under a section named for you, skips anything already recorded and links the topics. File lasting facts about the owner with reconcile_memory_dump as well."
+        description = "At the end of a session, save what you learned in one call. Each item is filed in the note for the topic it is about, or the owner's profile, dated by the session; anything already recorded is skipped and the topics are linked. Dates are never notes or categories."
     )]
     async fn save_session(
         &self,
