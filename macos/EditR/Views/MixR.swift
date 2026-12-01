@@ -504,7 +504,8 @@ struct MixRMembers: View {
       Section {
         ForEach($session.roster) { $member in
           MixRMemberRow(member: $member, leads: session.roster.first(where: \.enabled)?.id == member.id,
-            lmModels: session.lmModels)
+            lmModels: session.lmModels, duplicate: { session.duplicate(member) },
+            remove: member.copy == nil ? nil : { session.remove(member) })
         }
         .onMove { session.roster.move(fromOffsets: $0, toOffset: $1) }
         let missing = session.lmModels.filter { m in !session.roster.contains { $0.engine == .lmStudio && $0.model == m } }
@@ -519,7 +520,7 @@ struct MixRMembers: View {
         Text("Council")
       } footer: {
         Text(
-          "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. EditR runs each AI itself, with no access to your files"
+          "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. Add Another seats a second copy of the same AI, with its own model and effort. EditR runs each AI itself, with no access to your files"
             + (session.tools.isEmpty ? ". Install Claude Code, Codex or Antigravity to add them." : ".")
         ).editrFont(.caption)
       }
@@ -532,6 +533,9 @@ private struct MixRMemberRow: View {
   @Binding var member: MixRMember
   let leads: Bool
   let lmModels: [String]
+  let duplicate: () -> Void
+  /// nil for an AI's first seat, which can be turned off but not removed.
+  let remove: (() -> Void)?
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
@@ -540,11 +544,24 @@ private struct MixRMemberRow: View {
         WavRAvatar(name: member.avatarName, onDevice: member.engine == .apple || member.engine == .lmStudio, size: 22)
         Text(member.name).editrFont(.headline).lineLimit(1)
         if member.engine == .claude || member.engine == .codex || member.engine == .gemini {
-          PermissionBadge(center: Brain.shared.permissions, name: member.engine == .codex ? "Codex" : member.engine == .gemini ? "Gemini" : member.name)
+          PermissionBadge(center: Brain.shared.permissions, name: member.engine == .codex ? "Codex" : member.engine == .gemini ? "Gemini" : member.baseName)
         }
         if leads {
           Image(systemName: "crown.fill").foregroundStyle(.yellow).help("Leads first")
         }
+        Spacer()
+        Button("Add Another", systemImage: "plus.square.on.square", action: duplicate)
+          .labelStyle(.iconOnly).buttonStyle(.borderless)
+          .help("Seat another copy of \(member.baseName) in the council")
+        if let remove {
+          Button("Remove", systemImage: "minus.circle", action: remove)
+            .labelStyle(.iconOnly).buttonStyle(.borderless)
+            .help("Remove \(member.name) from the council")
+        }
+      }
+      .contextMenu {
+        Button("Add Another", action: duplicate)
+        if let remove { Button("Remove", role: .destructive, action: remove) }
       }
       if member.engine != .apple {
         HStack(spacing: 6) {

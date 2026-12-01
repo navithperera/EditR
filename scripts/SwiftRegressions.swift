@@ -138,6 +138,19 @@ import SwiftUI
     precondition(spent.rounds == 1 && spent.stoppedBy == "usage", "\(spent.rounds) \(spent.stoppedBy)")
     precondition(MixRReview.parse("Looks fine.\n{\"score\": 5, \"ready\": true}") == MixRReview(contribution: "Looks fine.", score: 5, ready: true))
     precondition(MixRReview.parse("No JSON here").score == 3)
+    // MixR copies: several seats of one AI get distinct ids and names, and rosters saved
+    // before copies existed still load.
+    let first = MixRMember(engine: .claude, model: "opus", effort: "high")
+    var seated = [first, MixRMember(engine: .apple)]
+    let second = MixRSession.copy(of: first, in: seated)
+    seated.append(second)
+    let third = MixRSession.copy(of: second, in: seated)
+    seated.append(third)
+    precondition(Set(seated.map(\.id)).count == seated.count && Set(seated.map(\.name)).count == seated.count)
+    precondition(second.name == "Claude Opus #2" && third.name == "Claude Opus #3" && third.baseName == "Claude Opus")
+    let oldRoster = Data(#"[{"engine":"claude","model":"opus","effort":"high","enabled":true}]"#.utf8)
+    let restored = try JSONDecoder().decode([MixRMember].self, from: oldRoster)
+    precondition(restored.first == first)
 
     // Reorganize: only chosen notes may change or be deleted; new notes may be added.
     let chosen = [(path: "profile/alex.md", raw: "---\ntitle: Alex\n---\n# Alex\n- Likes tea.\n"),

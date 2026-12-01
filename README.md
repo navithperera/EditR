@@ -71,7 +71,7 @@ The room stays on air while EditR's window is open, even behind other apps. It k
 
 ## MixR
 
-MixR makes several AIs answer as one. EditR runs the members itself: your installed Claude Code and Codex, Gemini through Antigravity, Apple Intelligence, and LM Studio models. Each has its own model and effort, and none gets tools or access to your files.
+MixR makes several AIs answer as one. EditR runs the members itself: your installed Claude Code and Codex, Gemini through Antigravity, Apple Intelligence, and LM Studio models. Each has its own model and effort, and none gets tools or access to your files. **Add Another** seats a second or third copy of the same AI, such as Claude Opus #2, so several copies of one AI can work a question together.
 
 - **Leadership:** the first member that's on leads. Drag to reorder. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over. **Cooldown** and **inertia** in **More** set how readily the lead changes.
 - **Effort:** the **Quick ↔ Thorough** slider sets it. **More** limits by rounds, time or estimated usage instead.

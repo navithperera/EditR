@@ -10,8 +10,13 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
   var model = ""
   var effort = ""
   var enabled = true
-  var id: String { engine == .lmStudio ? "lmstudio:" + model : engine.rawValue }
-  var name: String {
+  /// nil for the first seat of an AI; 2, 3… for the extra copies the owner adds. The council
+  /// tells members apart by name, so each copy gets its own id and a "#2"-style name.
+  var copy: Int?
+  var id: String { (engine == .lmStudio ? "lmstudio:" + model : engine.rawValue) + (copy.map { "#\($0)" } ?? "") }
+  var name: String { baseName + (copy.map { " #\($0)" } ?? "") }
+  /// The AI's name without the copy number.
+  var baseName: String {
     switch engine {
     case .claude: model.isEmpty ? "Claude" : "Claude " + model.capitalized
     case .codex: model.isEmpty ? "Codex" : MixRCatalog.codexName(model)
@@ -96,7 +101,7 @@ struct CommandSeat: MixRSeat {
 }
 /// Apple Intelligence on this Mac. Its context window is small, so long prompts are shortened.
 struct AppleSeat: MixRSeat {
-  let name = "Apple Intelligence"
+  var name = "Apple Intelligence"
   func reply(_ prompt: String) async throws -> String {
     guard case .available = SystemLanguageModel.default.availability else {
       throw AICommand.Failure("Apple Intelligence isn't available on this Mac.")
@@ -197,9 +202,27 @@ struct LMStudioSeat: MixRSeat {
       let kind: AICommand.Kind = m.engine == .claude ? .claude : m.engine == .codex ? .codex : .gemini
       guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
       return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort)
-    case .apple: return AppleSeat()
+    case .apple: return AppleSeat(name: m.name)
     case .lmStudio: return LMStudioSeat(name: m.name, model: m.model)
     }
+  }
+
+  /// Add another seat for the same AI right after it, with the next free copy number.
+  func duplicate(_ member: MixRMember) {
+    guard let i = roster.firstIndex(where: { $0.id == member.id }) else { return }
+    roster.insert(Self.copy(of: member, in: roster), at: i + 1)
+  }
+  /// A new copy of a member, numbered after every seat of the same AI already in the roster.
+  static func copy(of member: MixRMember, in roster: [MixRMember]) -> MixRMember {
+    var twin = member
+    twin.copy = (roster.filter { $0.engine == member.engine }.map { $0.copy ?? 1 }.max() ?? 1) + 1
+    twin.enabled = true
+    return twin
+  }
+  /// Remove an extra copy. First seats stay, so the AI can still be turned back on.
+  func remove(_ member: MixRMember) {
+    guard member.copy != nil else { return }
+    roster.removeAll { $0.id == member.id }
   }
 
   /// Ask the council. WavR goes on air so the discussion can be followed there.
