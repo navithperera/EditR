@@ -166,6 +166,21 @@ import Combine
     precondition((try? Reorganizer.parse("no json", notes: chosen, existing: [])) == nil)
     precondition(ReorganizeSession.defaultChoice([]).member.engine == .apple)
 
+    // Gemini's models through Antigravity: one entry per model, with its effort levels.
+    let geminiList = AICommand.parseGeminiModels("""
+      Fetching available models...
+      gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)
+      gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)
+      gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)
+      gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)
+      gemini-4-flash\tGemini 4 Flash
+      """)
+    precondition(geminiList.map { $0.slug } == ["gemini-4-hydrogen", "gemini-4-flash"])
+    precondition(geminiList[0].name == "Gemini 4 Hydrogen" && geminiList[0].efforts == ["low", "medium", "high", "xhigh"])
+    precondition(geminiList[1].name == "Gemini 4 Flash" && geminiList[1].efforts.isEmpty)
+    precondition(MixRMember(engine: .gemini).name == "Gemini" && MixRMember(engine: .gemini).avatarName == "Gemini")
+    precondition(MixRCatalog.efforts(for: MixRMember(engine: .gemini)).contains("high"))
+
     // Asking WavR AIs to compare their memories with the atlas.
     let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")
     precondition(askText.hasPrefix("@Claude Code @Codex "))

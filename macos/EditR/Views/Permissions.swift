@@ -168,8 +168,9 @@ import SwiftUI
   /// Ask the same kind of AI that made the request, when it is installed, else any installed one.
   private static func explainWithApp(_ r: Request) async throws -> String {
     let tools = AICommand.installed()
-    guard let tool = tools.first(where: { $0.name == appName(r.app) }) ?? tools.first else {
-      throw ExplainError("No Claude Code or Codex command-line tool was found on this Mac.")
+    let same = tools.first { $0.name == appName(r.app) || (r.app == "antigravity" && $0.kind == .gemini) }
+    guard let tool = same ?? tools.first else {
+      throw ExplainError("No Claude Code, Codex or Antigravity command-line tool was found on this Mac.")
     }
     return try await AICommand.ask(tool, prompt(r), seconds: 120)
   }

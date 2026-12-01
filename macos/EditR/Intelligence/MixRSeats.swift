@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A council member as the owner sets it up: which AI, model and effort, and whether it takes part.
 struct MixRMember: Codable, Identifiable, Equatable, Sendable {
-  enum Engine: String, Codable, Sendable { case claude, codex, apple, lmStudio }
+  enum Engine: String, Codable, Sendable { case claude, codex, gemini, apple, lmStudio }
   var engine: Engine
   /// Empty means the AI's own default.
   var model = ""
@@ -15,6 +15,7 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
     switch engine {
     case .claude: model.isEmpty ? "Claude" : "Claude " + model.capitalized
     case .codex: model.isEmpty ? "Codex" : MixRCatalog.codexName(model)
+    case .gemini: model.isEmpty ? "Gemini" : MixRCatalog.geminiName(model)
     case .apple: "Apple Intelligence"
     case .lmStudio: String(model.split(separator: "/").last ?? Substring(model)).prefix(28).description
     }
@@ -23,6 +24,7 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
     switch engine {
     case .claude: "Claude"
     case .codex: "Codex"
+    case .gemini: "Gemini"
     case .apple: "Apple Intelligence"
     case .lmStudio: name
     }
@@ -53,10 +55,18 @@ enum MixRCatalog {
   static func codexName(_ slug: String) -> String {
     codexModels.first { $0.slug == slug }?.name ?? slug
   }
+  /// Gemini's models through Antigravity, read from `agy` when MixR opens.
+  nonisolated(unsafe) static var geminiModels: [(slug: String, name: String, efforts: [String])] = []
+  static func geminiName(_ slug: String) -> String {
+    geminiModels.first { $0.slug == slug }?.name ?? slug
+  }
   static func efforts(for member: MixRMember) -> [String] {
     switch member.engine {
     case .claude: claudeEfforts
     case .codex: codexModels.first { $0.slug == member.model }?.efforts ?? ["low", "medium", "high", "xhigh", "max"]
+    case .gemini:
+      (geminiModels.first { $0.slug == member.model } ?? geminiModels.first)?.efforts.nilIfEmpty
+        ?? ["low", "medium", "high", "xhigh", "max"]
     case .apple, .lmStudio: []
     }
   }
@@ -72,7 +82,7 @@ enum MixRCatalog {
   }
 }
 
-/// Claude Code or Codex, run by EditR with the member's model and effort.
+/// Claude Code, Codex or Gemini, run by EditR with the member's model and effort.
 struct CommandSeat: MixRSeat {
   let name: String
   let tool: AICommand.Tool
@@ -145,6 +155,9 @@ struct LMStudioSeat: MixRSeat {
     if let codex = tools.first(where: { $0.kind == .codex }) {
       MixRCatalog.codexModels = await AICommand.codexModels(codex)
     }
+    if let gemini = tools.first(where: { $0.kind == .gemini }) {
+      MixRCatalog.geminiModels = await AICommand.geminiModels(gemini)
+    }
     lmModels = await LMStudio.models()
     if roster.isEmpty {
       // A starting leader order, strongest first. Reorder it to match the benchmarks you trust.
@@ -155,10 +168,20 @@ struct LMStudioSeat: MixRSeat {
       if tools.contains(where: { $0.kind == .codex }) {
         start.append(MixRMember(engine: .codex, model: MixRCatalog.codexDefaultModel(), effort: "high"))
       }
+      if tools.contains(where: { $0.kind == .gemini }) { start.append(Self.newGemini()) }
       start += lmModels.prefix(2).map { MixRMember(engine: .lmStudio, model: $0, enabled: false) }
       start.append(MixRMember(engine: .apple))
       roster = start
+    } else if tools.contains(where: { $0.kind == .gemini }), !roster.contains(where: { $0.engine == .gemini }) {
+      // Gemini was installed, or MixR learned to run it, after the member list was made:
+      // add it after the other command-line AIs, where it would have started.
+      let after = roster.lastIndex { $0.engine == .claude || $0.engine == .codex }.map { $0 + 1 } ?? 0
+      roster.insert(Self.newGemini(), at: after)
     }
+  }
+  /// Gemini's default seat: the first model Antigravity lists, at high effort.
+  static func newGemini() -> MixRMember {
+    MixRMember(engine: .gemini, model: MixRCatalog.geminiModels.first?.slug ?? "", effort: "high")
   }
 
   /// The seats for the members that are on, in leader order.
@@ -168,8 +191,9 @@ struct LMStudioSeat: MixRSeat {
   /// The seat that runs one member, if its AI is on this Mac.
   func seat(for m: MixRMember) -> (any MixRSeat)? {
     switch m.engine {
-    case .claude, .codex:
-      guard let tool = tools.first(where: { $0.kind == (m.engine == .claude ? .claude : .codex) }) else { return nil }
+    case .claude, .codex, .gemini:
+      let kind: AICommand.Kind = m.engine == .claude ? .claude : m.engine == .codex ? .codex : .gemini
+      guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
       return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort)
     case .apple: return AppleSeat()
     case .lmStudio: return LMStudioSeat(name: m.name, model: m.model)
@@ -219,4 +243,9 @@ struct LMStudioSeat: MixRSeat {
     messages = []
     live = []
   }
+}
+
+extension Array {
+  /// nil for an empty array, so `??` can supply a fallback.
+  var nilIfEmpty: Self? { isEmpty ? nil : self }
 }

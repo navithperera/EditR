@@ -67,7 +67,7 @@ The room stays on air while EditR's window is open, even behind other apps. It k
 
 ## MixR
 
-MixR makes several AIs answer as one. EditR runs the members itself: your installed Claude Code and Codex, Apple Intelligence, and LM Studio models. Each has its own model and effort, and none gets tools or access to your files.
+MixR makes several AIs answer as one. EditR runs the members itself: your installed Claude Code and Codex, Gemini through Antigravity, Apple Intelligence, and LM Studio models. Each has its own model and effort, and none gets tools or access to your files.
 
 - **Leadership:** the first member that's on leads. Drag to reorder. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over. **Cooldown** and **inertia** in **More** set how readily the lead changes.
 - **Effort:** the **Quick ↔ Thorough** slider sets it. **More** limits by rounds, time or estimated usage instead.
@@ -76,7 +76,7 @@ MixR makes several AIs answer as one. EditR runs the members itself: your instal
 
 ## Security
 
-The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for MixR, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox. They see only what EditR sends them. The microphone is used only while you dictate.
+The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for MixR, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
 
 ## Build and verify
 

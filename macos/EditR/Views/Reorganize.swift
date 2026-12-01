@@ -382,6 +382,11 @@ private struct ReorganizeAIPicker: View {
             Picker("Model", selection: binding(\.model)) {
               ForEach(MixRCatalog.claudeModels, id: \.0) { Text($0.1).tag($0.0) }
             }
+          } else if member.engine == .gemini {
+            Picker("Model", selection: binding(\.model)) {
+              Text("Default").tag("")
+              ForEach(MixRCatalog.geminiModels, id: \.slug) { Text($0.name).tag($0.slug) }
+            }
           } else if member.engine == .codex {
             Picker("Model", selection: binding(\.model)) {
               Text("Default").tag("")
@@ -419,6 +424,10 @@ private struct ReorganizeAIPicker: View {
       list.append(session.choice?.member.engine == .codex ? session.choice!.member
         : MixRMember(engine: .codex, model: MixRCatalog.codexDefaultModel(), effort: "medium"))
     }
+    if mixr.tools.contains(where: { $0.kind == .gemini }) {
+      list.append(session.choice?.member.engine == .gemini ? session.choice!.member
+        : MixRMember(engine: .gemini, model: MixRCatalog.geminiModels.first?.slug ?? "", effort: "medium"))
+    }
     list.append(MixRMember(engine: .apple))
     list += mixr.lmModels.map { MixRMember(engine: .lmStudio, model: $0) }
     return list
@@ -427,6 +436,7 @@ private struct ReorganizeAIPicker: View {
     switch m.engine {
     case .claude: "Claude"
     case .codex: "Codex (ChatGPT)"
+    case .gemini: "Gemini (Antigravity)"
     case .apple: "Apple Intelligence (on this Mac)"
     case .lmStudio: "\(m.name) (LM Studio)"
     }

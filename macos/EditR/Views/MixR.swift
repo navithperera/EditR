@@ -392,7 +392,7 @@ struct MixRMembers: View {
       } footer: {
         Text(
           "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. EditR runs each AI itself, with no access to your files"
-            + (session.tools.isEmpty ? ". Install Claude Code or Codex to add them." : ".")
+            + (session.tools.isEmpty ? ". Install Claude Code, Codex or Antigravity to add them." : ".")
         ).font(.caption)
       }
     }
@@ -443,6 +443,11 @@ private struct MixRMemberRow: View {
         Button("Default") { member.model = "" }
         ForEach(MixRCatalog.codexModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
       }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which ChatGPT model Codex uses")
+    case .gemini:
+      Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.geminiName(member.model))) {
+        Button("Default") { member.model = "" }
+        ForEach(MixRCatalog.geminiModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
+      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which Gemini model Antigravity uses")
     case .lmStudio:
       Menu("Model: " + member.name) {
         ForEach(lmModels, id: \.self) { m in Button(m) { member.model = m } }
