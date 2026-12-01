@@ -27,13 +27,13 @@ struct NameSheet: View {
               ForEach(Self.kinds, id: \.0) { kind in
                 VStack(alignment: .leading) {
                   Text(kind.1)
-                  Text(kind.2).font(.caption).foregroundStyle(.secondary)
+                  Text(kind.2).editrFont(.caption).foregroundStyle(.secondary)
                 }.tag(kind.0)
               }
             }.pickerStyle(.radioGroup)
           }
         } header: {
-          Text(rename ? "Rename or move this note" : "New note").font(.title3.bold())
+          Text(rename ? "Rename or move this note" : "New note").editrFont(.title3, weight: .bold)
         } footer: {
           Text(
             rename
@@ -85,7 +85,7 @@ struct AuditFooter: View {
   let text: String
   var body: some View {
     if !text.isEmpty {
-      Text(text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+      Text(text).editrFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
     }
   }
 }
@@ -104,7 +104,7 @@ struct BridgeView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("Share Memories with Other AIs").font(.title2)
+        Text("Share Memories with Other AIs").editrFont(.title2)
         Spacer()
         Button("Done") { brain.sheet = nil }
       }
@@ -116,7 +116,7 @@ struct BridgeView: View {
       if tab == "Ask" {
         AskForMemories(room: brain.wavr)
       } else if tab == "Export Briefing" {
-        Text("Copy a summary of your memories and paste it into a chat with any AI, such as ChatGPT on the web.").font(.callout)
+        Text("Copy a summary of your memories and paste it into a chat with any AI, such as ChatGPT on the web.").editrFont(.callout)
         HStack {
           Text("Include").foregroundStyle(.secondary)
           ForEach(["profile", "projects", "knowledge", "journal"], id: \.self) { f in
@@ -129,13 +129,13 @@ struct BridgeView: View {
           }
         }
         HStack {
-          Text("Shorter").font(.caption).foregroundStyle(.secondary)
+          Text("Shorter").editrFont(.caption).foregroundStyle(.secondary)
           Slider(value: $tokens, in: 200...6000, step: 100)
-          Text("Longer").font(.caption).foregroundStyle(.secondary)
+          Text("Longer").editrFont(.caption).foregroundStyle(.secondary)
           Text("about \(Int(tokens) * 3 / 4) words").monospacedDigit().frame(width: 110, alignment: .trailing)
         }
         ScrollView {
-          Text(brief?.markdown ?? "").font(.system(.body, design: .monospaced)).textSelection(
+          Text(brief?.markdown ?? "").editrMono(.body).textSelection(
             .enabled
           ).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -153,14 +153,14 @@ struct BridgeView: View {
         }
       } else {
         HStack {
-          Text("1. Copy the prompt and send it to the other AI.  2. Paste its whole reply below.").font(.callout)
+          Text("1. Copy the prompt and send it to the other AI.  2. Paste its whole reply below.").editrFont(.callout)
           Spacer()
           Button("Copy Prompt", systemImage: "square.and.arrow.up.on.square") {
             brain.copy(Self.exportPrompt)
             brain.status = "Memory export prompt copied."
           }
         }
-        TextEditor(text: $raw).font(.system(.body, design: .monospaced))
+        TextEditor(text: $raw).editrMono(.body)
           .disabled(brain.importing)
         TextField("Conversation title or ID (optional)", text: $conversation)
           .disabled(brain.importing)
@@ -183,7 +183,7 @@ struct BridgeView: View {
               raw = ""
               conversation = ""
             }
-          }.buttonStyle(.glassProminent)
+          }.editrButton(.primary)
             // Every statement records which AI it came from, so an unknown export needs a choice.
             .disabled(source == "auto" && MemoryOrganizerService.detectSource(raw) == nil)
             .help(
@@ -240,7 +240,7 @@ struct SearchPalette: View {
               } label: {
                 VStack(alignment: .leading) {
                   Text(h.heading.map { $0.isEmpty ? h.title : "\(h.title) › \($0)" } ?? h.title)
-                  Text(h.snippet).font(.caption).foregroundStyle(.secondary)
+                  Text(h.snippet).editrFont(.caption).foregroundStyle(.secondary)
                 }
               }.buttonStyle(.plain).padding(4)
             }

@@ -95,7 +95,7 @@ struct SaveChatSheet: View {
             TextField("New project", text: $newProject, prompt: Text("Name the project"))
           }
         } header: {
-          Text(ending ? "Save this chat before ending?" : "Save this chat").font(.title3.bold())
+          Text(ending ? "Save this chat before ending?" : "Save this chat").editrFont(.title3, weight: .bold)
         } footer: {
           Text(
             (room.chatID != nil ? "This updates the chat you continued. " : "")
@@ -155,11 +155,11 @@ struct SavedChatView: View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 14) {
         VStack(alignment: .leading, spacing: 4) {
-          Text(chat.title).font(.system(size: 22, weight: .semibold))
+          Text(chat.title).editrFont(.title2, weight: .semibold)
           Text(
             [chat.project.isEmpty ? nil : chat.project, "\(chat.messages.count) messages",
              Self.when(chat.updated)].compactMap { $0 }.joined(separator: " · ")
-          ).font(.callout).foregroundStyle(.secondary)
+          ).editrFont(.callout).foregroundStyle(.secondary)
         }
         Spacer()
         ChatActions(chat: SavedChat(
@@ -168,7 +168,7 @@ struct SavedChatView: View {
         Button("Continue This Chat", systemImage: "antenna.radiowaves.left.and.right") {
           room.resume(chat)
           library.opened = nil
-        }.buttonStyle(.glassProminent).tint(.teal)
+        }.editrButton(.primary).tint(.teal)
           .help("Go on air with this chat's messages. Invite AIs again with the new room code.")
       }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
       Divider()
@@ -344,11 +344,11 @@ private struct ChatRow: View {
       Task { await library.open(chat.id) }
     } label: {
       VStack(alignment: .leading, spacing: 2) {
-        Text(chat.title).font(.headline).lineLimit(2)
+        Text(chat.title).editrFont(.headline).lineLimit(2)
         Text(
           ([chat.participants.joined(separator: ", ")].filter { !$0.isEmpty } + [SavedChatView.when(chat.updated)])
             .joined(separator: " · ")
-        ).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        ).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
       }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
     .buttonStyle(.plain)

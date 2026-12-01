@@ -12,7 +12,7 @@ private enum AtlasAction: String, Identifiable {
 struct MemoryAtlas: View {
   @EnvironmentObject private var brain: Brain
   @Environment(\.colorScheme) private var scheme
-  @AppStorage("accentRGB") private var accent = 0x288680
+  @Environment(\.theme) private var theme
   @Environment(\.openSettings) private var openSettings
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
   @AppStorage("atlasLayout") private var layout = AtlasLayout.orbit
@@ -28,7 +28,7 @@ struct MemoryAtlas: View {
   @State private var action: AtlasAction?
   @State private var message = ""
   @State private var queued = false
-  private var tint: Color { Color(atlasRGB: accent) }
+  private var tint: Color { theme.primary }
   private var current: NoteRow? { brain.notes.first { $0.path == brain.selection } }
   private func arrange() {
     graphNotes = brain.notes.sorted { $0.path < $1.path }
@@ -43,7 +43,7 @@ struct MemoryAtlas: View {
       header
       controls
       canvas
-      Text(layout.hint).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
         .padding(.horizontal, 4)
       if let n = current, let vault = brain.vault {
         inspector(n, vault: vault)
@@ -52,7 +52,7 @@ struct MemoryAtlas: View {
         HStack(spacing: 8) {
           Image(systemName: queued ? "tray.and.arrow.down" : "checkmark.circle")
             .foregroundStyle(queued ? Color.secondary : tint)
-          Text(message).font(.caption).textSelection(.enabled)
+          Text(message).editrFont(.caption).textSelection(.enabled)
           if queued { Button("Open Review Queue") { brain.area = .review }.buttonStyle(.link) }
           Spacer()
           Button {
@@ -60,7 +60,7 @@ struct MemoryAtlas: View {
           } label: {
             Image(systemName: "xmark")
           }.buttonStyle(.borderless).help("Dismiss")
-        }.font(.caption).padding(.horizontal, 4)
+        }.editrFont(.caption).padding(.horizontal, 4)
       }
     }.padding(20).frame(minWidth: 360)
       .onAppear { arrange() }
@@ -91,17 +91,17 @@ struct MemoryAtlas: View {
   private var header: some View {
     HStack(alignment: .center) {
       VStack(alignment: .leading, spacing: 2) {
-        Text("Memory Atlas").font(.system(size: 28, weight: .semibold, design: .rounded))
+        Text("Memory Atlas").editrFont(.largeTitle, weight: .bold)
         Text(
           "\(brain.notes.count) \(brain.notes.count == 1 ? "memory" : "memories") · \(links.count) \(links.count == 1 ? "link" : "links")"
-        ).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+        ).editrFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
       }
       Spacer()
       Button {
         action = .create
       } label: {
         Label("Add Memory", systemImage: "plus")
-      }.buttonStyle(.glassProminent).controlSize(.large)
+      }.editrButton(.primary).controlSize(.large)
         .keyboardShortcut("n", modifiers: [.command, .option])
         .help("Add a memory to the atlas (⌥⌘N)")
     }
@@ -114,7 +114,7 @@ struct MemoryAtlas: View {
       } else {
         Button(action: openAtlasSettings) {
           Label(layout.rawValue, systemImage: layout.symbol)
-        }.buttonStyle(.glass).help("Choose the atlas view in Settings › Memory Atlas")
+        }.editrButton().help("Choose the atlas view in Settings › Memory Atlas")
       }
       Spacer()
     }
@@ -149,11 +149,11 @@ struct MemoryAtlas: View {
         } description: {
           Text("Add a memory, or bring in what another AI knows about you with Share with Other AIs.")
         } actions: {
-          Button("Add Memory", systemImage: "plus") { action = .create }.buttonStyle(.glassProminent)
+          Button("Add Memory", systemImage: "plus") { action = .create }.editrButton(.primary)
         }
       } else if links.isEmpty {
         Text("Select a memory, then choose Connect to link it to another.")
-          .font(.callout).foregroundStyle(.secondary)
+          .editrFont(.callout).foregroundStyle(.secondary)
           .padding(.horizontal, 14).padding(.vertical, 8)
           .glassEffect(.regular, in: .capsule)
           .frame(maxHeight: .infinity, alignment: .top).padding(.top, 52)
@@ -207,7 +207,7 @@ struct MemoryAtlas: View {
         link
       }
     }
-    .font(.caption).padding(.horizontal, 12).padding(.vertical, 7)
+    .editrFont(.caption).padding(.horizontal, 12).padding(.vertical, 7)
     .glassEffect(.regular, in: .capsule)
   }
 
@@ -241,12 +241,12 @@ struct MemoryAtlas: View {
       HStack(alignment: .top, spacing: 10) {
         Circle().fill(MemoryKind.color(n.type)).frame(width: 10, height: 10).padding(.top, 6)
         VStack(alignment: .leading, spacing: 3) {
-          Text(n.title).font(.headline).lineLimit(1)
+          Text(n.title).editrFont(.headline).lineLimit(1)
           Button {
             NSWorkspace.shared.activateFileViewerSelecting([file])
           } label: {
             Label(n.path, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-          }.buttonStyle(.link).font(.caption).help("Reveal \(file.path) in Finder")
+          }.buttonStyle(.link).editrFont(.caption).help("Reveal \(file.path) in Finder")
         }
         Spacer(minLength: 8)
         HStack(spacing: 6) {
@@ -272,20 +272,17 @@ struct MemoryAtlas: View {
           } label: {
             Label("More", systemImage: "ellipsis")
           }.menuIndicator(.hidden).fixedSize().help("More actions")
-        }.buttonStyle(.glass).labelStyle(.titleAndIcon).controlSize(.regular)
+        }.editrButton().labelStyle(.titleAndIcon).controlSize(.regular)
       }
       if outgoing.isEmpty && incoming.isEmpty {
         Text("No links yet. Choose Connect to link this memory, or Add Branch to grow one from it.")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
       }
       linkRow("Links to", "arrow.up.right", outgoing, titles)
       linkRow("Linked from", "arrow.down.left", incoming, titles)
       OutlinePreview(note:n) { heading in outline = OpenOutline(note:n,heading:heading) }.id(n.path)
     }
-    .padding(14)
-    .background(
-      Color.primary.opacity(scheme == .dark ? 0.06 : 0.035),
-      in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .editrCard(padding: 14)
   }
 
   @ViewBuilder private func linkRow(
@@ -293,7 +290,7 @@ struct MemoryAtlas: View {
   ) -> some View {
     if !paths.isEmpty {
       HStack(alignment: .center, spacing: 8) {
-        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        Text(title).editrFont(.caption, weight: .semibold).foregroundStyle(.secondary)
           .frame(width: 74, alignment: .leading)
         ScrollView(.horizontal) {
           HStack(spacing: 6) {
@@ -307,7 +304,7 @@ struct MemoryAtlas: View {
                   Circle().fill(MemoryKind.color(note?.type ?? "")).frame(width: 6, height: 6)
                   Text(note?.title ?? (path as NSString).lastPathComponent).lineLimit(1)
                 }
-              }.buttonStyle(.bordered).controlSize(.small).help(path)
+              }.editrButton().controlSize(.small).help(path)
             }
           }
         }.scrollIndicators(.hidden)
@@ -377,11 +374,11 @@ private struct AtlasEditor: View {
     let connected = Set(outgoing)
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 10) {
-        Image(systemName: symbol).font(.title2).foregroundStyle(.tint)
+        Image(systemName: symbol).editrFont(.title2).foregroundStyle(.tint)
         VStack(alignment: .leading, spacing: 1) {
-          Text(operation.rawValue).font(.title2.bold())
+          Text(operation.rawValue).editrFont(.title2, weight: .bold)
           if operation != .create, let note {
-            Text(note.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(note.title).editrFont(.subheadline).foregroundStyle(.secondary).lineLimit(1)
           }
         }
       }
@@ -400,11 +397,11 @@ private struct AtlasEditor: View {
             LabeledContent("Branch of", value: note.title)
           }
           TextField("File", text: $path, prompt: Text(suggested))
-            .font(.system(.body, design: .monospaced))
+            .editrMono(.body)
         }.formStyle(.grouped).scrollDisabled(true).frame(height: 148)
       }
       if creating || operation == .edit {
-        Text(creating ? "Memory" : "Markdown and metadata").font(.subheadline.weight(.medium))
+        Text(creating ? "Memory" : "Markdown and metadata").editrFont(.subheadline, weight: .medium)
           .foregroundStyle(.secondary)
         TextEditor(text: $bodyText).font(operation == .edit ? .body.monospaced() : .body)
           .scrollContentBackground(.hidden).padding(6)
@@ -435,7 +432,7 @@ private struct AtlasEditor: View {
               Circle().fill(MemoryKind.color(n.type)).frame(width: 8, height: 8)
               VStack(alignment: .leading) {
                 Text(n.title)
-                Text(n.path).font(.caption).foregroundStyle(.secondary)
+                Text(n.path).editrFont(.caption).foregroundStyle(.secondary)
               }
             }.tag(n.path)
           }
@@ -459,7 +456,7 @@ private struct AtlasEditor: View {
         Label(
           approval ? "Approval Queue" : "Direct Edits",
           systemImage: approval ? "tray" : "square.and.pencil"
-        ).font(.caption).foregroundStyle(.secondary)
+        ).editrFont(.caption).foregroundStyle(.secondary)
           .help(
             approval
               ? "Changes wait in the Review Queue until you approve them."
@@ -469,7 +466,7 @@ private struct AtlasEditor: View {
         Button(confirmTitle) {
           Task { await save() }
         }.keyboardShortcut(.defaultAction).disabled(busy || !valid)
-          .buttonStyle(.glassProminent)
+          .editrButton(.primary)
           .tint(operation == .remove || (operation == .link && target == "") ? .red : nil)
       }
     }.padding(22).frame(minWidth: 500, minHeight: 240)

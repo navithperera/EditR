@@ -31,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 /// Every setting in one place, each with a plain explanation of what it does.
 struct Preferences: View {
   @EnvironmentObject var brain: Brain
+  @Environment(\.theme) private var theme
   @AppStorage("settingsPane") private var pane = SettingsPane.general.rawValue
   @State private var notice = ""
   var body: some View {
@@ -38,6 +39,8 @@ struct Preferences: View {
       List(SettingsPane.allCases, selection: Binding(get: { SettingsPane(rawValue: pane) ?? .general }, set: { pane = $0.rawValue })) { p in
         Label(p.title, systemImage: p.symbol).tag(p)
       }.navigationSplitViewColumnWidth(190)
+        .scrollContentBackground(theme.isNative ? .automatic : .hidden)
+        .background(theme.isNative ? Color.clear : theme.surface)
     } detail: {
       Group {
         switch SettingsPane(rawValue: pane) ?? .general {
@@ -51,25 +54,28 @@ struct Preferences: View {
         }
       }
       .formStyle(.grouped)
+      .editrCanvas()
       .navigationTitle((SettingsPane(rawValue: pane) ?? .general).title)
       .safeAreaInset(edge: .bottom) {
         if !notice.isEmpty {
-          Label(notice, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+          Label(notice, systemImage: "info.circle").editrFont(.callout).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 12)
         }
       }
     }
     .frame(width: 780, height: 560)
+    .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
+    .background(theme.isNative ? Color.clear : theme.canvas)
     .onChange(of: pane) { notice = "" }
     .task { await brain.refresh() }
   }
 }
 
 /// A label with a one-line explanation under it, for toggles and pickers.
-private func titled(_ title: String, _ detail: String) -> some View {
+@MainActor private func titled(_ title: String, _ detail: String) -> some View {
   VStack(alignment: .leading, spacing: 2) {
     Text(title)
-    Text(detail).font(.caption).foregroundStyle(.secondary)
+    Text(detail).editrFont(.caption).foregroundStyle(.secondary)
   }
 }
 
@@ -138,7 +144,7 @@ private struct FolderSettings: View {
         }
         if brain.vault?.is_cloud_synced == true {
           Label("This folder syncs with a cloud service, so it is backed up and available on your other devices.", systemImage: "icloud")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
         HStack {
           Button("Show in Finder", systemImage: "folder") {
@@ -164,7 +170,7 @@ private struct FolderSettings: View {
         }
       }
       Section {
-        TextEditor(text: $ignore).font(.system(.body, design: .monospaced)).frame(height: 110)
+        TextEditor(text: $ignore).editrMono(.body).frame(height: 110)
         HStack {
           Spacer()
           Button("Save Private List") {
@@ -278,10 +284,10 @@ private struct AISettings: View {
         Picker("AI app", selection: $client) {
           ForEach(Self.clients, id: \.self) { Text($0) }
         }
-        Text(instructions).font(.callout)
-        Text(snippet).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        Text(instructions).editrFont(.callout)
+        Text(snippet).editrMono(.caption).textSelection(.enabled)
           .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-          .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+          .editrField()
         HStack {
           Button("Copy Setup Code", systemImage: "doc.on.doc") {
             brain.copy(snippet)
@@ -342,7 +348,7 @@ private struct AtlasSettings: View {
     Form {
       Section {
         AtlasLayoutPicker(layout: $layout, title: "View")
-        Text(layout.hint).font(.caption).foregroundStyle(.secondary)
+        Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary)
       } footer: {
         Text("The Memory Atlas draws your memories as a map, grouped by category.")
       }
@@ -393,7 +399,7 @@ struct MenuUtility: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         HStack {
-          Text(brain.vault?.name ?? "EditR").font(.headline)
+          Text(brain.vault?.name ?? "EditR").editrFont(.headline)
           Spacer()
           WavRStatus(room: brain.wavr)
         }
@@ -407,7 +413,7 @@ struct MenuUtility: View {
           review
           Divider()
           VStack(alignment: .leading, spacing: 6) {
-            Text("Add a memory").font(.subheadline.bold())
+            Text("Add a memory").editrFont(.subheadline, weight: .bold)
             TextField("A thought or fact to remember…", text: $capture, axis: .vertical).lineLimit(1...4)
             HStack {
               Button("Add", systemImage: "apple.intelligence") {
@@ -446,7 +452,7 @@ struct MenuUtility: View {
                   Image(systemName: "doc.on.doc")
                 }.buttonStyle(.plain).help("Copy this memory")
               }
-              Text(h.snippet).lineLimit(2).font(.caption).foregroundStyle(.secondary)
+              Text(h.snippet).lineLimit(2).editrFont(.caption).foregroundStyle(.secondary)
             }
           }
           AuditFooter(text: brain.error.isEmpty ? brain.status : brain.error)
@@ -490,10 +496,10 @@ struct MenuUtility: View {
   @ViewBuilder private var review: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text("Waiting for your review").font(.subheadline.bold())
+        Text("Waiting for your review").editrFont(.subheadline, weight: .bold)
         Spacer()
         Text(brain.mode == "direct" ? "AI changes apply at once" : "AI changes need approval")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
           .help("Change this in Settings › AI Changes")
       }
       if brain.proposals.isEmpty {
@@ -501,7 +507,7 @@ struct MenuUtility: View {
       }
       ForEach(brain.proposals.prefix(3)) { p in
         VStack(alignment: .leading, spacing: 4) {
-          Text("\(p.source_ai) · \(p.target_path)").font(.caption).foregroundStyle(.secondary)
+          Text("\(p.source_ai) · \(p.target_path)").editrFont(.caption).foregroundStyle(.secondary)
           Button(p.title ?? p.reason) {
             if expanded == p.id {
               _ = preview.begin(nil)
@@ -522,7 +528,7 @@ struct MenuUtility: View {
             }
           }.buttonStyle(.link).help("Show what this change does")
           if expanded == p.id, let text = preview.result(for: p.id) {
-            Text(text).font(.system(.caption, design: .monospaced))
+            Text(text).editrMono(.caption)
           }
           HStack {
             Button("Approve", systemImage: "checkmark.circle") { brain.change(["proposals", "approve", "--id", p.id]) }
@@ -550,7 +556,7 @@ struct MenuUtility: View {
 struct MiniAtlas: View {
   @EnvironmentObject var brain: Brain
   @AppStorage("menuAtlasLayout") private var layout = AtlasLayout.orbit
-  @AppStorage("accentRGB") private var accent = 0x288680
+  @Environment(\.theme) private var theme
   @State private var graph = AtlasGeometry(notes: [], links: [], layout: .orbit)
   @State private var notes: [NoteRow] = []
   @State private var zoom = 1.0
@@ -562,18 +568,18 @@ struct MiniAtlas: View {
         if brain.notes.isEmpty {
           Text("No memories yet").foregroundStyle(.secondary)
         } else if layout == .map {
-          MemoryMapView(accent: Color(atlasRGB: accent), zoom: $zoom) { path, _ in open(path) }
+          MemoryMapView(accent: theme.primary, zoom: $zoom) { path, _ in open(path) }
         } else {
           AtlasPlot(
             notes: notes, graph: graph, folderGuides: false, selection: nil,
-            accent: Color(atlasRGB: accent), select: { if let p = $0 { open(p) } },
+            accent: theme.primary, select: { if let p = $0 { open(p) } },
             openSection: { path, _ in open(path) }, zoom: $zoom)
         }
       }
       .frame(height: 280)
       .background(.quaternary.opacity(0.4))
       .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-      Text("Click a memory to open it.").font(.caption).foregroundStyle(.secondary)
+      Text("Click a memory to open it.").editrFont(.caption).foregroundStyle(.secondary)
     }
     .onAppear(perform: arrange)
     .onChange(of: layout) { arrange() }
@@ -617,7 +623,7 @@ struct WavRStatus: View {
         }
       } else {
         Label("WavR off", systemImage: "antenna.radiowaves.left.and.right.slash")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
           .help("Start a WavR room from the main window. Rooms stay on air while the EditR window is open.")
       }
     }
@@ -655,7 +661,7 @@ struct AccessLevels: View {
   }
   private func row(_ title: String, key: String, access: String?, detail: String?) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(title).font(.body.weight(.medium))
+      Text(title).editrFont(.body, weight: .medium)
       Picker(
         "Can see",
         selection: Binding(

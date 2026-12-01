@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 @main struct SwiftRegressions {
   @MainActor static func main() async throws {
@@ -180,6 +181,29 @@ import Combine
     precondition(geminiList[1].name == "Gemini 4 Flash" && geminiList[1].efforts.isEmpty)
     precondition(MixRMember(engine: .gemini).name == "Gemini" && MixRMember(engine: .gemini).avatarName == "Gemini")
     precondition(MixRCatalog.efforts(for: MixRMember(engine: .gemini)).contains("high"))
+
+    // Styles: Folio's exact colours, perceptual hues for Bloom, and no pure black or white.
+    func rgb(_ c: Color) -> (Double, Double, Double) {
+      let n = NSColor(c).usingColorSpace(.sRGB)!
+      return (n.redComponent, n.greenComponent, n.blueComponent)
+    }
+    let folio = Theme(style: .folio)
+    let parchment = rgb(folio.canvas)
+    precondition(abs(parchment.0 - 0xFA / 255.0) < 0.003 && abs(parchment.2 - 0xF5 / 255.0) < 0.003)
+    precondition(abs(OKLCH.hue(r: 1, g: 0, b: 0) - 29.2) < 1)
+    for dark in [false, true] {
+      for style in [EditRStyle.folio, .bloom] {
+        let theme = Theme(style: style, dark: dark, accentRGB: 0x288680)
+        for c in [theme.canvas, theme.surface, theme.text, theme.primary, theme.onPrimary] {
+          let (r, g, b) = rgb(c)
+          precondition(!(r > 0.999 && g > 0.999 && b > 0.999) && !(r < 0.001 && g < 0.001 && b < 0.001), "\(style) uses pure black or white")
+        }
+      }
+    }
+    // Bloom's primary follows the seed's hue.
+    let seeded = rgb(Theme(style: .bloom, accentRGB: 0x2060D0).primary)
+    precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
+    precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom"])
 
     // Asking WavR AIs to compare their memories with the atlas.
     let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")

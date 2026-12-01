@@ -230,8 +230,8 @@ private struct PermissionCard: View {
       HStack(spacing: 10) {
         WavRAvatar(name: name, size: 26)
         VStack(alignment: .leading, spacing: 1) {
-          Text("\(name) asks for permission").font(.headline)
-          Text(request.title).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+          Text("\(name) asks for permission").editrFont(.headline)
+          Text(request.title).editrFont(.callout).foregroundStyle(.secondary).lineLimit(2)
         }
         Spacer()
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -242,27 +242,27 @@ private struct PermissionCard: View {
       }
       if !request.detail.isEmpty {
         ScrollView {
-          Text(request.detail).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+          Text(request.detail).editrMono(.callout).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxHeight: expanded ? 260 : (compact ? 60 : 90))
         .padding(8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .editrField()
         .onTapGesture { expanded.toggle() }
         .help("The exact command or change. Click to show more or less.")
       }
       if !request.cwd.isEmpty {
-        Label(request.cwd, systemImage: "folder").font(.caption).foregroundStyle(.secondary)
+        Label(request.cwd, systemImage: "folder").editrFont(.caption).foregroundStyle(.secondary)
           .lineLimit(1).truncationMode(.middle)
       }
       if let explanation = request.explanation {
         Label {
-          Text(explanation).font(.callout).textSelection(.enabled)
+          Text(explanation).editrFont(.callout).textSelection(.enabled)
         } icon: {
           Image(systemName: "text.bubble")
         }
         Text("An AI wrote this explanation; check the exact command above before you decide.")
-          .font(.caption2).foregroundStyle(.secondary)
+          .editrFont(.caption2).foregroundStyle(.secondary)
       }
       HStack {
         Button {
@@ -282,13 +282,11 @@ private struct PermissionCard: View {
         Button("Deny", role: .destructive) { center.answer(request.id, allow: false, note: note) }
           .help("Refuse. \(name) is told you declined\(note.isEmpty ? "" : ", with your note").")
         Button("Allow") { center.answer(request.id, allow: true) }
-          .buttonStyle(.glassProminent)
+          .editrButton(.primary)
           .help("Let \(name) do this once")
       }
     }
-    .padding(14)
-    .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.6)))
+    .editrCard(padding: 14, border: .orange)
   }
 }
 
@@ -310,7 +308,7 @@ struct PermissionSettings: View {
         ) {
           VStack(alignment: .leading, spacing: 2) {
             Text(name)
-            Text(Self.detail(key)).font(.caption).foregroundStyle(.secondary)
+            Text(Self.detail(key)).editrFont(.caption).foregroundStyle(.secondary)
           }
         }
       }

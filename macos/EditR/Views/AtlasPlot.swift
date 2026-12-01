@@ -518,7 +518,7 @@ struct AtlasPlot: View {
       stem.move(to:f.points[branch.note]); stem.addLine(to:center)
       ctx.stroke(stem, with:.color(accent.opacity(0.62)), style:StrokeStyle(lineWidth:1,dash:[2,2]))
       ctx.fill(Path(roundedRect:CGRect(x:p.x-3,y:p.y-3,width:6,height:6),cornerRadius:2),with:.color(accent))
-      let label = ctx.resolve(Text(branch.heading).font(.caption2.weight(.medium)))
+      let label = ctx.resolve(Text(branch.heading).font(MemoryKind.theme.font(.caption2, weight: .medium)))
       let size = label.measure(in:cam.size)
       let box = CGRect(x:p.x+6,y:p.y-size.height/2,width:size.width,height:size.height)
       if !occupied.contains(where:{$0.intersects(box)}) {ctx.draw(label,at:box.origin,anchor:.topLeading);occupied.append(box)}

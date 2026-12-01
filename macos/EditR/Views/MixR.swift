@@ -30,8 +30,8 @@ struct MixRView: View {
     HStack(spacing: 14) {
       MixRMark(active: session.running, reduced: reduced).frame(width: 52, height: 52)
       VStack(alignment: .leading, spacing: 3) {
-        Text("MixR").font(.system(size: 24, weight: .semibold, design: .rounded))
-        Text(status).font(.callout).foregroundStyle(.secondary).contentTransition(.interpolate)
+        Text("MixR").editrFont(.title, weight: .bold)
+        Text(status).editrFont(.callout).foregroundStyle(.secondary).contentTransition(.interpolate)
       }
       Spacer()
       WavRStatus(room: room)
@@ -39,12 +39,12 @@ struct MixRView: View {
         brain.area = .wavr
       } label: {
         Label("Watch in WavR", systemImage: "antenna.radiowaves.left.and.right")
-      }.buttonStyle(.glass).help("See the council's discussion in the WavR room")
+      }.editrButton().help("See the council's discussion in the WavR room")
       Button {
         session.clear()
       } label: {
         Label("New Chat", systemImage: "square.and.pencil")
-      }.buttonStyle(.glass).disabled(session.messages.isEmpty && !session.running)
+      }.editrButton().disabled(session.messages.isEmpty && !session.running)
         .help("Start a new MixR conversation")
     }
   }
@@ -68,7 +68,7 @@ struct MixRView: View {
               Text("Ask anything. The council works it out together and replies as one.")
                 .foregroundStyle(.secondary)
               Text("The strongest member leads; the others check its work, and can replace it if it keeps falling short.")
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .editrFont(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity).padding(.top, 70).padding(.horizontal, 40)
           }
           ForEach(session.messages) { message in
@@ -88,20 +88,20 @@ struct MixRView: View {
   private var composer: some View {
     VStack(alignment: .leading, spacing: 12) {
       if !dictation.issue.isEmpty {
-        Label(dictation.issue, systemImage: "mic.slash").font(.caption).foregroundStyle(.orange)
+        Label(dictation.issue, systemImage: "mic.slash").editrFont(.caption).foregroundStyle(.orange)
       }
       HStack(alignment: .bottom, spacing: 10) {
         TextField("Ask the council…", text: $draft, axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...6)
           .padding(.horizontal, 12).padding(.vertical, 9)
-          .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+          .editrField()
           .onSubmit(send)
         Button {
           if !dictation.listening { beforeSpeech = draft }
           dictation.toggle()
         } label: {
           Image(systemName: dictation.listening ? "mic.fill" : "mic")
-            .font(.title3)
+            .editrFont(.title3)
             .foregroundStyle(dictation.listening ? .red : .secondary)
             .symbolEffect(.pulse, options: .repeating, isActive: dictation.listening && !reduced)
             .frame(width: 30, height: 30)
@@ -110,7 +110,7 @@ struct MixRView: View {
           .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
         if session.running {
           Button("Stop", systemImage: "stop.circle.fill") { session.stop() }
-            .buttonStyle(.glassProminent).tint(.red).help("Stop the council")
+            .editrButton(.primary).tint(.red).help("Stop the council")
         } else {
           Button(action: send) {
             Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
@@ -126,7 +126,7 @@ struct MixRView: View {
           showMore.toggle()
         } label: {
           Label("More", systemImage: "slider.horizontal.3")
-        }.buttonStyle(.glass)
+        }.editrButton()
           .help("Budget by rounds, time or usage, and how readily the council changes its lead")
           .popover(isPresented: $showMore, arrowEdge: .top) {
             MixRMore(budget: $session.budget, leadership: $session.leadership).frame(width: 380)
@@ -147,12 +147,13 @@ struct MixRView: View {
 struct MixRMark: View {
   let active: Bool
   let reduced: Bool
+  @Environment(\.theme) private var theme
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 30, paused: !active || reduced)) { context in
       let t = context.date.timeIntervalSinceReferenceDate
       Canvas { ctx, size in
         let r = size.width * 0.27
-        let colors: [Color] = [.teal, .purple, .orange]
+        let colors: [Color] = theme.isNative ? [.teal, .purple, .orange] : [theme.primary, theme.tertiary, theme.positive]
         for (i, color) in colors.enumerated() {
           let angle = Double(i) * 2 * .pi / 3 + (active && !reduced ? t * 0.9 : 0)
           let spread = size.width * (active && !reduced ? 0.12 + 0.04 * sin(t * 2) : 0.14)
@@ -185,12 +186,12 @@ private struct MixRMessageView: View {
           Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text))
             .textSelection(.enabled)
           if let outcome = message.outcome {
-            Text(Self.summary(outcome)).font(.caption).foregroundStyle(.secondary)
+            Text(Self.summary(outcome)).editrFont(.caption).foregroundStyle(.secondary)
             DisclosureGroup("How the council worked", isExpanded: $showWork) {
               VStack(alignment: .leading, spacing: 10) {
                 ForEach(outcome.events) { event in MixREventRow(event: event) }
               }.padding(.top, 6)
-            }.font(.caption)
+            }.editrFont(.caption)
           }
         }
         Spacer(minLength: 40)
@@ -218,7 +219,7 @@ private struct MixREventRow: View {
       Text(event.text).lineLimit(expanded ? nil : 4).foregroundStyle(event.role == .system ? .secondary : .primary)
         .textSelection(.enabled)
         .onTapGesture { expanded.toggle() }
-    }.font(.caption)
+    }.editrFont(.caption)
   }
 }
 
@@ -232,14 +233,13 @@ private struct MixRWorking: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
           let seconds = Int(context.date.timeIntervalSince(session.started ?? context.date))
           Text("Working it out · \(seconds / 60):\(String(format: "%02d", seconds % 60)) · \(session.budget.summary)")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
         ForEach(session.live.suffix(3)) { event in MixREventRow(event: event) }
       }
       Spacer()
     }
-    .padding(12)
-    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .editrCard(padding: 12)
   }
 }
 
@@ -247,6 +247,7 @@ private struct MixRWorking: View {
 struct EffortSlider: View {
   @Binding var budget: MixRBudget
   let reduced: Bool
+  @Environment(\.theme) private var theme
   @State private var dragging = false
   private var symbol: String {
     switch budget.level {
@@ -266,13 +267,17 @@ struct EffortSlider: View {
         Text(budget.mode == .simple ? budget.levelName : "Custom: \(budget.mode.title)")
           .fontWeight(.medium).contentTransition(.interpolate)
         Spacer()
-        Text(budget.summary).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        Text(budget.summary).editrFont(.caption).foregroundStyle(.secondary).monospacedDigit()
           .contentTransition(.numericText())
       }
       GeometryReader { geo in
         let width = geo.size.width
         ZStack(alignment: .leading) {
-          Capsule().fill(.quaternary).frame(height: 8)
+          Capsule().fill(theme.isNative ? AnyShapeStyle(.quaternary) : AnyShapeStyle(theme.secondaryContainer)).frame(height: 8)
+          if !theme.isNative {
+            // Folio and Bloom fill flat, without gradients or glow.
+            Capsule().fill(theme.primary).frame(width: max(12, width * budget.level), height: 8)
+          } else {
           TimelineView(.animation(minimumInterval: 1 / 30, paused: reduced || budget.mode != .simple)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Capsule()
@@ -283,9 +288,10 @@ struct EffortSlider: View {
               .frame(width: max(12, width * budget.level), height: 8)
               .shadow(color: .purple.opacity(0.15 + budget.level * 0.45), radius: 3 + budget.level * 9)
           }
-          Circle().fill(.white)
+          }
+          Circle().fill(theme.isNative ? Color.white : theme.canvas)
             .frame(width: dragging ? 22 : 17, height: dragging ? 22 : 17)
-            .shadow(color: .black.opacity(0.25), radius: dragging ? 5 : 2)
+            .shadow(color: .black.opacity(theme.isNative ? 0.25 : 0), radius: dragging ? 5 : 2)
             .overlay(Circle().strokeBorder(.tint.opacity(0.6), lineWidth: 1.5))
             .offset(x: width * budget.level - (dragging ? 11 : 8.5))
         }
@@ -308,7 +314,7 @@ struct EffortSlider: View {
         Text("Balanced")
         Spacer()
         Text("Thorough")
-      }.font(.caption2).foregroundStyle(.secondary)
+      }.editrFont(.caption2).foregroundStyle(.secondary)
     }
     .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.68), value: budget.level)
     .animation(reduced ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: dragging)
@@ -335,19 +341,19 @@ struct MixRMore: View {
         }.pickerStyle(.segmented)
         switch budget.mode {
         case .simple:
-          Text("The slider sets rounds, time and usage together.").font(.caption).foregroundStyle(.secondary)
+          Text("The slider sets rounds, time and usage together.").editrFont(.caption).foregroundStyle(.secondary)
         case .rounds:
           Stepper("\(budget.rounds) \(budget.rounds == 1 ? "round" : "rounds") of discussion", value: $budget.rounds, in: 1...12)
-          Text("Each round: the lead drafts, then every member checks it.").font(.caption).foregroundStyle(.secondary)
+          Text("Each round: the lead drafts, then every member checks it.").editrFont(.caption).foregroundStyle(.secondary)
         case .time:
           Slider(value: $budget.minutes, in: 1...30, step: 1) { Text("Time limit") }
-          Text("Up to \(Int(budget.minutes)) minutes, then the lead wraps up.").font(.caption).foregroundStyle(.secondary)
+          Text("Up to \(Int(budget.minutes)) minutes, then the lead wraps up.").editrFont(.caption).foregroundStyle(.secondary)
         case .usage:
           Slider(
             value: Binding(get: { log10(Double(budget.tokens)) }, set: { budget.tokens = Int(pow(10, $0) / 1000) * 1000 }),
             in: 4...6.3) { Text("Usage") }
           Text("About \(budget.tokens / 1000)k tokens across all members, estimated from the text sent and received. AI apps don't report exact usage.")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
       } header: {
         Text("Effort budget")
@@ -355,10 +361,10 @@ struct MixRMore: View {
       Section {
         Stepper("Cooldown: \(leadership.cooldown) \(leadership.cooldown == 1 ? "round" : "rounds")", value: $leadership.cooldown, in: 0...6)
         Text("Rounds that must pass after a change of lead before the next. Lower settles faster and costs less, but a weak lead may linger or a good one may be swapped too soon.")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
         Stepper("Inertia: \(leadership.inertia) \(leadership.inertia == 1 ? "review" : "reviews") in a row", value: $leadership.inertia, in: 1...4)
         Text("How many reviews in a row most members must call for a new lead before it changes.")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
       } header: {
         Text("Leadership")
       }
@@ -393,7 +399,7 @@ struct MixRMembers: View {
         Text(
           "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. EditR runs each AI itself, with no access to your files"
             + (session.tools.isEmpty ? ". Install Claude Code, Codex or Antigravity to add them." : ".")
-        ).font(.caption)
+        ).editrFont(.caption)
       }
     }
     .navigationTitle("MixR")
@@ -410,7 +416,7 @@ private struct MixRMemberRow: View {
         Toggle("", isOn: $member.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
           .help(member.enabled ? "Take \(member.name) out of the council" : "Add \(member.name) to the council")
         WavRAvatar(name: member.avatarName, onDevice: member.engine == .apple || member.engine == .lmStudio, size: 22)
-        Text(member.name).font(.headline).lineLimit(1)
+        Text(member.name).editrFont(.headline).lineLimit(1)
         if leads {
           Image(systemName: "crown.fill").foregroundStyle(.yellow).help("Leads first")
         }
@@ -423,7 +429,7 @@ private struct MixRMemberRow: View {
             Menu("Effort: " + (member.effort.isEmpty ? "default" : member.effort)) {
               Button("Default") { member.effort = "" }
               ForEach(efforts, id: \.self) { e in Button(e) { member.effort = e } }
-            }.menuStyle(.borderlessButton).fixedSize().font(.caption)
+            }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
               .help("How hard \(member.name) thinks. Higher is slower and uses more of your plan.")
           }
         }.padding(.leading, 34)
@@ -437,21 +443,21 @@ private struct MixRMemberRow: View {
     case .claude:
       Menu("Model: " + (MixRCatalog.claudeModels.first { $0.0 == member.model }?.1 ?? member.model)) {
         ForEach(MixRCatalog.claudeModels, id: \.0) { m in Button(m.1) { member.model = m.0 } }
-      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which Claude model takes part")
+      }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption).help("Which Claude model takes part")
     case .codex:
       Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.codexName(member.model))) {
         Button("Default") { member.model = "" }
         ForEach(MixRCatalog.codexModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
-      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which ChatGPT model Codex uses")
+      }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption).help("Which ChatGPT model Codex uses")
     case .gemini:
       Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.geminiName(member.model))) {
         Button("Default") { member.model = "" }
         ForEach(MixRCatalog.geminiModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
-      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which Gemini model Antigravity uses")
+      }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption).help("Which Gemini model Antigravity uses")
     case .lmStudio:
       Menu("Model: " + member.name) {
         ForEach(lmModels, id: \.self) { m in Button(m) { member.model = m } }
-      }.menuStyle(.borderlessButton).fixedSize().font(.caption)
+      }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
     case .apple:
       EmptyView()
     }

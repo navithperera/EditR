@@ -17,6 +17,9 @@ struct VaultHome: View {
   }
   @State private var approvedSummary: String?
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.theme) private var theme
+  /// Dusk's dark sidebar belongs to the Native style.
+  private var dusk: Bool { appearance == "Dusk" && theme.isNative }
   var body: some View {
     Group {
       if let vault = brain.vault {
@@ -34,7 +37,7 @@ struct VaultHome: View {
             } label: {
               Label(vault.name, systemImage: "externaldrive")
             }
-            Text(vault.is_cloud_synced ? "Cloud folder" : "Local folder").font(.caption)
+            Text(vault.is_cloud_synced ? "Cloud folder" : "Local folder").editrFont(.caption)
               .foregroundStyle(.secondary)
             ForEach(Area.allCases) { area in
               Label(area.rawValue, systemImage: area.symbol).badge(
@@ -42,9 +45,9 @@ struct VaultHome: View {
                   ? brain.proposals.count : area == .conflicts ? brain.conflicts.count : 0
               ).tag(area)
             }
-          }.scrollContentBackground(appearance == "Dusk" ? .hidden : .automatic)
-            .background(appearance == "Dusk" ? Color(red: 0.12, green: 0.15, blue: 0.17) : .clear)
-            .environment(\.colorScheme, appearance == "Dusk" ? .dark : scheme)
+          }.scrollContentBackground(dusk || !theme.isNative ? .hidden : .automatic)
+            .background(dusk ? Color(red: 0.12, green: 0.15, blue: 0.17) : theme.isNative ? .clear : theme.surface)
+            .environment(\.colorScheme, dusk ? .dark : scheme)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
             .safeAreaInset(edge: .bottom) {
               VStack(alignment: .leading, spacing: 6) {
@@ -56,12 +59,12 @@ struct VaultHome: View {
                   Label(
                     brain.mode == "direct" ? "AI changes apply at once" : "AI changes need your approval",
                     systemImage: brain.mode == "direct" ? "bolt" : "checkmark.shield"
-                  ).font(.caption)
+                  ).editrFont(.caption)
                 }.buttonStyle(.plain).foregroundStyle(.secondary)
                   .help("Choose how AI changes reach your memories")
                 HStack {
                   if let synced = brain.synced {
-                    Text("Up to date as of \(synced, style: .time)").font(.caption2).foregroundStyle(.secondary)
+                    Text("Up to date as of \(synced, style: .time)").editrFont(.caption2).foregroundStyle(.secondary)
                   }
                   Spacer()
                   Button {
@@ -74,6 +77,7 @@ struct VaultHome: View {
               }.padding(10)
             }
         } content: {
+          Group {
           if brain.area == .atlas {
             VStack(alignment: .leading, spacing: 8) {
               TextField("Find a memory", text: $filter).textFieldStyle(.roundedBorder).padding(
@@ -168,7 +172,9 @@ struct VaultHome: View {
                 min: 220, ideal: [.timeline, .review, .conflicts].contains(brain.area) ? 340 : 240,
                 max: 460)
           }
+          }.editrCanvas()
         } detail: {
+          Group {
           if brain.area == .wavr { WavRView(room: brain.wavr) } else if brain.area == .mixr {
             MixRView(session: brain.mixr, room: brain.wavr)
           } else if brain.area == .atlas {
@@ -194,6 +200,7 @@ struct VaultHome: View {
           } else {
             placeholder
           }
+          }.editrCanvas()
         }
         // AI apps' permission requests, on every screen.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -230,10 +237,10 @@ struct VaultHome: View {
           .accessibilityLabel("Loading your memories")
       } else {
         VStack(alignment: .leading, spacing: 18) {
-          Image(systemName: "books.vertical").font(.largeTitle)
-          Text("Your second brain").font(.largeTitle)
+          Image(systemName: "books.vertical").editrFont(.largeTitle)
+          Text("Your second brain").editrFont(.largeTitle)
           Text("Choose a folder for your Markdown notes.")
-          Button("Create New Second Brain", systemImage: "brain") { brain.choose("init") }.buttonStyle(.glassProminent)
+          Button("Create New Second Brain", systemImage: "brain") { brain.choose("init") }.editrButton(.primary)
           Button("Open Existing Folder / Obsidian Vault", systemImage: "folder") { brain.choose("open") }
           Button("Open Folder in Google Drive", systemImage: "externaldrive.badge.icloud") { brain.choose("open", cloud: true) }
         }.padding(40)
@@ -256,9 +263,12 @@ struct VaultHome: View {
       brain.visible(true)
       Task { await brain.refresh() }
     }
+    .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
+    .background(theme.isNative ? Color.clear : theme.canvas)
     .disabled(brain.changingVault)
     .onDisappear { brain.visible(false) }
     .sheet(item: $brain.sheet) { sheet in
+      Group {
       switch sheet {
       case .bridge: BridgeView()
       case .search: SearchPalette()
@@ -266,6 +276,7 @@ struct VaultHome: View {
       case .audit: AuditView()
       case .reorganize: ReorganizeSheet(session: brain.reorganize)
       }
+      }.editrCanvas()
     }
     .alert(
       "EditR",
@@ -307,7 +318,7 @@ struct VaultHome: View {
   func item(_ title: String, _ subtitle: String, _ id: String) -> some View {
     VStack(alignment: .leading) {
       Text(title)
-      Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+      Text(subtitle).editrFont(.caption).foregroundStyle(.secondary).lineLimit(2)
     }.tag(id)
   }
 }
@@ -318,24 +329,23 @@ struct Overview: View {
       if let area { brain.area = area }
     } label: {
       VStack(alignment: .leading, spacing: 6) {
-        Image(systemName: symbol).font(.title3).foregroundStyle(.tint)
-        Text("\(value)").font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
-        Text(label).font(.callout).foregroundStyle(.secondary)
-      }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+        Image(systemName: symbol).editrFont(.title3).foregroundStyle(.tint)
+        Text("\(value)").editrFont(.largeTitle, weight: .semibold).monospacedDigit()
+        Text(label).editrFont(.callout).foregroundStyle(.secondary)
+      }.frame(maxWidth: .infinity, alignment: .leading).editrCard(padding: 16)
     }.buttonStyle(.plain).disabled(area == nil)
   }
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 22) {
         VStack(alignment: .leading, spacing: 4) {
-          Text(brain.vault?.name ?? "Overview").font(.system(size: 30, weight: .semibold, design: .rounded))
+          Text(brain.vault?.name ?? "Overview").editrFont(.largeTitle, weight: .bold)
           if let vault = brain.vault {
             Button {
               NSWorkspace.shared.open(URL(fileURLWithPath: vault.path))
             } label: {
               Label(vault.path, systemImage: "folder")
-            }.buttonStyle(.link).font(.callout).help("Open your memory folder in Finder")
+            }.buttonStyle(.link).editrFont(.callout).help("Open your memory folder in Finder")
           }
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
@@ -352,11 +362,11 @@ struct Overview: View {
             Spacer()
             if brain.importing { ProgressView().controlSize(.small) }
             Button("Organize Inbox", systemImage: "apple.intelligence") { brain.organizeInbox() }
-              .buttonStyle(.glassProminent).disabled(brain.importing)
-          }.padding(14).background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+              .editrButton(.primary).disabled(brain.importing)
+          }.editrCard(padding: 14, accented: true)
         }
         VStack(alignment: .leading, spacing: 10) {
-          Text("Do more").font(.headline)
+          Text("Do more").editrFont(.headline)
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], alignment: .leading, spacing: 10) {
             Button("Explore Memory Atlas", systemImage: "globe.americas") { brain.area = .atlas }
             Button("Add Memories from an AI", systemImage: "square.and.arrow.down") {
@@ -370,10 +380,10 @@ struct Overview: View {
             }
             Button("Check Memories", systemImage: "checklist") { brain.audit() }
             Button("Reorganize with AI", systemImage: "wand.and.sparkles") { brain.reorganize([]) }
-          }.buttonStyle(.glass).labelStyle(.titleAndIcon)
+          }.editrButton().labelStyle(.titleAndIcon)
         }
         if !brain.status.isEmpty {
-          Label(brain.status, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+          Label(brain.status, systemImage: "info.circle").editrFont(.callout).foregroundStyle(.secondary)
             .textSelection(.enabled)
         }
       }.padding(28).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
@@ -384,7 +394,7 @@ struct AuditView: View {
   @EnvironmentObject var brain: Brain
   var body: some View {
     VStack(alignment: .leading) {
-      Text("Memory check").font(.title)
+      Text("Memory check").editrFont(.title)
       if brain.findings.isEmpty { Text("No problems found.") }
       ScrollView {
         VStack(alignment: .leading, spacing: 6) {
@@ -394,9 +404,9 @@ struct AuditView: View {
               brain.sheet = nil
             } label: {
               HStack(alignment: .firstTextBaseline) {
-                Text(f.label).font(.caption).padding(.horizontal, 6).background(.quaternary, in: Capsule())
+                Text(f.label).editrFont(.caption).editrChip()
                 VStack(alignment: .leading) {
-                  Text(f.path + (f.line.map { ":\($0)" } ?? "")).font(.system(.caption, design: .monospaced))
+                  Text(f.path + (f.line.map { ":\($0)" } ?? "")).editrMono(.caption)
                   Text(f.message)
                 }
                 if f.fixable { Spacer(); Image(systemName: "wand.and.stars").help("Can be fixed automatically") }
@@ -405,7 +415,7 @@ struct AuditView: View {
           }
         }
       }.frame(maxHeight: 320)
-      Text("Projects not updated in a month").font(.headline)
+      Text("Projects not updated in a month").editrFont(.headline)
       if brain.stale.isEmpty { Text("Every active project was updated recently.") }
       ForEach(brain.stale) { n in Button("\(n.title) · \(n.updated)") { brain.openNote(n.path) } }
       HStack {

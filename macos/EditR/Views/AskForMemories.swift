@@ -40,7 +40,7 @@ struct AskForMemories: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Ask the AIs connected to EditR to compare what they know about you with your whole Memory Atlas. They add what's missing and correct what's out of date, using EditR's tools.")
-        .font(.callout)
+        .editrFont(.callout)
       if !room.live {
         offAir
       } else if connected.isEmpty {
@@ -52,10 +52,10 @@ struct AskForMemories: View {
           Text(brain.mode == "direct"
             ? "Changes are saved as they arrive, and History keeps earlier versions."
             : "Changes wait in the Review Queue for you to approve.")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
           Spacer()
           Button("Ask \(selected.count) \(selected.count == 1 ? "AI" : "AIs")", systemImage: "paperplane") { ask() }
-            .buttonStyle(.glassProminent)
+            .editrButton(.primary)
             .disabled(selected.isEmpty)
             .help("Post the request in the WavR room for the AIs you ticked")
         }
@@ -72,7 +72,7 @@ struct AskForMemories: View {
     VStack(alignment: .leading, spacing: 8) {
       Label("WavR is off. AIs join a WavR room to receive the request.", systemImage: "antenna.radiowaves.left.and.right.slash")
       Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") { room.start() }
-        .buttonStyle(.glass)
+        .editrButton()
     }
   }
   private var noAIs: some View {
@@ -82,7 +82,7 @@ struct AskForMemories: View {
       Button("Copy Invitation", systemImage: "doc.on.doc") {
         brain.copy(room.invite)
         brain.status = "Invitation copied. Paste it into an AI app connected to EditR."
-      }.buttonStyle(.glass)
+      }.editrButton()
     }
   }
 
@@ -99,14 +99,13 @@ struct AskForMemories: View {
           WavRAvatar(name: ai.name, onDevice: false, size: 22)
           Text(ai.name).fontWeight(.medium)
           Text(ai.listening ? "listening" : "last seen " + ai.lastSeen.formatted(.relative(presentation: .named)))
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
           Spacer()
           status(ai.name)
         }
       }
     }
-    .padding(10)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .editrCard(padding: 10)
   }
 
   @ViewBuilder private func status(_ name: String) -> some View {
@@ -116,11 +115,11 @@ struct AskForMemories: View {
       HStack(spacing: 6) {
         if waiting > 0 {
           Button("\(waiting) to review") { brain.sheet = nil; brain.area = .review }
-            .buttonStyle(.link).font(.caption)
+            .buttonStyle(.link).editrFont(.caption)
             .help("Open the Review Queue")
         }
         Label(replied ? "Replied" : "Asked", systemImage: replied ? "checkmark.circle.fill" : "clock")
-          .font(.caption).foregroundStyle(replied ? .green : .secondary)
+          .editrFont(.caption).foregroundStyle(replied ? .green : .secondary)
       }
     }
   }

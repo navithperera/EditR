@@ -10,9 +10,9 @@ struct ReviewDetail: View {
   @State private var edited = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(proposal.target_path).font(.title2)
+      Text(proposal.target_path).editrFont(.title2)
       HStack {
-        Text(proposal.source_ai).padding(4).background(.quaternary, in: Capsule())
+        Text(proposal.source_ai).editrChip()
         Text(proposal.reason)
       }
       if let others = proposal.same_target, !others.isEmpty {
@@ -30,7 +30,7 @@ struct ReviewDetail: View {
       }.pickerStyle(.segmented)
       if let diff {
         if editing {
-          TextEditor(text: $edited).font(.system(.body, design: .monospaced))
+          TextEditor(text: $edited).editrMono(.body)
         } else if mode == "Unified" {
           DiffLines(lines: diff.hunks)
         } else {
@@ -49,7 +49,7 @@ struct ReviewDetail: View {
           brain.change(
             ["proposals", "approve", "--id", proposal.id]
               + (editing ? ["--override-content-stdin"] : []), input: editing ? edited : nil)
-        }.buttonStyle(.glassProminent).disabled(diff == nil)
+        }.editrButton(.primary).disabled(diff == nil)
         if proposal.action != "delete" {
           Button(editing ? "Cancel Edit" : "Edit & Approve") {
             edited = diff?.new ?? ""
@@ -80,7 +80,7 @@ struct DiffLines: View {
               ? Color.green.opacity(0.15)
               : l.kind == "delete" ? Color.red.opacity(0.15) : Color.clear)
         }
-      }.font(.system(.caption, design: .monospaced))
+      }.editrMono(.caption)
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 }
@@ -91,13 +91,13 @@ struct ConflictDetail: View {
   @State private var text = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(conflict.target_path).font(.title2)
+      Text(conflict.target_path).editrFont(.title2)
       Text(conflict.source_ai).foregroundStyle(.secondary)
       HSplitView {
         comparison("Existing note", conflict.existing)
         comparison("Incoming claim", conflict.incoming)
       }
-      if merge { TextEditor(text: $text).font(.system(.body, design: .monospaced)) }
+      if merge { TextEditor(text: $text).editrMono(.body) }
       HStack {
         Button("Keep What I Have", systemImage: "checkmark.shield") { resolve("keep_existing") }
         Button("Use the New Version", systemImage: "arrow.down.circle") { resolve("use_incoming") }
@@ -109,13 +109,13 @@ struct ConflictDetail: View {
             merge = true
           }
         }
-      }.buttonStyle(.glass)
+      }.editrButton()
     }.padding()
   }
   func comparison(_ name: String, _ text: String) -> some View {
     ScrollView {
       VStack(alignment: .leading) {
-        Text(name).font(.headline)
+        Text(name).editrFont(.headline)
         Text(text).textSelection(.enabled)
       }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -143,10 +143,10 @@ struct TimelineDetail: View {
   struct Patch: Decodable { let diff: String }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(revision.message).font(.title2)
+      Text(revision.message).editrFont(.title2)
       Text(revision.timestamp).foregroundStyle(.secondary)
       ScrollView([.horizontal, .vertical]) {
-        Text(patch).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        Text(patch).editrMono(.caption).textSelection(.enabled)
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       TextField("Only this note (optional)", text: $path, prompt: Text("projects/garden-planner.md"))
       Button(path.isEmpty ? "Restore Every Note to This Point…" : "Restore This Note…") {

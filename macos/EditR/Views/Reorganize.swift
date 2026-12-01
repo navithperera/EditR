@@ -14,11 +14,11 @@ struct ReorganizeSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 10) {
-        Image(systemName: "wand.and.sparkles").font(.title2).foregroundStyle(.tint)
+        Image(systemName: "wand.and.sparkles").editrFont(.title2).foregroundStyle(.tint)
         VStack(alignment: .leading, spacing: 2) {
-          Text("Reorganize with AI").font(.title2.weight(.semibold))
+          Text("Reorganize with AI").editrFont(.title2, weight: .semibold)
           Text("Choose memories, say how to reorganize them, and check the result before it's saved.")
-            .font(.callout).foregroundStyle(.secondary)
+            .editrFont(.callout).foregroundStyle(.secondary)
         }
       }.padding(20)
       Divider()
@@ -32,7 +32,7 @@ struct ReorganizeSheet: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       if !session.issue.isEmpty {
         Label(session.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-          .font(.callout).textSelection(.enabled).padding(.horizontal, 20).padding(.bottom, 8)
+          .editrFont(.callout).textSelection(.enabled).padding(.horizontal, 20).padding(.bottom, 8)
       }
       Divider()
       footer.padding(16)
@@ -61,9 +61,9 @@ struct ReorganizeSheet: View {
     HStack(alignment: .top, spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
-          Text("Memories").font(.headline)
+          Text("Memories").editrFont(.headline)
           Spacer()
-          Text("\(session.selected.count) chosen").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+          Text("\(session.selected.count) chosen").editrFont(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
         TextField("Filter", text: $filter).textFieldStyle(.roundedBorder)
         List {
@@ -78,7 +78,7 @@ struct ReorganizeSheet: View {
                   )) {
                     VStack(alignment: .leading, spacing: 1) {
                       Text(note.title).lineLimit(1)
-                      Text(note.path).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                      Text(note.path).editrFont(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                   }.toggleStyle(.checkbox)
                 }
@@ -89,7 +89,7 @@ struct ReorganizeSheet: View {
                   Button(notes.allSatisfy { session.selected.contains($0.path) } ? "None" : "All") {
                     let all = notes.allSatisfy { session.selected.contains($0.path) }
                     for n in notes { if all { session.selected.remove(n.path) } else { session.selected.insert(n.path) } }
-                  }.buttonStyle(.link).font(.caption)
+                  }.buttonStyle(.link).editrFont(.caption)
                 }
               }
             }
@@ -98,9 +98,9 @@ struct ReorganizeSheet: View {
       }.frame(width: 280).padding(16)
       Divider()
       VStack(alignment: .leading, spacing: 12) {
-        Text("How should they be reorganized?").font(.headline)
+        Text("How should they be reorganized?").editrFont(.headline)
         ZStack(alignment: .topLeading) {
-          TextEditor(text: $session.instruction).font(.body).scrollContentBackground(.hidden)
+          TextEditor(text: $session.instruction).editrFont(.body).scrollContentBackground(.hidden)
             .padding(6)
           if session.instruction.isEmpty {
             Text("For example: Merge these into one note per person, with headings for work and family.")
@@ -108,7 +108,7 @@ struct ReorganizeSheet: View {
           }
         }
         .frame(minHeight: 110)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .editrField()
         HStack {
           Button {
             if !dictation.listening { beforeSpeech = session.instruction }
@@ -118,12 +118,12 @@ struct ReorganizeSheet: View {
           }
           .help(dictation.listening ? "Stop listening" : "Say how to reorganize. EditR listens until you press this again.")
           if !dictation.issue.isEmpty {
-            Text(dictation.issue).font(.caption).foregroundStyle(.orange)
+            Text(dictation.issue).editrFont(.caption).foregroundStyle(.orange)
           }
         }
         aiLine
         Text("The AI sees only the memories you choose. You'll see every change before anything is saved, and you can undo it for a day.")
-          .font(.caption).foregroundStyle(.secondary)
+          .editrFont(.caption).foregroundStyle(.secondary)
         if !session.backups.isEmpty { recent }
         Spacer(minLength: 0)
       }.padding(16)
@@ -152,13 +152,13 @@ struct ReorganizeSheet: View {
 
   private var recent: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text("Recent reorganizations").font(.subheadline.weight(.semibold))
+      Text("Recent reorganizations").editrFont(.subheadline, weight: .semibold)
       ForEach(session.backups) { backup in
         HStack(alignment: .firstTextBaseline) {
           VStack(alignment: .leading, spacing: 1) {
             Text(backup.prompt.isEmpty ? "\(backup.paths.count) notes" : backup.prompt).lineLimit(1)
             Text("\(backup.paths.count) notes · \(backup.ai) · \(Self.until(backup))")
-              .font(.caption).foregroundStyle(.secondary)
+              .editrFont(.caption).foregroundStyle(.secondary)
           }
           Spacer()
           revertButton(backup)
@@ -192,25 +192,25 @@ struct ReorganizeSheet: View {
     VStack(spacing: 14) {
       MixRMark(active: true, reduced: false).frame(width: 64, height: 64)
       Text("\(session.choice?.name ?? "The AI") is reorganizing \(session.selected.count) \(session.selected.count == 1 ? "note" : "notes")…")
-        .font(.headline)
+        .editrFont(.headline)
       TimelineView(.periodic(from: since, by: 1)) { context in
         let s = Int(context.date.timeIntervalSince(since))
         Text("\(s / 60):\(String(format: "%02d", s % 60))").monospacedDigit().foregroundStyle(.secondary)
       }
       if !session.progress.isEmpty {
-        Text(session.progress).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        Text(session.progress).editrFont(.caption).foregroundStyle(.secondary).lineLimit(2)
       }
-      Text("Nothing is changed yet. You'll see the result first.").font(.caption).foregroundStyle(.secondary)
+      Text("Nothing is changed yet. You'll see the result first.").editrFont(.caption).foregroundStyle(.secondary)
     }.frame(maxWidth: .infinity).padding(.top, 120)
   }
 
   private func applied(_ backup: ReorganizeBackup) -> some View {
     VStack(spacing: 12) {
       Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
-      Text("Reorganized \(backup.paths.count) \(backup.paths.count == 1 ? "note" : "notes")").font(.title3.weight(.semibold))
+      Text("Reorganized \(backup.paths.count) \(backup.paths.count == 1 ? "note" : "notes")").editrFont(.title3, weight: .semibold)
       Text("Don't like it? Revert puts every note back as it was. You can \(Self.until(backup)); after that the backup is deleted, and earlier versions stay in History.")
         .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 460)
-      revertButton(backup).buttonStyle(.glass)
+      revertButton(backup).editrButton()
     }.frame(maxWidth: .infinity).padding(.top, 110)
   }
 
@@ -224,7 +224,7 @@ struct ReorganizeSheet: View {
           if dictation.listening { dictation.stop() }
           session.start(brain)
         }
-        .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+        .editrButton(.primary).keyboardShortcut(.defaultAction)
         .disabled(session.selected.isEmpty || session.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           || session.choice == nil)
         .help("Ask the AI for a reorganized version to check before saving")
@@ -240,7 +240,7 @@ struct ReorganizeSheet: View {
         Button("Apply \(plan.changes.count) \(plan.changes.count == 1 ? "Change" : "Changes")", systemImage: "checkmark") {
           Task { await session.apply(plan, brain) }
         }
-        .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+        .editrButton(.primary).keyboardShortcut(.defaultAction)
         .help("Save the reorganized notes. A backup lets you revert for a day.")
       case .applied(let backup):
         Button("Keep Changes") {
@@ -253,7 +253,7 @@ struct ReorganizeSheet: View {
         Button("Done") {
           session.phase = .choosing
           brain.sheet = nil
-        }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+        }.editrButton(.primary).keyboardShortcut(.defaultAction)
       }
     }
   }
@@ -270,7 +270,7 @@ private struct ReorganizePreview: View {
         }
         if !plan.skipped.isEmpty {
           Label("Left alone because you didn't choose them: \(plan.skipped.joined(separator: ", "))", systemImage: "hand.raised")
-            .font(.caption).foregroundStyle(.orange)
+            .editrFont(.caption).foregroundStyle(.orange)
         }
         ForEach(plan.changes) { change in ReorganizeChangeRow(change: change) }
       }.padding(20)
@@ -286,7 +286,7 @@ private struct ReorganizeChangeRow: View {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
           Text(line.text.isEmpty ? " " : line.text)
-            .font(.system(.caption, design: .monospaced))
+            .editrMono(.caption)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
             .background(line.kind == "+" ? Color.green.opacity(0.15) : line.kind == "-" ? Color.red.opacity(0.15) : .clear)
@@ -297,7 +297,7 @@ private struct ReorganizeChangeRow: View {
       .padding(.vertical, 6)
     } label: {
       HStack {
-        Text(change.kind).font(.caption.weight(.semibold))
+        Text(change.kind).editrFont(.caption, weight: .semibold)
           .padding(.horizontal, 6).padding(.vertical, 2)
           .background(color.opacity(0.18), in: Capsule()).foregroundStyle(color)
         Text(change.path).font(.callout.monospaced())
@@ -405,7 +405,7 @@ private struct ReorganizeAIPicker: View {
           }
         }
       } footer: {
-        Text(footer).font(.caption)
+        Text(footer).editrFont(.caption)
       }
       Section {
         Button("Use the Recommended AI") { session.choice = ReorganizeSession.defaultChoice(mixr.tools) }

@@ -311,7 +311,7 @@ struct MemoryMapView: View {
     } label: {
       Label(brain.importing ? "Organizing…" : "Organize Branches", systemImage: "sparkles")
     }
-    .buttonStyle(.glass).disabled(brain.importing)
+    .editrButton().disabled(brain.importing)
     .help("Use Apple Intelligence to group your memories into categories and branches")
   }
 
@@ -320,15 +320,15 @@ struct MemoryMapView: View {
       switch item.kind {
       case .root:
         VStack(alignment: .leading, spacing: 2) {
-          Text("Your memory map").font(.headline)
+          Text("Your memory map").editrFont(.headline)
           Text("\(nodes.count) categories. Organize Branches groups new memories with Apple Intelligence.")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
       case .branch(let path):
         VStack(alignment: .leading, spacing: 2) {
-          Text(path.joined(separator: " › ")).font(.headline)
+          Text(path.joined(separator: " › ")).editrFont(.headline)
           Text("\(item.count) \(item.count == 1 ? "memory" : "memories") on this branch")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
         Spacer()
         if !(path.count == 1 && path[0] == "Preferences") {
@@ -339,9 +339,9 @@ struct MemoryMapView: View {
         }
       case .note(let note, let path):
         VStack(alignment: .leading, spacing: 2) {
-          Text(note.title).font(.headline).lineLimit(1)
+          Text(note.title).editrFont(.headline).lineLimit(1)
           Text(path.joined(separator: " › ") + (note.placed ? "" : " (default)"))
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
         Spacer()
         Button("Move to Branch…", systemImage: "arrow.triangle.branch") {
@@ -352,9 +352,9 @@ struct MemoryMapView: View {
       case .statements(let group, let path):
         VStack(alignment: .leading, spacing: 2) {
           Text(path.joined(separator: " › ") + (group.sub.map { $0 == path.last ? "" : " › " + $0 } ?? ""))
-            .font(.headline)
+            .editrFont(.headline)
           Text("\(group.count) \(group.count == 1 ? "statement" : "statements") in \(group.path)")
-            .font(.caption).foregroundStyle(.secondary)
+            .editrFont(.caption).foregroundStyle(.secondary)
         }
         Spacer()
         Button("Edit", systemImage: "pencil") {
@@ -362,7 +362,7 @@ struct MemoryMapView: View {
         }
       }
     }
-    .buttonStyle(.glass)
+    .editrButton()
     .padding(.horizontal, 14).padding(.vertical, 10)
     .frame(maxWidth: 620)
     .glassEffect(.regular, in: .rect(cornerRadius: 16))
@@ -370,10 +370,10 @@ struct MemoryMapView: View {
 
   private func moveSheet(_ note: MapNode.Note) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label("Move \(note.title)", systemImage: "arrow.triangle.branch").font(.title3.bold())
+      Label("Move \(note.title)", systemImage: "arrow.triangle.branch").editrFont(.title3, weight: .bold)
       TextField("Category / Branch", text: $destination, prompt: Text("Academics / MSc"))
         .textFieldStyle(.roundedBorder)
-      Text("Existing branches").font(.caption).foregroundStyle(.secondary)
+      Text("Existing branches").editrFont(.caption).foregroundStyle(.secondary)
       ScrollView {
         VStack(alignment: .leading, spacing: 4) {
           ForEach(branchPaths, id: \.self) { path in
@@ -385,7 +385,7 @@ struct MemoryMapView: View {
         Spacer()
         Button("Cancel") { moving = nil }.keyboardShortcut(.cancelAction)
         Button("Move") { Task { await move(note) } }
-          .keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
+          .keyboardShortcut(.defaultAction).editrButton(.primary)
           .disabled(destination.trimmingCharacters(in: .whitespaces).isEmpty)
       }
     }.padding(22).frame(width: 420)

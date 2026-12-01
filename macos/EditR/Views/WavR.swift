@@ -495,7 +495,7 @@ struct WavRView: View {
         HStack {
           Label(room.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
           Button("Dismiss") { room.dismissIssue() }
-        }.font(.callout).padding(.horizontal, 22).padding(.top, 8)
+        }.editrFont(.callout).padding(.horizontal, 22).padding(.top, 8)
       }
       if room.live {
         if showInvite { invite.padding(.horizontal, 22).padding(.top, 12) }
@@ -514,7 +514,7 @@ struct WavRView: View {
           Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") {
             room.start()
             burst += 1
-          }.buttonStyle(.glassProminent).tint(.teal)
+          }.editrButton(.primary).tint(.teal)
         }.frame(maxHeight: .infinity)
       }
     }
@@ -528,7 +528,7 @@ struct WavRView: View {
     HStack(spacing: 14) {
       WavRSignal(live: room.live, burst: burst, reduced: reduced).frame(width: 56, height: 56)
       VStack(alignment: .leading, spacing: 3) {
-        Text("WavR").font(.system(size: 24, weight: .semibold, design: .rounded))
+        Text("WavR").editrFont(.title, weight: .bold)
         HStack(spacing: 6) {
           if room.live {
             Circle().fill(.red).frame(width: 7, height: 7)
@@ -539,7 +539,7 @@ struct WavRView: View {
               ? "On air · \(room.participants.count + 1) in the room · "
                 + (room.chatID != nil ? "continuing \u{201C}\(room.chatTitle)\u{201D}" : "not saved")
               : "Group chat for your AIs")
-        }.font(.callout).foregroundStyle(.secondary)
+        }.editrFont(.callout).foregroundStyle(.secondary)
       }
       Spacer()
       if room.live {
@@ -551,14 +551,14 @@ struct WavRView: View {
           showInvite.toggle()
         } label: {
           Label("Invite", systemImage: "person.badge.plus")
-        }.buttonStyle(.glass)
+        }.editrButton()
         Button("Save…", systemImage: "square.and.arrow.down") { saving = false }
-          .buttonStyle(.glass).disabled(room.transcript.isEmpty)
+          .editrButton().disabled(room.transcript.isEmpty)
           .help("Save this chat to your memory folder and keep the room on air")
         Button("End Room", systemImage: "stop.circle.fill") {
           // Offer to save anything said; an empty room just ends.
           if room.transcript.isEmpty { room.stop() } else { saving = true }
-        }.buttonStyle(.glassProminent).tint(.red).help("End the room. You can save the chat first.")
+        }.editrButton(.primary).tint(.red).help("End the room. You can save the chat first.")
       }
     }
   }
@@ -566,22 +566,21 @@ struct WavRView: View {
   private var invite: some View {
     HStack(alignment: .top, spacing: 12) {
       VStack(alignment: .leading, spacing: 5) {
-        Text("Invite an AI").font(.headline)
+        Text("Invite an AI").editrFont(.headline)
         Text(
           "Paste the invite into Claude, ChatGPT, Codex or any AI connected to EditR. Add on-device AIs from the list on the left."
-        ).font(.callout).foregroundStyle(.secondary)
-        Text(room.code).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        ).editrFont(.callout).foregroundStyle(.secondary)
+        Text(room.code).editrMono(.caption).textSelection(.enabled)
           .foregroundStyle(.secondary)
       }
       Spacer()
       VStack(spacing: 6) {
         Button("Copy Invite", systemImage: "doc.on.doc") { copy(room.invite) }
-          .buttonStyle(.glassProminent)
-        Button("Copy Code", systemImage: "number") { copy(room.code) }.buttonStyle(.glass)
+          .editrButton(.primary)
+        Button("Copy Code", systemImage: "number") { copy(room.code) }.editrButton()
       }
     }
-    .padding(14)
-    .background(Color.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .editrCard(padding: 14, accented: true)
   }
 
   private var chat: some View {
@@ -590,7 +589,7 @@ struct WavRView: View {
         LazyVStack(alignment: .leading, spacing: 10) {
           if room.posts.isEmpty {
             VStack(spacing: 8) {
-              Image(systemName: "waveform").font(.title).foregroundStyle(.secondary)
+              Image(systemName: "waveform").editrFont(.title).foregroundStyle(.secondary)
               Text("Say hello, or wait for an AI to join.").foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity).padding(.top, 60)
           }
@@ -616,7 +615,7 @@ struct WavRView: View {
       TextField("Message the room · @Name to address an AI", text: $draft, axis: .vertical)
         .textFieldStyle(.plain).lineLimit(1...5)
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .editrField()
         .onSubmit(send)
       if draft.utf8.count > WavRRoom.messageLimit {
         Text("\(draft.utf8.count) / \(WavRRoom.messageLimit) bytes").foregroundStyle(.orange)
@@ -656,9 +655,9 @@ struct WavRBubble: View {
       VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
         if showName && !mine {
           HStack(spacing: 5) {
-            Text(post.sender).font(.caption.weight(.semibold)).foregroundStyle(tint)
+            Text(post.sender).editrFont(.caption, weight: .semibold).foregroundStyle(tint)
             if post.kind == .onDevice {
-              Image(systemName: "laptopcomputer").font(.caption2).foregroundStyle(.secondary)
+              Image(systemName: "laptopcomputer").editrFont(.caption2).foregroundStyle(.secondary)
                 .help("Runs on this Mac")
             }
           }
@@ -675,7 +674,7 @@ struct WavRBubble: View {
               RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.3))
             }
           }
-        Text(post.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+        Text(post.date, style: .time).editrFont(.caption2).foregroundStyle(.tertiary)
       }
       if !mine { Spacer(minLength: 80) }
     }
@@ -690,11 +689,11 @@ private struct WavRTyping: View {
         .phaseAnimator([false, true]) { view, up in view.offset(y: up ? -2 : 0) } animation: { _ in
           .easeInOut(duration: 0.45)
         }
-      Image(systemName: "ellipsis").font(.title3).foregroundStyle(WavRColor.of(name))
+      Image(systemName: "ellipsis").editrFont(.title3).foregroundStyle(WavRColor.of(name))
         .symbolEffect(.variableColor.iterative, options: .repeating)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(WavRColor.of(name).opacity(0.14), in: Capsule())
-      Text("\(name) is writing…").font(.caption).foregroundStyle(.secondary)
+      Text("\(name) is writing…").editrFont(.caption).foregroundStyle(.secondary)
     }
   }
 }
@@ -715,7 +714,7 @@ private struct WavRSignal: View {
         }
         Circle().fill(Color.teal.opacity(live ? 0.18 : 0.06)).frame(width: 28, height: 28)
         Image(systemName: "antenna.radiowaves.left.and.right")
-          .font(.title3).foregroundStyle(live ? Color.teal : Color.secondary)
+          .editrFont(.title3).foregroundStyle(live ? Color.teal : Color.secondary)
           .symbolEffect(.variableColor.iterative, options: .repeating, isActive: live && !reduced)
           .symbolEffect(.bounce, value: burst)
       }
@@ -807,8 +806,8 @@ struct WavRParticipants: View {
     HStack(spacing: 10) {
       WavRAvatar(name: name, onDevice: onDevice, size: 28)
       VStack(alignment: .leading, spacing: 1) {
-        Text(name).font(.headline)
-        Text(status).font(.caption).foregroundStyle(.secondary)
+        Text(name).editrFont(.headline)
+        Text(status).editrFont(.caption).foregroundStyle(.secondary)
       }
       Spacer()
       if removable {

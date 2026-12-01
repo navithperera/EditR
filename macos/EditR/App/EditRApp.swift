@@ -36,6 +36,7 @@ struct EditRApp: App {
   // The menu bar item follows the engine setting through Brain. An @AppStorage binding did
   // not update the scene when Brain changed the stored value, so the item never appeared.
   @ObservedObject private var brain = Brain.shared
+  init() { BundledFonts.register() }
   var body: some Scene {
     Window("EditR", id: "main") { AnyView(VaultHome().environmentObject(Brain.shared).modifier(WindowTheme())) }
       .defaultSize(width: 1120, height: 720)
@@ -48,7 +49,7 @@ struct EditRApp: App {
         // Removing the item from the menu bar turns the setting off too.
         set: { if $0 != brain.showMenu { brain.setting("enable_menu_bar_utility", String($0)) } })
     ) {
-      AnyView(MenuUtility().environmentObject(Brain.shared).modifier(WindowTheme()))
+      AnyView(MenuUtility().editrCanvas().environmentObject(Brain.shared).modifier(WindowTheme()))
     } label: {
       MenuIcon().environmentObject(Brain.shared)
     }.menuBarExtraStyle(.window)

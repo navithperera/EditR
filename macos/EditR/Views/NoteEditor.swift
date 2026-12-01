@@ -166,7 +166,7 @@ struct NoteEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text(note.title).font(.title2)
+        Text(note.title).editrFont(.title2)
         Spacer()
         Menu {
           Button("Rename…", systemImage: "pencil") { brain.sheet = .rename }
@@ -180,7 +180,7 @@ struct NoteEditor: View {
         HStack {
           ForEach(
             [doc.meta.status, doc.meta.confidence] + doc.meta.tags + doc.meta.sources, id: \.self
-          ) { Text($0).font(.caption).padding(3).background(.quaternary, in: Capsule()) }
+          ) { Text($0).editrFont(.caption).editrChip() }
         }
       }
       HStack {
@@ -207,13 +207,13 @@ struct NoteEditor: View {
       .inspector(isPresented: $inspector) {
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            Text("About this note").font(.headline)
+            Text("About this note").editrFont(.headline)
             if let root = brain.vault?.path {
               Button("Show File in Finder", systemImage: "folder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: root).appendingPathComponent(note.path)])
               }
             }
-            Text(note.path).font(.caption).textSelection(.enabled)
+            Text(note.path).editrFont(.caption).textSelection(.enabled)
             MetaForm(initial: doc.meta) { fields in
               Task {
                 do {
@@ -234,9 +234,9 @@ struct NoteEditor: View {
               }
             }.id(doc.loaded)
             Divider()
-            Text("Linked from").font(.headline)
+            Text("Linked from").editrFont(.headline)
             ForEach(doc.backlinks) { n in Button(n.title) { brain.openNote(n.path) } }
-            Text("Earlier versions").font(.headline)
+            Text("Earlier versions").editrFont(.headline)
             ForEach(doc.history) { r in
               Menu(r.message) {
                 Text(r.timestamp)
@@ -303,11 +303,12 @@ private struct MarkdownInput: NSViewRepresentable {
   let monospaced: Bool
   final class Coordinator: NSObject, NSTextViewDelegate {
     var parent: MarkdownInput
+    var theme = Theme()
     init(_ p: MarkdownInput) { parent = p }
     func textDidChange(_ n: Notification) {
       guard let t = n.object as? NSTextView else { return }
       parent.value = t.string
-      parent.style(t)
+      parent.style(t, theme)
     }
   }
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -324,22 +325,31 @@ private struct MarkdownInput: NSViewRepresentable {
   }
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     context.coordinator.parent = self
+    let theme = context.environment.theme
+    context.coordinator.theme = theme
     guard let t = scroll.documentView as? NSTextView else { return }
     if t.string != value { t.string = value }
-    style(t)
+    // Folio and Bloom draw the page in their own paper and ink.
+    t.drawsBackground = true
+    t.backgroundColor = theme.isNative ? .textBackgroundColor : NSColor(theme.surfaceHigh)
+    t.insertionPointColor = theme.isNative ? .textColor : NSColor(theme.primary)
+    scroll.drawsBackground = false
+    style(t, theme)
   }
-  func style(_ t: NSTextView) {
+  func style(_ t: NSTextView, _ theme: Theme) {
     guard let store = t.textStorage else { return }
     let range = NSRange(location: 0, length: store.length)
-    let font =
-      monospaced
-      ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-      : NSFont.systemFont(ofSize: size)
+    let font: NSFont =
+      theme.isNative
+      ? (monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size))
+      : NSFont(name: monospaced ? "JetBrains Mono" : "Plus Jakarta Sans", size: size) ?? .systemFont(ofSize: size)
+    let ink: NSColor = theme.isNative ? .textColor : NSColor(theme.text)
     store.beginEditing()
-    store.addAttributes([.font: font, .foregroundColor: NSColor.textColor], range: range)
+    store.addAttributes([.font: font, .foregroundColor: ink], range: range)
     for (pattern, color) in [
-      ("(?m)^#{1,6} .+$", NSColor.systemBlue), ("\\[\\[[^\\]]+\\]\\]", NSColor.systemPurple),
-      ("(?m)^[a-z_]+:(?= )", NSColor.secondaryLabelColor),
+      ("(?m)^#{1,6} .+$", theme.isNative ? NSColor.systemBlue : NSColor(theme.primary)),
+      ("\\[\\[[^\\]]+\\]\\]", theme.isNative ? NSColor.systemPurple : NSColor(theme.tertiary)),
+      ("(?m)^[a-z_]+:(?= )", theme.isNative ? NSColor.secondaryLabelColor : NSColor(theme.secondaryText)),
     ] {
       for match in (try? NSRegularExpression(pattern: pattern))?.matches(in: t.string, range: range)
         ?? []

@@ -103,10 +103,10 @@ struct MemoryOutline: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
         VStack(alignment: .leading) {
-          Text(note.title).font(.title2.bold())
+          Text(note.title).editrFont(.title2, weight: .bold)
           Text(data?.pending == true ? "Working copy · pending review" : note.path).foregroundStyle(
             .secondary
-          ).font(.caption)
+          ).editrFont(.caption)
         }
         Spacer()
         if busy { ProgressView().controlSize(.small) }
@@ -114,7 +114,7 @@ struct MemoryOutline: View {
       }
       HSplitView {
         VStack(alignment: .leading, spacing: 8) {
-          Text("Sections").font(.headline)
+          Text("Sections").editrFont(.headline)
           List(
             selection: Binding<String?>(
               get: { chosen },
@@ -136,7 +136,7 @@ struct MemoryOutline: View {
         }.padding(.trailing, 8).frame(minWidth: 125, idealWidth: 170)
         VStack(alignment: .leading, spacing: 8) {
           HStack {
-            Text(chosen.isEmpty ? "Overview" : chosen).font(.headline)
+            Text(chosen.isEmpty ? "Overview" : chosen).editrFont(.headline)
             Spacer()
             if !chosen.isEmpty {
               Menu("Section") {
@@ -167,7 +167,7 @@ struct MemoryOutline: View {
                       if let tag = statement.tag {
                         ProvenanceLine(tag: tag, evidence: statement.evidence ?? [])
                       } else if let source = statement.source {
-                        Text(source).font(.caption).foregroundStyle(.secondary)
+                        Text(source).editrFont(.caption).foregroundStyle(.secondary)
                       }
                     }
                     Spacer()
@@ -200,8 +200,7 @@ struct MemoryOutline: View {
                       Image(systemName: "ellipsis.circle")
                     }.menuStyle(.borderlessButton).fixedSize()
                       .help("Edit, move or remove this statement")
-                  }.padding(9).background(
-                    .quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                  }.editrCard(padding: 9)
                 }
               }
             }
@@ -218,7 +217,7 @@ struct MemoryOutline: View {
       }.disabled(busy || edit != nil || !suggested.isEmpty)
       if !suggested.isEmpty, let opening = data?.groups.first(where: { $0.heading == nil }) {
         Divider()
-        Text("Suggested sections").font(.headline)
+        Text("Suggested sections").editrFont(.headline)
         ScrollView {
           VStack(alignment: .leading, spacing: 4) {
             ForEach(suggested.keys.sorted(), id: \.self) { index in
@@ -235,7 +234,7 @@ struct MemoryOutline: View {
               OutlineChange(op: "move", index: index - moved, to_section: suggested[index])
             }
             Task { await save(moves) }
-          }.buttonStyle(.borderedProminent)
+          }.editrButton(.primary)
         }.disabled(busy)
       }
       if let op = edit {
@@ -256,7 +255,7 @@ struct MemoryOutline: View {
             if ["add_section", "rename_section"].contains(op.op) { next.heading = draft }
             if ["add", "edit"].contains(op.op) { next.text = draft }
             Task { await save(next) }
-          }.buttonStyle(.borderedProminent).disabled(
+          }.editrButton(.primary).disabled(
             busy
               || (!op.op.hasPrefix("remove")
                 && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -315,7 +314,7 @@ struct OutlinePreview: View {
                     .caption.bold())
                 }.buttonStyle(.link)
                 ForEach(Array(group.statements.enumerated()), id: \.offset) { _, s in
-                  Text(verbatim: s.text).font(.callout).frame(
+                  Text(verbatim: s.text).editrFont(.callout).frame(
                     maxWidth: .infinity, alignment: .leading)
                 }
               }
@@ -323,7 +322,7 @@ struct OutlinePreview: View {
           }.frame(maxHeight: 105)
         }
       } else if !issue.isEmpty {
-        Text(issue).font(.caption).foregroundStyle(.secondary)
+        Text(issue).editrFont(.caption).foregroundStyle(.secondary)
       }
     }.task(id: brain.synced) {
       do {
@@ -368,12 +367,12 @@ struct ProvenanceLine: View {
                       record.via.map { "via \($0)" }, "captured \(record.captured)",
                       record.learned.map { "learned \($0)" }, record.effective.map { "happened \($0)" },
                     ].compactMap { $0 }.joined(separator: " · ")
-                  ).font(.caption.bold())
+                  ).editrFont(.caption, weight: .bold)
                   if let conversation = record.conversation {
-                    Label(conversation, systemImage: "bubble.left.and.bubble.right").font(.caption)
+                    Label(conversation, systemImage: "bubble.left.and.bubble.right").editrFont(.caption)
                   }
                   if let excerpt = record.excerpt {
-                    Text("“\(excerpt)”").font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("“\(excerpt)”").editrFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                   }
                 }
               }
@@ -383,7 +382,7 @@ struct ProvenanceLine: View {
       }
     }
     .labelStyle(.titleAndIcon)
-    .font(.caption)
+    .editrFont(.caption)
     .foregroundStyle(.secondary)
   }
 }

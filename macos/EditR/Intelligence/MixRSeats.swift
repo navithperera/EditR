@@ -58,7 +58,9 @@ enum MixRCatalog {
   /// Gemini's models through Antigravity, read from `agy` when MixR opens.
   nonisolated(unsafe) static var geminiModels: [(slug: String, name: String, efforts: [String])] = []
   static func geminiName(_ slug: String) -> String {
-    geminiModels.first { $0.slug == slug }?.name ?? slug
+    geminiModels.first { $0.slug == slug }?.name
+      // Until Antigravity's list loads: "gemini-4-hydrogen" reads as "Gemini 4 Hydrogen".
+      ?? slug.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
   }
   static func efforts(for member: MixRMember) -> [String] {
     switch member.engine {
