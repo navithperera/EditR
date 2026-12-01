@@ -8,6 +8,8 @@ struct VaultHome: View {
   @State private var inspector = true
   @State private var confirmApproveAll = false
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
+  /// Whether a chat shows its AIs beside it; shared with ChatDetail.
+  @AppStorage("chatShowsAIs") private var chatShowsAIs = true
   @Environment(\.openSettings) private var openSettings
   /// True when the detail pane shows a note, which is the only place the details panel exists.
   private var editingNote: Bool {
@@ -56,6 +58,12 @@ struct VaultHome: View {
               }
               .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
               .help("Back to Home")
+            }
+            // Here rather than in the toolbar, so the toolbar stays the same in every place.
+            if brain.area == .review && brain.proposals.count > 1 {
+              Button("Approve All", systemImage: "checkmark.circle") { confirmApproveAll = true }
+                .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
+                .help("Approve every change in the Review Queue")
             }
             areaList.frame(maxHeight: .infinity)
           }
@@ -120,11 +128,16 @@ struct VaultHome: View {
           }.editrCanvas()
         }
         .navigationTitle(brain.area == .home ? vault.name : brain.area.rawValue)
+        // The title still names the window (Window menu, Mission Control) but stays out of the
+        // toolbar: its changing length pushed the Home, Atlas and Chat switch around.
+        .toolbar(removing: .title)
         // AI apps' permission requests, on every screen.
         .safeAreaInset(edge: .top, spacing: 0) {
           PermissionCards(center: brain.permissions).padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: 820)
         }
+        // The toolbar holds the same items in every place, so the switch never moves. Anything
+        // that belongs to one place goes in the sidebar or shares the panel button.
         .toolbar {
           ToolbarItem(placement: .principal) {
             Picker("Place", selection: Binding(get: { brain.area.place }, set: { go($0) })) {
@@ -134,17 +147,6 @@ struct VaultHome: View {
             }
             .pickerStyle(.segmented).labelStyle(.titleAndIcon).fixedSize()
             .help("Home: your memories and everything you can do with them. Atlas: the map of your memories. Chat: work with your AIs.")
-          }
-          if brain.area.place == .home && brain.area != .home {
-            ToolbarItem(placement: .navigation) {
-              Button("Home", systemImage: "chevron.backward") { go(.home) }.help("Back to Home")
-            }
-          }
-          if brain.area == .review && brain.proposals.count > 1 {
-            ToolbarItem {
-              Button("Approve All", systemImage: "checkmark.circle") { confirmApproveAll = true }
-                .help("Approve every change in the Review Queue")
-            }
           }
           ToolbarItemGroup {
             Button {
@@ -162,13 +164,21 @@ struct VaultHome: View {
             } label: {
               Label("Share with Other AIs", systemImage: "arrow.left.arrow.right")
             }.help("Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (⇧⌘B)")
-            // The details panel belongs to an open note; elsewhere the button would do nothing.
-            if editingNote {
+            // One panel button in every place: a chat's AIs in Chat, an open note's details
+            // elsewhere, and disabled where there is no panel.
+            if brain.area == .chat {
+              Button {
+                withAnimation { chatShowsAIs.toggle() }
+              } label: {
+                Label(chatShowsAIs ? "Hide AIs" : "Show AIs", systemImage: "sidebar.right")
+              }.help(chatShowsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite")
+            } else {
               Button {
                 inspector.toggle()
               } label: {
                 Label("Note Details", systemImage: "sidebar.right")
-              }.help(inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
+              }.disabled(!editingNote)
+                .help(!editingNote ? "Open a note to see its details" : inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
             }
           }
         }

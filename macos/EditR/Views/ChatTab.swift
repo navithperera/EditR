@@ -84,13 +84,6 @@ struct ChatDetail: View {
         }
       }
     }
-    .toolbar {
-      ToolbarItem {
-        Button(showsAIs ? "Hide AIs" : "Show AIs", systemImage: "sidebar.right") {
-          withAnimation { showsAIs.toggle() }
-        }
-        .help(showsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite")
-      }
-    }
+    // Hide AIs is the window's panel button in VaultHome, so the toolbar is the same in every place.
   }
 }

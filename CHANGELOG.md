@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.5
+
+- The Home, Atlas and Chat switch stays in one place: the toolbar holds the same buttons everywhere. The place's name no longer shows beside the switch (it still names the window), ‹ Home and Approve All sit at the top of the sidebar, and one panel button shows a chat's AIs in Chat and an open note's details elsewhere.
 
 - Home, Atlas and Chat: the window has one sidebar and three places, switched at the top. Overview is now Home, whose cards open the Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline (each with its list in the sidebar and ‹ Home to go back). The sidebar keeps the folder menu, status and Settings, and holds the list for where you are.
 - Web search starts on for every new AI EditR runs; Settings › Connected AIs › Web search on for new AIs turns that off. A copy keeps the web search of the AI it copies, and any AI's search can be switched beside the chat at any time.
