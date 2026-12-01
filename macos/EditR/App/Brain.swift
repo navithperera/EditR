@@ -61,7 +61,7 @@ struct Difference: Decodable {
 enum Area: String, CaseIterable, Identifiable {
   case atlas = "Memory Atlas"
   case chat = "Chat"
-  case overview = "Overview"
+  case home = "Home"
   case review = "Review Queue"
   case conflicts = "Conflicts"
   case profile = "Profile"
@@ -74,7 +74,7 @@ enum Area: String, CaseIterable, Identifiable {
     switch self {
     case .atlas: "globe.americas"
     case .chat: "bubble.left.and.bubble.right"
-    case .overview: "square.grid.2x2"
+    case .home: "house"
     case .review: "tray.full"
     case .conflicts: "arrow.triangle.branch"
     case .profile: "person"
@@ -85,6 +85,12 @@ enum Area: String, CaseIterable, Identifiable {
     }
   }
   var kind: String { self == .projects ? "project" : rawValue.lowercased() }
+  /// The three places switched at the top of the window. Every other area opens from Home.
+  static let places: [Area] = [.home, .atlas, .chat]
+  /// The place an area belongs to: Atlas and Chat are their own; the rest open from Home.
+  var place: Area { self == .atlas || self == .chat ? self : .home }
+  /// The name in the top switch.
+  var placeName: String { self == .atlas ? "Atlas" : rawValue }
 }
 enum Sheet: String, Identifiable {
   case bridge, search, newNote, rename, audit, reorganize, dream
@@ -102,7 +108,7 @@ enum Sheet: String, Identifiable {
     }
   }
   let watcher = VaultWatcher()
-  /// The Chat tab's open WavR and MixR chats. They outlive screen changes but never the window.
+  /// The Chat tab's open chats. They outlive screen changes but never the window.
   lazy var chat = ChatHub(setup: { [unowned self] in mixr })
   /// The WavR room other features use: see `ChatHub.room`.
   var wavr: WavRRoom { chat.room }
@@ -129,7 +135,7 @@ enum Sheet: String, Identifiable {
   @Published var conflicts: [Conflict] = []
   @Published var revisions: [Revision] = []
   @Published var dumps: [InboxDump] = []
-  @Published var area: Area = .overview
+  @Published var area: Area = .home
   /// False until the first load finishes, so the window doesn't show the choose-a-folder
   /// screen for a moment before the memory folder loads.
   @Published private(set) var loaded = false

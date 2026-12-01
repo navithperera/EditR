@@ -111,14 +111,16 @@ enum AICommand {
       if let model, !model.isEmpty { arguments += ["--model", model] }
       if let effort, !effort.isEmpty { arguments += ["--effort", effort] }
     case .codex:
-      arguments = webSearch ? ["--search"] : []
       if resume != nil {
         // `exec resume` has no --sandbox option; the config key does the same.
-        arguments += ["exec", "resume", "-c", "sandbox_mode=\"read-only\"", "--skip-git-repo-check", "-o", answerFile.path]
+        arguments = ["exec", "resume", "-c", "sandbox_mode=\"read-only\"", "--skip-git-repo-check", "-o", answerFile.path]
       } else {
-        arguments += ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--color", "never", "-o", answerFile.path]
+        arguments = ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--color", "never", "-o", answerFile.path]
         arguments.append(keep ? "--json" : "--ephemeral")
       }
+      // Codex's top-level --search applies only to its interactive mode; `exec` reads the
+      // web_search setting instead, so search is set explicitly, on or off, for every run.
+      arguments += ["-c", codexSearch(webSearch)]
       if let model, !model.isEmpty { arguments += ["-m", model] }
       if let effort, !effort.isEmpty { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
       if let resume { arguments.append(resume.id) }
@@ -164,6 +166,8 @@ enum AICommand {
   /// Claude Code's web tools, the only tools EditR gives it.
   static let searchTools = "WebSearch,WebFetch"
   static let searchNote = "You can search the web. Link the sources you use."
+  /// Codex's setting for live web search, or none.
+  static func codexSearch(_ on: Bool) -> String { on ? "web_search=\"live\"" : "web_search=\"disabled\"" }
   /// The thread ID in Codex's JSON events.
   static func codexThread(_ jsonl: String) -> String? {
     for line in jsonl.split(separator: "\n") {

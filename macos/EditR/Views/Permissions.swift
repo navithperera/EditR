@@ -204,7 +204,7 @@ import SwiftUI
   /// Ask in the WavR room, addressed to the AI that made the request when it is there.
   private static func explainInWavR(_ r: Request) async throws -> String {
     let room = Brain.shared.wavr
-    guard room.live else {
+    guard room.live, !room.participants.isEmpty else {
       throw ExplainError("WavR is off. Go on air with an AI in the room, or choose another explainer in Settings.")
     }
     let wanted = appName(r.app).split(separator: " ").first.map(String.init) ?? ""

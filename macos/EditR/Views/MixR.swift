@@ -1,167 +1,5 @@
 import SwiftUI
 
-/// One MixR chat: several AIs work together and answer as one.
-struct MixRView: View {
-  /// MixR's shared setup: members, budget and leadership.
-  @ObservedObject var session: MixRSession
-  @ObservedObject var conversation: MixRConversation
-  @ObservedObject var room: WavRRoom
-  @EnvironmentObject private var brain: Brain
-  @StateObject private var dictation = Dictation()
-  @State private var draft = ""
-  /// The draft as it was when dictation started; speech is added after it.
-  @State private var beforeSpeech = ""
-  @State private var showMore = false
-  /// Show the council's discussion instead of the answers.
-  @State private var discussion = false
-  @Environment(\.accessibilityReduceMotion) private var reduced
-
-  var body: some View {
-    VStack(spacing: 0) {
-      header.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
-      Divider()
-      if discussion { councilTalk } else { answers }
-      composer.padding(16)
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .task { await session.load() }
-    .onChange(of: dictation.text) {
-      draft = beforeSpeech.isEmpty ? dictation.text : beforeSpeech + " " + dictation.text
-    }
-  }
-
-  private var header: some View {
-    HStack(spacing: 14) {
-      MixRMark(active: conversation.running, reduced: reduced).frame(width: 52, height: 52)
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 8) {
-          Text("MixR").editrFont(.title, weight: .bold)
-          PermissionBadge(center: brain.permissions)
-        }
-        Text(status).editrFont(.callout).foregroundStyle(.secondary).contentTransition(.interpolate)
-      }
-      Spacer()
-      Toggle(isOn: $discussion) {
-        Label("Discussion", systemImage: "bubble.left.and.text.bubble.right")
-      }.toggleStyle(.button).editrButton()
-        .help(discussion ? "Show the council's answers" : "Watch the council's discussion")
-    }
-  }
-  /// Every step the council posted, as a chat.
-  private var councilTalk: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 10) {
-          if room.posts.isEmpty {
-            Text("The council's discussion appears here once you ask.")
-              .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 70)
-          }
-          ForEach(Array(room.posts.enumerated()), id: \.element.id) { index, post in
-            WavRBubble(post: post, showName: index == 0 || room.posts[index - 1].sender != post.sender).id(post.id)
-          }
-        }.padding(.horizontal, 22).padding(.vertical, 14)
-      }
-      .onChange(of: room.posts.last?.id) {
-        guard let id = room.posts.last?.id else { return }
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
-      }
-    }
-  }
-  private var status: String {
-    let on = session.roster.filter(\.enabled)
-    if conversation.running {
-      let round = conversation.live.last?.round ?? 0
-      let lead = conversation.live.last { $0.role == .leader }?.speaker ?? on.first?.name ?? ""
-      return "The council is working · round \(max(round, 1)) · \(lead) leads"
-    }
-    return on.isEmpty ? "Turn on members in the list to start" : "\(on.count) \(on.count == 1 ? "AI" : "AIs") answering as one"
-  }
-
-  private var answers: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 14) {
-          if conversation.messages.isEmpty && !conversation.running {
-            VStack(spacing: 10) {
-              MixRMark(active: false, reduced: true).frame(width: 64, height: 64)
-              Text("Ask anything. The council works it out together and replies as one.")
-                .foregroundStyle(.secondary)
-              Text("The strongest member leads; the others check its work, and can replace it if it keeps falling short.")
-                .editrFont(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }.frame(maxWidth: .infinity).padding(.top, 70).padding(.horizontal, 40)
-          }
-          ForEach(conversation.messages) { message in
-            MixRMessageView(message: message).id(message.id)
-          }
-          if conversation.running {
-            MixRWorking(conversation: conversation).id("working")
-          }
-        }.padding(.horizontal, 22).padding(.vertical, 16)
-      }
-      .onChange(of: conversation.messages.count) {
-        withAnimation { proxy.scrollTo(conversation.running ? AnyHashable("working") : AnyHashable(conversation.messages.last?.id), anchor: .bottom) }
-      }
-    }
-  }
-
-  private var composer: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if !dictation.issue.isEmpty {
-        Label(dictation.issue, systemImage: "mic.slash").editrFont(.caption).foregroundStyle(.orange)
-      }
-      HStack(alignment: .bottom, spacing: 10) {
-        TextField("Ask the council…", text: $draft, axis: .vertical)
-          .textFieldStyle(.plain).lineLimit(1...6)
-          .padding(.horizontal, 12).padding(.vertical, 9)
-          .editrField()
-          .onSubmit(send)
-        Button {
-          if !dictation.listening { beforeSpeech = draft }
-          dictation.toggle()
-        } label: {
-          Image(systemName: dictation.listening ? "mic.fill" : "mic")
-            .editrFont(.title3)
-            .foregroundStyle(dictation.listening ? .red : .secondary)
-            .symbolEffect(.pulse, options: .repeating, isActive: dictation.listening && !reduced)
-            .frame(width: 30, height: 30)
-        }.buttonStyle(.plain)
-          .help(dictation.listening ? "Stop listening" : "Speak your question. EditR listens until you press this again.")
-          .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
-        if conversation.running {
-          Button("Stop", systemImage: "stop.circle.fill") { conversation.stop() }
-            .editrButton(.primary).tint(.red).help("Stop the council")
-        } else {
-          Button(action: send) {
-            Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
-          }.buttonStyle(.plain).foregroundStyle(.tint)
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.roster.allSatisfy { !$0.enabled })
-            .keyboardShortcut(.return, modifiers: .command)
-            .help("Send (⌘↩)")
-        }
-      }
-      HStack(alignment: .center, spacing: 14) {
-        EffortSlider(budget: $session.budget, reduced: reduced)
-        Button {
-          showMore.toggle()
-        } label: {
-          Label("More", systemImage: "slider.horizontal.3")
-        }.editrButton()
-          .help("Budget by rounds, time or usage, and how readily the council changes its lead")
-          .popover(isPresented: $showMore, arrowEdge: .top) {
-            MixRMore(budget: $session.budget, leadership: $session.leadership).frame(width: 380)
-          }
-      }
-    }
-  }
-  private func send() {
-    guard !conversation.running else { return }
-    if dictation.listening { dictation.stop() }
-    conversation.ask(draft)
-    draft = ""
-    beforeSpeech = ""
-  }
-}
-
 /// MixR's mark: overlapping circles, one per voice, that drift together while the council works.
 struct MixRMark: View {
   let active: Bool
@@ -186,35 +24,19 @@ struct MixRMark: View {
   }
 }
 
-/// One message: the owner's question, or MixR's answer with how the council reached it.
-private struct MixRMessageView: View {
-  let message: MixRSession.Message
+/// How the council reached one of its answers in a chat: who led, how long it took, and every
+/// step, folded away until asked for.
+struct CouncilWork: View {
+  let outcome: MixROutcome
   @State private var showWork = false
   var body: some View {
-    if message.role == .owner {
-      HStack {
-        Spacer(minLength: 80)
-        Text(message.text).textSelection(.enabled)
-          .padding(.horizontal, 14).padding(.vertical, 9)
-          .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-      }
-    } else {
-      HStack(alignment: .top, spacing: 10) {
-        MixRMark(active: false, reduced: true).frame(width: 28, height: 28)
-        VStack(alignment: .leading, spacing: 8) {
-          Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text))
-            .textSelection(.enabled)
-          if let outcome = message.outcome {
-            Text(Self.summary(outcome)).editrFont(.caption).foregroundStyle(.secondary)
-            DisclosureGroup("How the council worked", isExpanded: $showWork) {
-              VStack(alignment: .leading, spacing: 10) {
-                ForEach(outcome.events) { event in MixREventRow(event: event) }
-              }.padding(.top, 6)
-            }.editrFont(.caption)
-          }
-        }
-        Spacer(minLength: 40)
-      }
+    VStack(alignment: .leading, spacing: 4) {
+      Text(Self.summary(outcome)).editrFont(.caption).foregroundStyle(.secondary)
+      DisclosureGroup("How the council worked", isExpanded: $showWork) {
+        VStack(alignment: .leading, spacing: 10) {
+          ForEach(outcome.events) { event in MixREventRow(event: event) }
+        }.padding(.top, 6)
+      }.editrFont(.caption)
     }
   }
   static func summary(_ o: MixROutcome) -> String {
@@ -225,7 +47,7 @@ private struct MixRMessageView: View {
   }
 }
 
-private struct MixREventRow: View {
+struct MixREventRow: View {
   let event: MixREvent
   @State private var expanded = false
   var body: some View {
@@ -243,7 +65,7 @@ private struct MixREventRow: View {
 }
 
 /// The council at work on the current question.
-private struct MixRWorking: View {
+struct MixRWorking: View {
   @ObservedObject var conversation: MixRConversation
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
@@ -512,7 +334,7 @@ struct MixRMore: View {
   }
 }
 
-/// The council's members in leader order, with each one's model and effort.
+/// The AIs EditR runs, in leader order, with each one's model, effort, web search and seats.
 struct MixRMembers: View {
   @ObservedObject var session: MixRSession
   var body: some View {
@@ -520,7 +342,9 @@ struct MixRMembers: View {
       Section {
         ForEach($session.roster) { $member in
           MixRMemberRow(member: $member, leads: session.roster.first(where: \.enabled)?.id == member.id,
-            lmModels: session.lmModels, duplicate: { session.duplicate(member) },
+            lmModels: session.lmModels,
+            seats: Binding(get: { session.seatCount(member) }, set: { session.setSeats(member, $0) }),
+            duplicate: { session.duplicate(member) },
             remove: member.copy == nil ? nil : { session.remove(member) })
         }
         .onMove { session.roster.move(fromOffsets: $0, toOffset: $1) }
@@ -533,10 +357,10 @@ struct MixRMembers: View {
           }
         }
       } header: {
-        Text("Council")
+        Text("Your AIs")
       } footer: {
         Text(
-          "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. Add Another seats a second copy of the same AI, with its own model and effort. EditR runs each AI itself, with no access to your files"
+          "New chats start with the AIs that are on, in this order: in Council mode the first leads. DreamR and Reorganize's council use this list too. Drag to reorder, strongest first; EditR starts from a general ranking. Seats sets how many copies of an AI take part, each with its own model and effort. EditR runs each AI itself, with no access to your files"
             + (session.tools.isEmpty ? ". Install Claude Code, Codex or Antigravity to add them." : ".")
         ).editrFont(.caption)
       }
@@ -548,26 +372,25 @@ private struct MixRMemberRow: View {
   @Binding var member: MixRMember
   let leads: Bool
   let lmModels: [String]
+  /// How many seats this AI has, copies included.
+  @Binding var seats: Int
   let duplicate: () -> Void
   /// nil for an AI's first seat, which can be turned off but not removed.
   let remove: (() -> Void)?
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 8) {
         Toggle("", isOn: $member.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
           .help(member.enabled ? "Take \(member.name) out of the council" : "Add \(member.name) to the council")
         WavRAvatar(name: member.avatarName, onDevice: member.engine == .apple || member.engine == .lmStudio, size: 22)
-        Text(member.name).editrFont(.headline).lineLimit(1)
+        Text(member.name).editrFont(.headline).lineLimit(1).truncationMode(.middle)
         if member.engine == .claude || member.engine == .codex || member.engine == .gemini {
           PermissionBadge(center: Brain.shared.permissions, name: member.engine == .codex ? "Codex" : member.engine == .gemini ? "Gemini" : member.baseName)
         }
         if leads {
           Image(systemName: "crown.fill").foregroundStyle(.yellow).help("Leads first")
         }
-        Spacer()
-        Button("Add Another", systemImage: "plus.square.on.square", action: duplicate)
-          .labelStyle(.iconOnly).buttonStyle(.borderless)
-          .help("Seat another copy of \(member.baseName) in the council")
+        Spacer(minLength: 0)
         if let remove {
           Button("Remove", systemImage: "minus.circle", action: remove)
             .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -578,28 +401,20 @@ private struct MixRMemberRow: View {
         Button("Add Another", action: duplicate)
         if let remove { Button("Remove", role: .destructive, action: remove) }
       }
-      if member.engine != .apple {
-        HStack(spacing: 6) {
-          modelMenu
-          let efforts = MixRCatalog.efforts(for: member)
-          if !efforts.isEmpty {
-            Menu("Effort: " + (member.effort.isEmpty ? "default" : member.effort)) {
-              Button("Default") { member.effort = "" }
-              ForEach(efforts, id: \.self) { e in Button(e) { member.effort = e } }
-            }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
-              .help("How hard \(member.name) thinks. Higher is slower and uses more of your plan.")
+      // One control per line, so they fit beside a chat.
+      VStack(alignment: .leading, spacing: 2) {
+        if member.engine != .apple { modelMenu }
+        SeatControls(name: member.name, effort: $member.effort, efforts: MixRCatalog.efforts(for: member),
+          search: member.canSearch ? Binding(get: { member.searches }, set: { member.search = $0 }) : nil)
+        if member.copy == nil {
+          HStack(spacing: 6) {
+            Text("Seats").foregroundStyle(.secondary)
+            CountControl(title: member.baseName, value: $seats, range: 1...MixRSession.maxSeats)
           }
-          if member.canSearch {
-            Toggle(isOn: Binding(get: { member.searches }, set: { member.search = $0 })) {
-              Label("Web search", systemImage: "globe")
-            }
-            .toggleStyle(.button).buttonStyle(.borderless).controlSize(.small).editrFont(.caption)
-            .help(member.searches
-              ? "\(member.name) can search the web and link its sources. Your searches go to its provider."
-              : "Let \(member.name) search the web and link its sources")
-          }
-        }.padding(.leading, 34)
-      }
+          .editrFont(.caption)
+          .help("How many copies of \(member.baseName) take part. Each copy has its own model and effort.")
+        }
+      }.padding(.leading, 34)
     }
     .opacity(member.enabled ? 1 : 0.55)
     .padding(.vertical, 3)
@@ -627,5 +442,66 @@ private struct MixRMemberRow: View {
     case .apple:
       EmptyView()
     }
+  }
+}
+
+/// An AI's effort and web search, shared by MixR's members and the AIs EditR runs in a WavR chat.
+/// Side by side when they fit, else one under the other.
+struct SeatControls: View {
+  let name: String
+  @Binding var effort: String
+  /// The AI's effort levels, lowest first; empty when it has none to choose.
+  let efforts: [String]
+  /// nil when the AI can't search the web.
+  let search: Binding<Bool>?
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) { effortMenu; searchToggle }
+      VStack(alignment: .leading, spacing: 2) { effortMenu; searchToggle }
+    }
+  }
+  @ViewBuilder private var effortMenu: some View {
+    if !efforts.isEmpty {
+      Menu("Effort: " + (effort.isEmpty ? "default" : effort)) {
+        Picker("Effort", selection: $effort) {
+          Text("Default").tag("")
+          ForEach(efforts, id: \.self) { Text($0).tag($0) }
+        }.pickerStyle(.inline).labelsHidden()
+      }
+      .menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
+      .help("How hard \(name) thinks. Higher is slower and uses more of your plan.")
+    }
+  }
+  @ViewBuilder private var searchToggle: some View {
+    if let search {
+      Toggle(isOn: search) {
+        Label("Web search", systemImage: "globe")
+      }
+      .toggleStyle(.button).buttonStyle(.borderless).controlSize(.small).editrFont(.caption)
+      .help(search.wrappedValue
+        ? "\(name) can search the web and link its sources. Your searches go to its provider."
+        : "Let \(name) search the web and link its sources")
+    }
+  }
+}
+
+/// A count with − before it and + after it, such as how many of an AI take part.
+struct CountControl: View {
+  let title: String
+  @Binding var value: Int
+  let range: ClosedRange<Int>
+  var body: some View {
+    HStack(spacing: 6) {
+      Button("Fewer \(title)", systemImage: "minus.circle") { value = max(range.lowerBound, value - 1) }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .disabled(value <= range.lowerBound)
+      Text("\(value)").monospacedDigit().frame(minWidth: 16)
+      Button("More \(title)", systemImage: "plus.circle") { value = min(range.upperBound, value + 1) }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .disabled(value >= range.upperBound)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(title)
+    .accessibilityValue("\(value)")
   }
 }

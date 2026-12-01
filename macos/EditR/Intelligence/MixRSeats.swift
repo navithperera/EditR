@@ -13,9 +13,12 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
   /// nil for the first seat of an AI; 2, 3… for the extra copies the owner adds. The council
   /// tells members apart by name, so each copy gets its own id and a "#2"-style name.
   var copy: Int?
-  /// Lets Claude Code, Codex or Gemini search the web. nil (off) in rosters saved before.
+  /// Lets Claude Code, Codex or Gemini search the web. nil until the owner sets it, which
+  /// follows the default in Settings › Connected AIs.
   var search: Bool?
-  var searches: Bool { search == true }
+  var searches: Bool { search ?? (canSearch && Self.searchesByDefault) }
+  /// Whether AIs EditR runs search the web unless set otherwise: on unless turned off in Settings.
+  static var searchesByDefault: Bool { UserDefaults.standard.object(forKey: "aiWebSearchDefault") as? Bool ?? true }
   /// Whether this AI can search the web when asked: the command-line AIs can.
   var canSearch: Bool { engine == .claude || engine == .codex || engine == .gemini }
   var id: String { (engine == .lmStudio ? "lmstudio:" + model : engine.rawValue) + (copy.map { "#\($0)" } ?? "") }
@@ -127,9 +130,9 @@ struct LMStudioSeat: MixRSeat {
 }
 
 /// MixR's shared setup: the member list, budget and leadership settings, and the AIs on this
-/// Mac. Every MixR chat, DreamR and Reorganize use it; each chat is a `MixRConversation`.
+/// Mac. DreamR and Reorganize use its members; new chats start with the ones that are on; each
+/// chat's Council mode is a `MixRConversation`.
 @MainActor final class MixRSession: ObservableObject {
-  typealias Message = MixRConversation.Message
   @Published var roster: [MixRMember] = [] { didSet { save(roster, "mixrRoster") } }
   @Published var budget = MixRBudget() { didSet { save(budget, "mixrBudget") } }
   @Published var leadership = MixRLeadership() { didSet { save(leadership, "mixrLeadership") } }
@@ -189,6 +192,16 @@ struct LMStudioSeat: MixRSeat {
   func seats() -> [any MixRSeat] {
     roster.filter(\.enabled).compactMap(seat(for:))
   }
+  /// The seat for an AI EditR runs in a chat, so a chat's AIs can sit as its council.
+  func seat(for m: WavRRoom.Member) -> (any MixRSeat)? {
+    switch m.engine {
+    case .command(let kind, let model, let effort, let search):
+      guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
+      return CommandSeat(name: m.name, tool: tool, model: model, effort: effort, webSearch: search)
+    case .apple: return AppleSeat(name: m.name)
+    case .lmStudio(let model): return LMStudioSeat(name: m.name, model: model)
+    }
+  }
   /// The seat that runs one member, if its AI is on this Mac.
   func seat(for m: MixRMember) -> (any MixRSeat)? {
     switch m.engine {
@@ -219,78 +232,100 @@ struct LMStudioSeat: MixRSeat {
     roster.removeAll { $0.id == member.id }
   }
 
+  /// The most seats one AI can have in the council.
+  static let maxSeats = 6
+  /// Whether two members are seats of the same AI: the same app, or the same LM Studio model.
+  static func sameAI(_ a: MixRMember, _ b: MixRMember) -> Bool {
+    a.engine == b.engine && (a.engine != .lmStudio || a.model == b.model)
+  }
+  /// How many seats this member's AI has, copies included.
+  func seatCount(_ member: MixRMember) -> Int { roster.filter { Self.sameAI($0, member) }.count }
+  /// Give an AI this many seats: copies of this member join after the AI's last seat, or the
+  /// newest copies leave. Its first seat always stays.
+  func setSeats(_ member: MixRMember, _ count: Int) {
+    roster = Self.seated(roster, member, count)
+  }
+  static func seated(_ roster: [MixRMember], _ member: MixRMember, _ count: Int) -> [MixRMember] {
+    var roster = roster
+    let count = min(max(count, 1), maxSeats)
+    while roster.filter({ sameAI($0, member) }).count < count,
+      let last = roster.lastIndex(where: { sameAI($0, member) })
+    {
+      roster.insert(copy(of: roster.first { $0.id == member.id } ?? member, in: roster), at: last + 1)
+    }
+    while roster.filter({ sameAI($0, member) }).count > count,
+      let newest = roster.indices.filter({ sameAI(roster[$0], member) && roster[$0].copy != nil })
+        .max(by: { roster[$0].copy! < roster[$1].copy! })
+    {
+      roster.remove(at: newest)
+    }
+    return roster
+  }
+
 }
 
-/// One MixR chat: its questions and answers, the council at work, and the WavR room its
-/// discussion is posted in. Several can run at once; they share `MixRSession`'s setup.
+/// A chat's Council mode: the chat's AIs EditR runs work out each question together and answer
+/// as one, posted in the chat as MixR. The first of them leads; budget and leadership come from
+/// `MixRSession`. Several chats' councils can work at once.
 @MainActor final class MixRConversation: ObservableObject {
-  struct Message: Identifiable {
-    enum Role { case owner, mixr }
-    let id = UUID()
-    let role: Role
-    let text: String
-    var outcome: MixROutcome?
-  }
-  @Published private(set) var messages: [Message] = []
+  /// Council mode is on: the owner's messages go to the council instead of each AI in turn.
+  @Published var on = false
   @Published private(set) var running = false
   /// What the council is doing on the current question.
   @Published private(set) var live: [MixREvent] = []
   @Published private(set) var started: Date?
+  /// How the council reached each answer, by the answer's post in the chat. Kept while the chat
+  /// is open; saved chats keep the answers only.
+  @Published private(set) var outcomes: [Int: MixROutcome] = [:]
   let setup: MixRSession
-  /// Where the council's discussion is posted.
+  /// The chat the council answers in.
   let room: WavRRoom
   private var task: Task<Void, Never>?
   init(setup: MixRSession, room: WavRRoom) {
     self.setup = setup
     self.room = room
   }
-  /// The first question, as the chat's title.
-  var title: String {
-    messages.first { $0.role == .owner }.map { String($0.text.prefix(60)) } ?? "New MixR chat"
-  }
 
-  /// Ask the council. WavR goes on air so the discussion can be followed there.
+  /// Ask the council. The question and the answer are posted in the chat; the AIs in it don't
+  /// also answer one by one.
   func ask(_ question: String) {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty, !running else { return }
     let room = self.room
-    if !room.live { room.start() }
-    let context = messages.suffix(6).map { ($0.role == .owner ? "User: " : "MixR: ") + $0.text.prefix(1500) }
-      .joined(separator: "\n\n")
-    messages.append(Message(role: .owner, text: text))
-    room.councilPost(sender: WavRRoom.ownerName, message: "MixR question: " + text, owner: true)
+    if !room.live { room.newChat(members: [], saveHistory: true) }
+    // The chat so far, as the council's context: Group replies, invited AIs and earlier answers.
+    let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" }.joined(separator: "\n\n")
+    room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true)
     running = true
     live = []
     started = .now
-    let council = MixRCouncil(
-      seats: setup.seats(), budget: setup.budget, leadership: setup.leadership,
-      onEvent: { [weak self] event in
-        self?.live.append(event)
-        let sender = event.role == .system ? "MixR" : event.speaker + " · MixR"
-        room.councilPost(sender: sender, message: event.text)
-      })
+    let setup = self.setup
     task = Task {
+      if setup.tools.isEmpty { await setup.load() }
+      let seats = room.members.compactMap(setup.seat(for:))
+      guard !Task.isCancelled else { return }
+      guard !seats.isEmpty else {
+        room.issue = "Council mode needs AIs EditR runs in this chat. Add some with Add AI."
+        finish()
+        return
+      }
+      let council = MixRCouncil(
+        seats: seats, budget: setup.budget, leadership: setup.leadership,
+        onEvent: { event in self.live.append(event) })
       let outcome = await council.run(question: text, context: context)
       if Task.isCancelled { return }
-      messages.append(Message(role: .mixr, text: outcome.answer, outcome: outcome))
-      room.councilPost(sender: "MixR", message: outcome.answer)
-      running = false
-      started = nil
+      if let id = room.councilPost(sender: "MixR", message: outcome.answer) { outcomes[id] = outcome }
+      finish()
     }
+  }
+  private func finish() {
+    running = false
+    started = nil
   }
   func stop() {
     task?.cancel()
     task = nil
-    if running {
-      messages.append(Message(role: .mixr, text: "Stopped. The council's work so far is in its discussion."))
-    }
-    running = false
-    started = nil
-  }
-  func clear() {
-    stop()
-    messages = []
-    live = []
+    finish()
   }
 }
 

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct VaultHome: View {
   @EnvironmentObject var brain: Brain
-  @State private var sidebar: Area? = .overview
   @State private var selected: String?
   @AppStorage("appearance") private var appearance = "System"
   @State private var filter = ""
@@ -18,155 +17,79 @@ struct VaultHome: View {
   @State private var approvedSummary: String?
   @Environment(\.colorScheme) private var scheme
   @Environment(\.theme) private var theme
+  /// Go to an area, clearing what was selected in the last one.
+  private func go(_ area: Area) {
+    guard brain.area != area else { return }
+    brain.area = area
+    selected = nil
+    brain.selection = nil
+  }
   var body: some View {
     Group {
       if let vault = brain.vault {
         NavigationSplitView {
-          List(selection: $sidebar) {
-            Menu {
-              ForEach(brain.config?.vaults ?? []) { v in
-                Button(v.name) { brain.change(["vault", "switch", "--id", v.id]) }
+          // One sidebar: the folder at the top, the list for where you are, and the status and
+          // Settings at the bottom. Home, Atlas and Chat are switched in the toolbar.
+          VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+              Menu {
+                ForEach(brain.config?.vaults ?? []) { v in
+                  Button(v.name) { brain.change(["vault", "switch", "--id", v.id]) }
+                }
+                Divider()
+                Button("Show Vault in Finder", systemImage: "folder") {
+                  NSWorkspace.shared.open(URL(fileURLWithPath: vault.path))
+                }
+                Button("Choose Folder…", systemImage: "folder.badge.plus") { brain.choose("open") }
+              } label: {
+                Label(vault.name, systemImage: "externaldrive")
               }
-              Divider()
-              Button("Show Vault in Finder", systemImage: "folder") {
-                NSWorkspace.shared.open(URL(fileURLWithPath: vault.path))
+              .menuStyle(.borderlessButton).fixedSize()
+              Text(vault.is_cloud_synced ? "Cloud folder" : "Local folder").editrFont(.caption)
+                .foregroundStyle(.secondary)
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+            if brain.area.place == .home && brain.area != .home {
+              Button {
+                go(.home)
+              } label: {
+                Label("Home", systemImage: "chevron.backward")
               }
-              Button("Choose Folder…", systemImage: "folder.badge.plus") { brain.choose("open") }
-            } label: {
-              Label(vault.name, systemImage: "externaldrive")
+              .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
+              .help("Back to Home")
             }
-            Text(vault.is_cloud_synced ? "Cloud folder" : "Local folder").editrFont(.caption)
-              .foregroundStyle(.secondary)
-            ForEach(Area.allCases) { area in
-              Label(area.rawValue, systemImage: area.symbol).badge(
-                area == .review
-                  ? brain.proposals.count : area == .conflicts ? brain.conflicts.count : 0
-              ).tag(area)
-            }
-          }.scrollContentBackground(theme.isNative ? .automatic : .hidden)
-            .background(theme.isNative ? .clear : theme.surface)
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-            .safeAreaInset(edge: .bottom) {
-              VStack(alignment: .leading, spacing: 6) {
-                // How AI changes are applied, in words; the setting itself lives in Settings.
+            areaList.frame(maxHeight: .infinity)
+          }
+          .scrollContentBackground(theme.isNative ? .automatic : .hidden)
+          .background(theme.isNative ? .clear : theme.surface)
+          .navigationSplitViewColumnWidth(
+            min: 210, ideal: [.timeline, .review, .conflicts].contains(brain.area) ? 320 : 250, max: 420)
+          .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+              // How AI changes are applied, in words; the setting itself lives in Settings.
+              Button {
+                settingsPane = SettingsPane.changes.rawValue
+                openSettings()
+              } label: {
+                Label(
+                  brain.mode == "direct" ? "AI changes apply at once" : "AI changes need your approval",
+                  systemImage: brain.mode == "direct" ? "bolt" : "checkmark.shield"
+                ).editrFont(.caption)
+              }.buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("Choose how AI changes reach your memories")
+              HStack {
+                if let synced = brain.synced {
+                  Text("Up to date as of \(synced, style: .time)").editrFont(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
                 Button {
-                  settingsPane = SettingsPane.changes.rawValue
+                  settingsPane = SettingsPane.general.rawValue
                   openSettings()
                 } label: {
-                  Label(
-                    brain.mode == "direct" ? "AI changes apply at once" : "AI changes need your approval",
-                    systemImage: brain.mode == "direct" ? "bolt" : "checkmark.shield"
-                  ).editrFont(.caption)
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
-                  .help("Choose how AI changes reach your memories")
-                HStack {
-                  if let synced = brain.synced {
-                    Text("Up to date as of \(synced, style: .time)").editrFont(.caption2).foregroundStyle(.secondary)
-                  }
-                  Spacer()
-                  Button {
-                    settingsPane = SettingsPane.general.rawValue
-                    openSettings()
-                  } label: {
-                    Image(systemName: "gearshape")
-                  }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
-                }
-              }.padding(10)
-            }
-        } content: {
-          Group {
-          if brain.area == .atlas {
-            VStack(alignment: .leading, spacing: 8) {
-              TextField("Find a memory", text: $filter).textFieldStyle(.roundedBorder).padding(
-                [.horizontal, .top], 10)
-              .accessibilityLabel("Filter memories")
-              List(selection: $selected) {
-                ForEach(
-                  brain.notes.filter {
-                    filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
-                      || $0.path.localizedCaseInsensitiveContains(filter)
-                  }
-                ) { note in
-                  HStack(spacing: 8) {
-                    Circle().fill(MemoryKind.color(note.type)).frame(width: 8, height: 8)
-                    item(note.title, note.path, note.path)
-                  }.tag(note.path)
-                }
+                  Image(systemName: "gearshape")
+                }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
               }
-            }.navigationTitle("Memories").navigationSplitViewColumnWidth(
-              min: 140, ideal: 190, max: 260)
-          } else if brain.area == .chat {
-            ChatList(chat: brain.chat).navigationTitle("Chat")
-              .navigationSplitViewColumnWidth(min: 210, ideal: 250, max: 340)
-          } else if brain.area == .overview {
-            // Quick access to recent memories; the dashboard itself uses the wide pane.
-            List(selection: $selected) {
-              Section("Recently updated") {
-                ForEach(brain.notes.prefix(30)) { n in
-                  HStack(spacing: 8) {
-                    Circle().fill(MemoryKind.color(n.type)).frame(width: 8, height: 8)
-                    item(n.title, n.path, n.path)
-                  }.tag(n.path)
-                }
-              }
-            }.navigationTitle("Overview")
-              .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
-          } else if brain.area == .review && brain.proposals.isEmpty {
-            ContentUnavailableView(
-              "All caught up", systemImage: "checkmark.circle",
-              description: Text("Changes that AIs propose appear here for your approval.")
-            ).navigationTitle("Review Queue")
-          } else if brain.area == .conflicts && brain.conflicts.isEmpty {
-            ContentUnavailableView(
-              "No conflicts", systemImage: "checkmark.circle",
-              description: Text("Contradictions EditR cannot settle on its own appear here.")
-            ).navigationTitle("Conflicts")
-          } else {
-            List(selection: $selected) {
-              switch brain.area {
-              case .review:
-                ForEach(brain.proposals) { p in
-                  item(p.title ?? p.target_path, p.title == nil ? p.reason : p.target_path, p.id)
-                }
-              case .conflicts:
-                ForEach(brain.conflicts) { c in item(c.target_path, c.incoming, c.id) }
-              case .timeline:
-                ForEach(brain.revisions) { r in
-                  item(r.title ?? r.message, Self.when(r.timestamp), r.id)
-                }
-              default:
-                ForEach(brain.notes.filter { $0.type == brain.area.kind }) { n in
-                  item(n.title, n.summary, n.id)
-                }
-              }
-            }.navigationTitle(brain.area.rawValue)
-              .toolbar {
-                if brain.area == .review && brain.proposals.count > 1 {
-                  Button("Approve All", systemImage: "checkmark.circle") { confirmApproveAll = true }
-                    .help("Approve every change in the Review Queue")
-                }
-              }
-              .confirmationDialog(
-                "Approve all \(brain.proposals.count) changes?", isPresented: $confirmApproveAll
-              ) {
-                Button("Approve All") { brain.approveAll { approvedSummary = $0 } }
-              } message: {
-                Text(
-                  "Each change is applied to its note, oldest first. A change whose note was edited after it was proposed stays in the queue. You can restore earlier versions from History."
-                )
-              }
-              .alert(
-                approvedSummary ?? "",
-                isPresented: Binding(get: { approvedSummary != nil }, set: { if !$0 { approvedSummary = nil } })
-              ) {
-                Button("OK") { approvedSummary = nil }
-              }
-              // History and review entries are sentences; give them room to read on one line.
-              .navigationSplitViewColumnWidth(
-                min: 220, ideal: [.timeline, .review, .conflicts].contains(brain.area) ? 340 : 240,
-                max: 460)
+            }.padding(10)
           }
-          }.editrCanvas()
         } detail: {
           Group {
           if brain.area == .chat {
@@ -189,42 +112,80 @@ struct VaultHome: View {
             NoteEditor(note: n, inspector: $inspector, doc: brain.drafts.values.first {
               $0.path == n.path && $0.scope == brain.guardArgs
             } ?? NoteDocument()).id(vault.id + n.path)
-          } else if brain.area == .overview {
+          } else if brain.area == .home {
             Overview()
           } else {
             placeholder
           }
           }.editrCanvas()
         }
+        .navigationTitle(brain.area == .home ? vault.name : brain.area.rawValue)
         // AI apps' permission requests, on every screen.
         .safeAreaInset(edge: .top, spacing: 0) {
           PermissionCards(center: brain.permissions).padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: 820)
         }
         .toolbar {
-          Button {
-            brain.sheet = .newNote
-          } label: {
-            Label("New Note", systemImage: "square.and.pencil")
-          }.help("New note (⌘N)")
-          Button {
-            brain.sheet = .search
-          } label: {
-            Label("Search", systemImage: "magnifyingglass")
-          }.help("Search your memories (⌘K)")
-          Button {
-            brain.sheet = .bridge
-          } label: {
-            Label("Share with Other AIs", systemImage: "arrow.left.arrow.right")
-          }.help("Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (⇧⌘B)")
-          // The details panel belongs to an open note; elsewhere the button would do nothing.
-          if editingNote {
-            Button {
-              inspector.toggle()
-            } label: {
-              Label("Note Details", systemImage: "sidebar.right")
-            }.help(inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
+          ToolbarItem(placement: .principal) {
+            Picker("Place", selection: Binding(get: { brain.area.place }, set: { go($0) })) {
+              ForEach(Area.places) { place in
+                Label(place.placeName, systemImage: place.symbol).tag(place)
+              }
+            }
+            .pickerStyle(.segmented).labelStyle(.titleAndIcon).fixedSize()
+            .help("Home: your memories and everything you can do with them. Atlas: the map of your memories. Chat: work with your AIs.")
           }
+          if brain.area.place == .home && brain.area != .home {
+            ToolbarItem(placement: .navigation) {
+              Button("Home", systemImage: "chevron.backward") { go(.home) }.help("Back to Home")
+            }
+          }
+          if brain.area == .review && brain.proposals.count > 1 {
+            ToolbarItem {
+              Button("Approve All", systemImage: "checkmark.circle") { confirmApproveAll = true }
+                .help("Approve every change in the Review Queue")
+            }
+          }
+          ToolbarItemGroup {
+            Button {
+              brain.sheet = .newNote
+            } label: {
+              Label("New Note", systemImage: "square.and.pencil")
+            }.help("New note (⌘N)")
+            Button {
+              brain.sheet = .search
+            } label: {
+              Label("Search", systemImage: "magnifyingglass")
+            }.help("Search your memories (⌘K)")
+            Button {
+              brain.sheet = .bridge
+            } label: {
+              Label("Share with Other AIs", systemImage: "arrow.left.arrow.right")
+            }.help("Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (⇧⌘B)")
+            // The details panel belongs to an open note; elsewhere the button would do nothing.
+            if editingNote {
+              Button {
+                inspector.toggle()
+              } label: {
+                Label("Note Details", systemImage: "sidebar.right")
+              }.help(inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
+            }
+          }
+        }
+        .confirmationDialog(
+          "Approve all \(brain.proposals.count) changes?", isPresented: $confirmApproveAll
+        ) {
+          Button("Approve All") { brain.approveAll { approvedSummary = $0 } }
+        } message: {
+          Text(
+            "Each change is applied to its note, oldest first. A change whose note was edited after it was proposed stays in the queue. You can restore earlier versions from History."
+          )
+        }
+        .alert(
+          approvedSummary ?? "",
+          isPresented: Binding(get: { approvedSummary != nil }, set: { if !$0 { approvedSummary = nil } })
+        ) {
+          Button("OK") { approvedSummary = nil }
         }
       } else if !brain.loaded {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -240,14 +201,6 @@ struct VaultHome: View {
         }.padding(40)
       }
     }
-    .onChange(of: sidebar) { _, value in
-      if let value, brain.area != value {
-        brain.area = value
-        selected = nil
-        brain.selection = nil
-      }
-    }
-    .onChange(of: brain.area) { _, value in sidebar = value }
     .onChange(of: brain.selection) { _, value in selected = value }
     .onChange(of: selected) { _, value in
       if let value, brain.notes.contains(where: { $0.path == value }) { brain.selection = value }
@@ -280,6 +233,73 @@ struct VaultHome: View {
       Button("OK") { brain.error = "" }
     } message: {
       Text(brain.error)
+    }
+  }
+  /// The sidebar's list for where you are: recent memories on Home, every memory in Atlas, the
+  /// chats in Chat, and each area's own list when it is opened from Home.
+  @ViewBuilder private var areaList: some View {
+    switch brain.area {
+    case .atlas:
+      VStack(alignment: .leading, spacing: 8) {
+        TextField("Find a memory", text: $filter).textFieldStyle(.roundedBorder).padding(.horizontal, 10)
+          .accessibilityLabel("Filter memories")
+        List(selection: $selected) {
+          ForEach(
+            brain.notes.filter {
+              filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
+                || $0.path.localizedCaseInsensitiveContains(filter)
+            }
+          ) { note in
+            HStack(spacing: 8) {
+              Circle().fill(MemoryKind.color(note.type)).frame(width: 8, height: 8)
+              item(note.title, note.path, note.path)
+            }.tag(note.path)
+          }
+        }
+      }
+    case .chat:
+      ChatList(chat: brain.chat)
+    case .home:
+      // Quick access to recent memories; Home itself uses the wide pane.
+      List(selection: $selected) {
+        Section("Recently updated") {
+          ForEach(brain.notes.prefix(30)) { n in
+            HStack(spacing: 8) {
+              Circle().fill(MemoryKind.color(n.type)).frame(width: 8, height: 8)
+              item(n.title, n.path, n.path)
+            }.tag(n.path)
+          }
+        }
+      }
+    case .review where brain.proposals.isEmpty:
+      ContentUnavailableView(
+        "All caught up", systemImage: "checkmark.circle",
+        description: Text("Changes that AIs propose appear here for your approval."))
+    case .conflicts where brain.conflicts.isEmpty:
+      ContentUnavailableView(
+        "No conflicts", systemImage: "checkmark.circle",
+        description: Text("Contradictions EditR cannot settle on its own appear here."))
+    default:
+      List(selection: $selected) {
+        Section(brain.area.rawValue) {
+          switch brain.area {
+          case .review:
+            ForEach(brain.proposals) { p in
+              item(p.title ?? p.target_path, p.title == nil ? p.reason : p.target_path, p.id)
+            }
+          case .conflicts:
+            ForEach(brain.conflicts) { c in item(c.target_path, c.incoming, c.id) }
+          case .timeline:
+            ForEach(brain.revisions) { r in
+              item(r.title ?? r.message, Self.when(r.timestamp), r.id)
+            }
+          default:
+            ForEach(brain.notes.filter { $0.type == brain.area.kind }) { n in
+              item(n.title, n.summary, n.id)
+            }
+          }
+        }
+      }
     }
   }
   /// "Today 14:05" style dates for history entries.
@@ -317,11 +337,16 @@ struct VaultHome: View {
     }.tag(id)
   }
 }
+/// Home: your memories at a glance, and the door to every other screen. Each card opens its
+/// screen; the sidebar and toolbar bring you back.
 struct Overview: View {
   @EnvironmentObject var brain: Brain
   private func stat(_ value: Int, _ label: String, _ symbol: String, _ area: Area?) -> some View {
     Button {
-      if let area { brain.area = area }
+      if let area {
+        brain.selection = nil
+        brain.area = area
+      }
     } label: {
       VStack(alignment: .leading, spacing: 6) {
         Image(systemName: symbol).editrFont(.title3).foregroundStyle(.tint)
@@ -334,7 +359,7 @@ struct Overview: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 22) {
         VStack(alignment: .leading, spacing: 4) {
-          Text(brain.vault?.name ?? "Overview").editrFont(.largeTitle, weight: .bold)
+          Text(brain.vault?.name ?? "Home").editrFont(.largeTitle, weight: .bold)
           if let vault = brain.vault {
             Button {
               NSWorkspace.shared.open(URL(fileURLWithPath: vault.path))
@@ -344,10 +369,16 @@ struct Overview: View {
           }
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-          stat(brain.notes.count, "Memories", "brain.head.profile", .atlas)
-          stat(brain.proposals.count, "Waiting for review", "tray.full", .review)
-          stat(brain.conflicts.count, "Conflicts", "arrow.triangle.branch", .conflicts)
-          stat(brain.dumps.count, "Exports in the Inbox", "tray.and.arrow.down", nil)
+          stat(brain.proposals.count, "Review Queue", Area.review.symbol, .review)
+          stat(brain.conflicts.count, "Conflicts", Area.conflicts.symbol, .conflicts)
+          ForEach([Area.profile, .projects, .knowledge, .journal], id: \.self) { area in
+            stat(brain.notes.filter { $0.type == area.kind }.count, area.rawValue, area.symbol, area)
+          }
+          stat(brain.revisions.count, "Timeline", Area.timeline.symbol, .timeline)
+          stat(brain.notes.count, "All memories", "brain.head.profile", .atlas)
+          if !brain.dumps.isEmpty {
+            stat(brain.dumps.count, "Exports in the Inbox", "tray.and.arrow.down", nil)
+          }
         }
         if !brain.dumps.isEmpty {
           HStack(spacing: 12) {
@@ -371,10 +402,7 @@ struct Overview: View {
             }
             Button("Copy AI Briefing", systemImage: "doc.on.doc") { brain.copyBrief() }
             Button("New Note", systemImage: "square.and.pencil") { brain.sheet = .newNote }
-            Button("Start a Chat", systemImage: "bubble.left.and.bubble.right") {
-              brain.chat.kind = .wavr
-              brain.area = .chat
-            }
+            Button("Start a Chat", systemImage: "bubble.left.and.bubble.right") { brain.area = .chat }
             Button("Check Memories", systemImage: "checklist") { brain.audit() }
             Button("Reorganize with AI", systemImage: "wand.and.sparkles") { brain.reorganize([]) }
             Button("Tidy Up Notes", systemImage: "sparkles.rectangle.stack") { Task { await brain.tidyUp() } }
@@ -427,7 +455,7 @@ struct AuditView: View {
   }
 }
 
-/// On Overview: a dream waiting for review, or one in progress.
+/// On Home: a dream waiting for review, or one in progress.
 private struct DreamReady: View {
   @EnvironmentObject var brain: Brain
   @ObservedObject var dreamr: DreamR

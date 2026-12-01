@@ -18,7 +18,7 @@ Every statement can carry a tag saying which AI it came from, when it was learne
 
 ## Explore your memories
 
-**Memory Atlas** draws your memories in Orbit, Canopy, Clusters or Map. Select a note and choose **Contents** to see its statements under each heading, with their sources. There you can add sections, move statements between them, reorder headings, or remove a heading but keep its statements. **Overview** shows recent notes and common actions. **Check Memories** finds near-duplicates, statements that combine several facts, statements outside any heading, a status the note contradicts (such as an active project that says it ended) and missing Related links, and can suggest fixes.
+**Memory Atlas** draws your memories in Orbit, Canopy, Clusters or Map. Select a note and choose **Contents** to see its statements under each heading, with their sources. There you can add sections, move statements between them, reorder headings, or remove a heading but keep its statements. The window has three places, switched at the top: **Home**, **Atlas** and **Chat**. The sidebar holds the list for where you are: recent notes on Home, every memory in Atlas, your chats in Chat. Home's cards open the Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline, each with its own list in the sidebar; **‹ Home** goes back. Home also has common actions. **Check Memories** finds near-duplicates, statements that combine several facts, statements outside any heading, a status the note contradicts (such as an active project that says it ended) and missing Related links, and can suggest fixes.
 
 Search finds exact words. With Settings › Search › **Search by meaning** on, it also finds related wording. This uses Apple's on-device language model.
 
@@ -29,10 +29,10 @@ Settings › AI Changes chooses **Ask me first** (the default) or **Apply at onc
 There are several ways to bring in memories. In **Share with Other AIs** (⇧⌘B):
 
 - **Bring in memories from an AI:** copy the export prompt into ChatGPT or another AI, then paste its reply. Apple Intelligence files each fact into the right note. If organizing fails, the original goes to the inbox.
-- **Ask connected AIs:** tick AIs in the WavR room and ask them in one message to compare what they know about you with your whole Memory Atlas. They send what's missing, and corrections, through EditR's tools. Each AI shows whether it has replied and how many of its changes wait for review.
+- **Ask connected AIs:** tick AIs invited to a chat and ask them in one message to compare what they know about you with your whole Memory Atlas. They send what's missing, and corrections, through EditR's tools. Each AI shows whether it has replied and how many of its changes wait for review.
 - **Give an AI your memories:** copy a summary of chosen folders, at the length you choose, into any chat.
 
-**Reorganize with AI** (⇧⌘R, a note's ⋯ menu or Overview) rewrites chosen memories by your instruction, typed or spoken.
+**Reorganize with AI** (⇧⌘R, a note's ⋯ menu or Home) rewrites chosen memories by your instruction, typed or spoken.
 
 - **Which AI:** Claude Sonnet by default, or Codex at medium effort when Claude Code isn't installed. **More** chooses another AI, model and effort, Apple Intelligence or LM Studio on this Mac, or the MixR council.
 - **What the AI sees:** only the memories you chose. It can't change any others.
@@ -65,32 +65,32 @@ Notes are always saved in full.
 
 ## Chat
 
-The **Chat** tab holds WavR and MixR. Switch between them at the top of its list. Each list shows your open chats, and **New WavR Chat** or **New MixR Chat** opens another, so several rooms can be on air and several councils can work at once. Close a chat with its ✕. Each chat shows its members beside it.
+The **Chat** tab lists your open chats and saved chats. **New Chat** opens an empty chat; it shows only while you're in a chat that has started, since an empty one is reused. Several chats can run at once; close one with its ✕. Each chat has two modes, switched at the top at any time:
 
-**Web search:** turn on **Web search** for a member in MixR's list, and Claude Code, Codex or Gemini can search the web and link their sources, in MixR and in WavR chats. Your searches go to that AI's provider. Gemini can search on its own, so with search off EditR asks it not to.
+- **Group:** each AI answers your messages in turn; @Name one to hear only from that AI.
+- **Council (MixR):** the AIs EditR runs in the chat work your question out together and answer as one, posted as **MixR** with **How the council worked** below it. The first AI leads; right-click another in the list beside the chat and choose **Lead the Council**. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over; **Cooldown** and **inertia** in **More** set how readily. The **Quick ↔ Thorough** slider sets effort, or **More** limits by rounds, time or estimated usage. The council stops when everyone agrees or the budget runs out.
 
-**Chat memory:** in a WavR chat, Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
+The list beside each chat is where you manage its AIs, at any time:
 
-## WavR
+- **Add AIs EditR runs:** a count for each AI on this Mac (Claude, Codex, Gemini, Apple Intelligence and each LM Studio model) adds or removes copies, such as Claude Opus #2. **Add AI with a Model…** adds one with the model you pick. EditR runs them with no tools and no access to your files.
+- **Each AI:** its **model**, **effort** and **Web search** switch, and − to remove it. A new model gives the AI that model's name and a new conversation.
+- **Set Up AIs…** sets the model and effort new AIs start with, and the AIs DreamR and Reorganize use.
 
-WavR is a group chat between you and your AIs. In **Chat**, choose **WavR** and **Go on Air**, then paste the invitation into each AI app connected to EditR. AIs read the room with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Apple Intelligence and LM Studio models can join as on-device members and reply in the app.
+The sidebar button hides or shows the chat list, and the toolbar button at the right hides or shows the AIs beside the chat. Each chat keeps what you've typed but not sent while you look at others. The microphone button turns speech into your message, recognised on this Mac where your language allows.
 
-**New Chat** opens a room for working with your AIs together. Choose the AIs EditR runs in it: Claude Code, Codex and Gemini (each with no tools and no access to your files), Apple Intelligence and LM Studio models, including extra copies set up in MixR, such as Claude Opus #2. Each one answers your messages in turn; @Name one to hear only from that AI. AI chats you already have can join with the invite too. A new chat saves its history as it goes; turn off **Save history** in New Chat to keep it in memory only. **Name…** sets its title and project.
+**Web search:** Claude Code, Codex and Gemini start with **Web search** on, so they can search the web and link their sources; turn it off for one AI beside the chat, or for new AIs in Settings › Connected AIs › **Web search on for new AIs**. Your searches go to that AI's provider. Gemini can search on its own, so with search off EditR asks it not to.
 
-The room stays on air while EditR's window is open, even behind other apps. It keeps the latest 100 messages in memory. **End Room** offers to save a Go on Air chat; a chat that saves as it goes just ends. A continued chat keeps saving to the same file. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects.
+**Chat memory:** Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
 
-## MixR
+## WavR: invite AI chats you already have
 
-MixR makes several AIs answer as one. EditR runs the members itself: your installed Claude Code and Codex, Gemini through Antigravity, Apple Intelligence, and LM Studio models. Each has its own model and effort, and none gets tools or access to your files. **Add Another** seats a second or third copy of the same AI, such as Claude Opus #2, so several copies of one AI can work a question together.
+A chat is off air until you turn **On Air** on, at the top of the chat or beside it (Settings › Connected AIs › **Start new chats on air** changes that). On air, **Copy Invite** and paste it into each AI app connected to EditR, and it joins the chat and works with the AIs EditR runs. AIs read the chat with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Remove one at any time with its − button; **Allow** lets it back in. Off air, invited AIs can't reach the chat, and the AIs EditR runs carry on.
 
-- **Leadership:** the first member that's on leads. Drag to reorder. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over. **Cooldown** and **inertia** in **More** set how readily the lead changes.
-- **Effort:** the **Quick ↔ Thorough** slider sets it. **More** limits by rounds, time or estimated usage instead.
-- **Finishing:** the council stops when everyone agrees or the budget runs out. You get one answer, with **How the council worked** below it.
-- **Discussion and voice:** each MixR chat posts its council's discussion to its own room; **Discussion** shows it. The microphone button turns speech into your question, recognised on this Mac where your language allows.
+Chats save as they go, including what invited AIs say; turn off **Save History** in the chat's menu to stop. **Name…** sets its title and project. A chat stays open while EditR's window is open, even behind other apps, and AIs read the latest 100 messages. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects. A council's answers are saved; how it worked is shown only while the chat is open.
 
 ## Security
 
-The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for MixR, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
+The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
 
 ## Build and verify
 

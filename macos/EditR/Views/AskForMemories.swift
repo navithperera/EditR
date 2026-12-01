@@ -41,7 +41,7 @@ struct AskForMemories: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Ask the AIs connected to EditR to compare what they know about you with your whole Memory Atlas. They add what's missing and correct what's out of date, using EditR's tools.")
         .editrFont(.callout)
-      if !room.live {
+      if !room.onAir {
         offAir
       } else if connected.isEmpty {
         noAIs
@@ -71,7 +71,7 @@ struct AskForMemories: View {
   private var offAir: some View {
     VStack(alignment: .leading, spacing: 8) {
       Label("WavR is off. AIs join a WavR room to receive the request.", systemImage: "antenna.radiowaves.left.and.right.slash")
-      Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") { room.start() }
+      Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") { room.live ? room.goOnAir() : room.start() }
         .editrButton()
     }
   }

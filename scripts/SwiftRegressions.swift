@@ -143,8 +143,11 @@ import SwiftUI
     let gem = try AICommand.geminiAnswer(#"{"conversation_id":"c-1","status":"SUCCESS","response":"Hi"}"#)
     precondition(gem.text == "Hi" && gem.conversation == "c-1")
     precondition((try? AICommand.geminiAnswer(#"{"status":"ERROR"}"#)) == nil)
+    // Web search is on unless set otherwise; an AI that can't search never does.
     var searching = MixRMember(engine: .claude)
-    precondition(!searching.searches && searching.canSearch && !MixRMember(engine: .apple).canSearch)
+    precondition(searching.searches && searching.canSearch && !MixRMember(engine: .apple).canSearch && !MixRMember(engine: .apple).searches)
+    searching.search = false
+    precondition(!searching.searches)
     searching.search = true
     precondition(WavRRoom.Member(searching).engine == .command(kind: .claude, model: "", effort: "", search: true))
     // MixR copies: several seats of one AI get distinct ids and names, and rosters saved
@@ -160,6 +163,16 @@ import SwiftUI
     let oldRoster = Data(#"[{"engine":"claude","model":"opus","effort":"high","enabled":true}]"#.utf8)
     let restored = try JSONDecoder().decode([MixRMember].self, from: oldRoster)
     precondition(restored.first == first)
+    // Seats: set how many copies an AI has; the newest copies leave first and the first seat stays.
+    var counted = MixRSession.seated([first, MixRMember(engine: .apple)], first, 5)
+    precondition(counted.filter { $0.engine == .claude }.map(\.name)
+      == ["Claude Opus", "Claude Opus #2", "Claude Opus #3", "Claude Opus #4", "Claude Opus #5"])
+    precondition(counted.last?.engine == .apple)
+    counted = MixRSession.seated(counted, first, 2)
+    precondition(counted.map(\.name) == ["Claude Opus", "Claude Opus #2", "Apple Intelligence"])
+    precondition(MixRSession.seated(counted, first, 0).count == 2 && MixRSession.seated(counted, first, 99).count == 7)
+    // Codex's exec mode reads web_search from its settings; --search is for its interactive mode.
+    precondition(AICommand.codexSearch(true) == "web_search=\"live\"" && AICommand.codexSearch(false) == "web_search=\"disabled\"")
 
     // Reorganize: only chosen notes may change or be deleted; new notes may be added.
     let chosen = [(path: "profile/alex.md", raw: "---\ntitle: Alex\n---\n# Alex\n- Likes tea.\n"),
@@ -425,29 +438,99 @@ import SwiftUI
     precondition(personas.last!.contains("New in the chat since your last reply")
       && !personas.last!.contains("Plan the launch") && !personas.last!.contains("Claude Opus here")
       && personas.last!.contains("go on"))
+    // Effort and web search change in the room and the next reply uses them; seats add copies
+    // with the same settings and remove the newest, without blocking their names.
+    precondition(WavRRoom.baseName("Claude Opus #12") == "Claude Opus" && WavRRoom.baseName("Agent #x") == "Agent #x")
+    precondition(WavRRoom.seatNumber("Claude Opus #3") == 3 && WavRRoom.seatNumber("Claude Opus") == 1)
+    team.update("Claude Opus", effort: "max", search: true)
+    let tuned = WavRRoom.Member.Engine.command(kind: .claude, model: "opus", effort: "max", search: true)
+    precondition(team.members.first?.engine == tuned)
+    // Counts by AI: new ones copy the newest one's settings and the newest leave first; a new
+    // model renames the AI and keeps its place, effort and web search.
+    let untuned = team.members[1].engine
+    precondition(team.count(of: "claude") == 2 && team.count(of: "codex") == 0)
+    team.setCount("claude", 4, fresh: tuned)
+    precondition(team.members.map(\.name) == ["Claude Opus", "Claude Opus #2", "Claude Opus #3", "Claude Opus #4"])
+    // Copies keep the model, effort and web search of the AI they copy.
+    precondition(team.members.last?.engine == untuned)
+    team.setModel("Claude Opus", "sonnet")
+    precondition(team.members.map(\.name) == ["Claude Sonnet", "Claude Opus #2", "Claude Opus #3", "Claude Opus #4"])
+    precondition(team.members[0].engine == .command(kind: .claude, model: "sonnet", effort: "max", search: true))
+    team.setCount("claude", 2, fresh: tuned)
+    precondition(team.members.map(\.name) == ["Claude Sonnet", "Claude Opus #2"] && team.removed.isEmpty)
+    precondition(team.freeName("Claude Opus") == "Claude Opus #3" && team.freeName("Claude Haiku") == "Claude Haiku")
+    team.setModel("Claude Sonnet", "opus")
+    team.addSeat(.apple)
+    precondition(team.members.map(\.name) == ["Claude Opus #3", "Claude Opus #2", "Apple Intelligence"])
+    team.setCount("apple", 0, fresh: .apple)
+    // A first Codex is brand new, so it starts as `fresh` says; a copy of it keeps its web search.
+    team.update("Claude Opus #2", effort: "", search: false)
+    team.setCount("codex", 2, fresh: .command(kind: .codex, model: "", effort: "", search: true))
+    precondition(team.members.filter { $0.engine.kind == "codex" }.allSatisfy {
+      $0.engine == .command(kind: .codex, model: "", effort: "", search: true) })
+    team.setCount("claude", 3, fresh: .apple)
+    precondition(team.members.last?.engine == .command(kind: .claude, model: "opus", effort: "", search: false))
+    team.setCount("codex", 0, fresh: .apple)
+    team.setCount("claude", 2, fresh: .apple)
+    precondition(team.members.count == 2 && team.count(of: "apple") == 0)
     await team.end()
     precondition(!team.live && !team.autosave && saves.last == 5 && team.chatID == nil && !team.remembers("Claude Opus #2"))
-    // Chat tab: several WavR rooms and MixR chats at once; New reuses an unused chat; the room
-    // other features use is a live WavR chat; there is always a WavR chat; continuing a saved
-    // chat while one is on air opens another.
+    // Chat tab: several chats at once, each with its own room and council; New reuses an unused
+    // chat; the room other features use is a live chat; there is always a chat; continuing a
+    // saved chat while the selected one is on air opens another.
     let setup = MixRSession()
     let hub = ChatHub(setup: { setup })
-    precondition(hub.items.count == 1 && hub.items[0].kind == .wavr && hub.shown === hub.items[0])
-    let firstRoom = hub.open(.wavr)
-    precondition(hub.items.count == 1 && firstRoom === hub.items[0])
-    firstRoom.room.start()
-    let secondRoom = hub.open(.wavr)
+    precondition(hub.items.count == 1 && hub.shown === hub.items[0] && !hub.items[0].council.on)
+    let firstRoom = hub.open()
+    precondition(hub.items.count == 1 && firstRoom === hub.items[0] && firstRoom.council.room === firstRoom.room)
+    firstRoom.room.start(onAir: false)
+    precondition(firstRoom.room.say("First"))
+    let secondRoom = hub.open()
     secondRoom.room.start()
+    secondRoom.room.add(.init(name: "Local", engine: .apple))
     precondition(hub.items.count == 2 && firstRoom.room.code != secondRoom.room.code && hub.room === secondRoom.room)
-    let council1 = hub.open(.mixr), council2Reused = hub.open(.mixr)
-    precondition(council1 === council2Reused && council1.council?.room === council1.room && hub.kind == .mixr)
-    precondition(hub.room === firstRoom.room || hub.room === secondRoom.room)
+    let fresh = hub.open(), freshReused = hub.open()
+    // A draft makes a chat started: New opens another, and the draft stays with its chat.
+    fresh.room.draft = "Half a thought"
+    let another = hub.open()
+    precondition(another !== fresh && fresh.room.draft == "Half a thought" && another.room.draft.isEmpty)
+    hub.close(another)
+    hub.selected = fresh.id
+    fresh.room.draft = ""
+    // An empty chat is reused; other features use the chat with AIs in it.
+    precondition(fresh === freshReused && hub.items.count == 3 && hub.room === secondRoom.room && hub.anyLive)
     hub.close(secondRoom)
-    precondition(hub.room === firstRoom.room)
+    hub.selected = firstRoom.id
+    precondition(hub.room === firstRoom.room && !hub.anyLive)
     hub.resume(content)
-    precondition(hub.items.filter { $0.kind == .wavr }.count == 2 && hub.room.chatID == "chat-1")
+    precondition(hub.items.count == 2 && hub.current === fresh && hub.room.chatID == "chat-1")
+    // Council mode: the owner's question and the council's answer go in the chat without the
+    // chat's AIs answering one by one, and without making MixR a member.
+    let councilRoom = WavRRoom(respond: { _, _, _ in preconditionFailure("council posts start no replies") })
+    // Off air, the chat works but AI chats can't reach it; on air they can; off again, the chat goes on.
+    councilRoom.start(onAir: false)
+    precondition(councilRoom.live && !councilRoom.onAir)
+    let refused = councilRoom.receive(try JSONSerialization.data(withJSONObject: ["action": "read", "reader": "Peer"]))
+    precondition(String(decoding: refused, as: UTF8.self).contains("off air"))
+    councilRoom.goOnAir()
+    precondition(councilRoom.onAir)
+    councilRoom.goOffAir()
+    precondition(councilRoom.live && !councilRoom.onAir)
+    councilRoom.keepHistory(true)
+    precondition(councilRoom.autosave)
+    councilRoom.keepHistory(false)
+    councilRoom.add(.init(name: "Local", engine: .apple))
+    councilRoom.councilPost(sender: WavRRoom.ownerName, message: "Which plan?", owner: true)
+    let answered = councilRoom.councilPost(sender: "MixR", message: "Plan B.")
+    await councilRoom.replying?.value
+    precondition(councilRoom.posts.map(\.sender) == ["You", "MixR"] && answered == councilRoom.posts.last?.id)
+    precondition(councilRoom.memberNames == ["You", "Local"])
+    councilRoom.add(.init(name: "Second", engine: .apple))
+    councilRoom.lead("Second")
+    precondition(councilRoom.members.map(\.name) == ["Second", "Local"])
+    councilRoom.stop()
     for item in hub.items { hub.close(item) }
-    precondition(hub.items.count == 1 && hub.items[0].kind == .wavr)
+    precondition(hub.items.count == 1)
 
     let plain = WavRRoom()
     plain.saver = { _ in preconditionFailure("Go on Air saves only when asked") }

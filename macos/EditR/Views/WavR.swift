@@ -42,10 +42,21 @@ import SwiftUI
       case lmStudio(model: String)
       /// Claude Code, Codex or Gemini, run without tools in an empty folder, like MixR's members.
       case command(kind: AICommand.Kind, model: String, effort: String, search: Bool)
+      /// Which AI this is, whatever its model: "claude", "codex", "gemini", "apple", or
+      /// "lmstudio:" and the model, since each LM Studio model is its own AI.
+      var kind: String {
+        switch self {
+        case .apple: "apple"
+        case .lmStudio(let model): "lmstudio:" + model
+        case .command(let kind, _, _, _): kind.rawValue
+        }
+      }
     }
     let name: String
     let engine: Engine
     var id: String { name.folding(options: .caseInsensitive, locale: nil) }
+    /// The AI's name for its model, such as "Claude Opus" or an LM Studio model's short name.
+    static func baseName(_ engine: Engine) -> String { MixRMember(engine).baseName }
     /// Runs on this Mac (Apple Intelligence or LM Studio), rather than through a command-line AI.
     var onDevice: Bool {
       switch engine {
@@ -65,10 +76,17 @@ import SwiftUI
   @Published private(set) var removed: [String] = []
   @Published private(set) var typing: Set<String> = []
   @Published private(set) var code = ""
+  /// The chat is open: the owner and the AIs EditR runs can talk.
   @Published private(set) var live = false
+  /// On air: AI chats connected to EditR can join with the invite. A chat can be open off air.
+  @Published private(set) var onAir = false
+  /// Whether new chats go on air as they open (Settings › Connected AIs).
+  static var startsOnAir: Bool { UserDefaults.standard.bool(forKey: "chatsStartOnAir") }
   /// Stay Tuned: tell connected AIs to keep listening with wavr_listen after every read and post.
   @Published var stayTuned = true
   @Published var issue = ""
+  /// What the owner has typed but not sent, kept with the chat while they look at others.
+  @Published var draft = ""
   /// Every message since the room went on air, for saving. AIs are served the last 100.
   @Published private(set) var transcript: [Post] = []
   /// The saved chat this room continues, so saving updates it instead of adding a copy.
@@ -112,14 +130,17 @@ import SwiftUI
 
   func dismissIssue() { issue = "" }
 
-  func start() {
+  /// Open the chat with a new room code, on air or not.
+  func start(onAir: Bool = true) {
     stop()
     code = UUID().uuidString.lowercased()
     sequence = 0
-    resume()
+    live = true
+    if onAir { goOnAir() }
   }
-  private func resume() {
-    guard !code.isEmpty, port == nil else { return }
+  /// Open the room's port so AI chats can join with the invite. The chat goes on as it was.
+  func goOnAir() {
+    guard live, !code.isEmpty, port == nil else { return }
     var context = CFMessagePortContext(
       version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
       retain: nil, release: nil, copyDescription: nil)
@@ -136,19 +157,27 @@ import SwiftUI
       let local = CFMessagePortCreateLocal(nil, name as CFString, callback, &context, &existing),
       !existing.boolValue, let loop = CFMessagePortCreateRunLoopSource(nil, local, 0)
     else {
-      stop()
-      issue = "WavR could not open a local room. Try starting a new room."
+      issue = "This chat couldn't go on air. Try again, or start a new chat."
       return
     }
     port = local
     source = loop
     CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
-    live = true
+    onAir = true
   }
-  /// Start a new chat: go on air with these members EditR runs, saving the history as it goes
-  /// when `saveHistory` is on. Connected AIs can still join with the invite.
-  func newChat(members: [Member], saveHistory: Bool) {
-    start()
+  /// Close the port: invited AI chats can no longer read or post, and the chat goes on with the
+  /// AIs EditR runs. They can rejoin with the same invite once the chat is back on air.
+  func goOffAir() {
+    if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+    if let port { CFMessagePortInvalidate(port) }
+    source = nil
+    port = nil
+    onAir = false
+  }
+  /// Start a new chat with these members EditR runs, saving the history as it goes when
+  /// `saveHistory` is on. On air, AI chats you already have can join with the invite too.
+  func newChat(members: [Member], saveHistory: Bool, onAir: Bool = true) {
+    start(onAir: onAir)
     guard live else { return }
     autosave = saveHistory
     for member in members { add(member) }
@@ -206,10 +235,7 @@ import SwiftUI
     latestOwner = nil
     requests.removeAll()
     live = false
-    if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-    if let port { CFMessagePortInvalidate(port) }
-    source = nil
-    port = nil
+    goOffAir()
     posts.removeAll(keepingCapacity: false)
     participants.removeAll()
     members.removeAll()
@@ -225,8 +251,8 @@ import SwiftUI
   }
   /// Go on air with a saved chat's messages, so the conversation carries on where it stopped.
   /// AIs need the new room code; they can read the earlier messages.
-  func resume(_ chat: SavedChatContent) {
-    start()
+  func resume(_ chat: SavedChatContent, onAir: Bool = true) {
+    start(onAir: onAir)
     let formatter = ISO8601DateFormatter()
     transcript = chat.messages.map {
       Post(
@@ -286,14 +312,92 @@ import SwiftUI
   /// Remove an AI: it can no longer read or post, and on-device members stop replying.
   func remove(_ name: String) {
     forget(name.folding(options: .caseInsensitive, locale: nil))
+    // An AI EditR runs simply leaves; only connected AIs are kept out by name.
+    let ran = members.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     members.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     participants.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     typing.remove(name)
-    if !isRemoved(name) { removed.append(name) }
+    if !ran, !isRemoved(name) { removed.append(name) }
+  }
+  /// Change how hard a member EditR runs through Claude Code, Codex or Gemini thinks, and
+  /// whether it searches the web. It keeps its conversation; its next reply uses the change.
+  func update(_ name: String, effort: String, search: Bool) {
+    guard let i = members.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+      case .command(let kind, let model, _, _) = members[i].engine
+    else { return }
+    members[i] = Member(name: members[i].name, engine: .command(kind: kind, model: model, effort: effort, search: search))
+  }
+  /// Make this AI EditR runs the first, so it leads in Council mode.
+  func lead(_ name: String) {
+    guard let i = members.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+    members.insert(members.remove(at: i), at: 0)
+  }
+  /// The most seats one AI can have in a chat.
+  static let maxSeats = 6
+  /// A seat's name without its copy number: "Claude Opus #2" is a seat of "Claude Opus".
+  static func baseName(_ name: String) -> String {
+    guard let hash = name.range(of: " #", options: .backwards),
+      !name[hash.upperBound...].isEmpty, name[hash.upperBound...].allSatisfy(\.isNumber)
+    else { return name }
+    return String(name[..<hash.lowerBound])
+  }
+  /// A seat's copy number: 1 for the first seat, 2 for "#2" and so on.
+  static func seatNumber(_ name: String) -> Int {
+    baseName(name) == name ? 1 : Int(name[name.index(name.startIndex, offsetBy: baseName(name).count + 2)...]) ?? 1
   }
   func allow(_ name: String) {
     removed.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
   }
+  /// A name no one in the chat has: the AI's own name, or "#2", "#3"… after the highest in use.
+  func freeName(_ base: String) -> String {
+    let used = (participants.map(\.name) + members.map(\.name)).filter { Self.baseName($0) == base }
+    guard !used.isEmpty else { return base }
+    return "\(base) #\((used.map(Self.seatNumber).max() ?? 1) + 1)"
+  }
+  /// Bring in another AI EditR runs, named after its model.
+  func addSeat(_ engine: Member.Engine) {
+    add(Member(name: freeName(Member.baseName(engine)), engine: engine))
+  }
+  /// How many AIs of one kind EditR runs here: Claude, Codex, Gemini, Apple Intelligence or one
+  /// LM Studio model, whatever their models.
+  func count(of kind: String) -> Int { members.filter { $0.engine.kind == kind }.count }
+  /// Have this many AIs of one kind: new ones copy the newest one's model, effort and web
+  /// search (or start as `fresh` when there is none); the newest leave first.
+  func setCount(_ kind: String, _ count: Int, fresh: Member.Engine) {
+    let count = min(max(count, 0), Self.maxSeats)
+    while self.count(of: kind) < count {
+      let before = members.count
+      addSeat(members.last { $0.engine.kind == kind }?.engine ?? fresh)
+      if members.count == before { return }
+    }
+    while self.count(of: kind) > count, let newest = members.last(where: { $0.engine.kind == kind }) {
+      remove(newest.name)
+    }
+  }
+  /// Switch an AI EditR runs to another model. It takes the new model's name and starts a new
+  /// conversation, keeping its place, effort and web search.
+  func setModel(_ name: String, _ model: String) {
+    guard let i = members.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+    let engine: Member.Engine
+    switch members[i].engine {
+    case .command(let kind, let old, let effort, let search):
+      guard old != model else { return }
+      engine = .command(kind: kind, model: model, effort: effort, search: search)
+    case .lmStudio(let old):
+      guard old != model else { return }
+      engine = .lmStudio(model: model)
+    case .apple: return
+    }
+    remove(members[i].name)
+    addSeat(engine)
+    if members.count > i + 1 { members.insert(members.removeLast(), at: i) }
+  }
+  /// Keep saving the chat as it goes, or stop.
+  func keepHistory(_ on: Bool) {
+    autosave = on
+    if on { scheduleSave() }
+  }
+
   func add(_ member: Member) {
     guard live, let label = clean(member.name), label.caseInsensitiveCompare(Self.ownerName) != .orderedSame else { return }
     let member = Member(name: label, engine: member.engine)
@@ -327,13 +431,15 @@ import SwiftUI
     append(sender: Self.ownerName, message: message, kind: .owner)
     return true
   }
-  /// A MixR council message in the room. It never prompts on-device members to reply.
-  func councilPost(sender: String, message: String, owner: Bool = false) {
-    guard live else { return }
+  /// A council message: the owner's question or the council's answer, or a council's step from
+  /// another feature. It never prompts the AIs in the room to reply. Returns the post's number.
+  @discardableResult func councilPost(sender: String, message: String, owner: Bool = false) -> Int? {
+    guard live else { return nil }
     var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
     while text.utf8.count > Self.messageLimit { text = String(text.dropLast(text.count / 10 + 1)) + "…" }
-    guard !text.isEmpty else { return }
-    append(sender: owner ? Self.ownerName : sender, message: text, kind: owner ? .owner : .onDevice, quiet: true)
+    guard !text.isEmpty else { return nil }
+    append(sender: owner ? Self.ownerName : sender, message: text, kind: owner ? .owner : .ai, quiet: true)
+    return sequence
   }
   private func append(sender: String, message: String, kind: Post.Kind, quiet: Bool = false) {
     sequence += 1
@@ -345,10 +451,8 @@ import SwiftUI
     transcript.append(posts[posts.count - 1])
     if transcript.count > 5000 { transcript.removeFirst(transcript.count - 5000) }
     scheduleSave()
-    if quiet {
-      if kind != .owner { seen(sender, read: false, onDevice: true) }
-      return
-    }
+    // Council posts don't make their sender a member of the room or start replies.
+    if quiet { return }
     if kind == .owner { latestOwner = posts.last }
     if kind != .owner { seen(sender, read: false, onDevice: kind == .onDevice) }
     scheduleReplies()
@@ -377,8 +481,8 @@ import SwiftUI
       coder.dateEncodingStrategy = .iso8601
       return (try? coder.encode(reply)) ?? Data()
     }
-    guard live else {
-      return encode(Reply(error: "This WavR room has ended. Ask the owner for a new room code."))
+    guard live, onAir else {
+      return encode(Reply(error: "This chat is off air or has ended. Ask the owner to go on air, or for a new room code."))
     }
     guard bytes.count <= 16384, let q = try? JSONDecoder().decode(Request.self, from: bytes) else {
       return encode(Reply(error: "Invalid message."))
@@ -443,7 +547,8 @@ import SwiftUI
           guard !Task.isCancelled else { return }
           if let owner = latestOwner, owner.id > trigger.id { break }
           if posts.reversed().prefix(while: { $0.kind != .owner }).count >= Self.chainLimit { break }
-          if members.contains(member) { await reply(as: member, to: trigger) }
+          // The member as it is now, in case its effort or web search changed.
+          if let current = members.first(where: { $0.id == member.id }) { await reply(as: current, to: trigger) }
         }
         guard !Task.isCancelled else { return }
         if let owner = latestOwner, owner.id > trigger.id { trigger = owner; continue }
@@ -525,13 +630,13 @@ import SwiftUI
         } else {
           result = try await converse(member, fresh, nil)
         }
-        if let session = result.session, members.contains(member), live {
+        if let session = result.session, members.contains(where: { $0.id == member.id }), live {
           if let old = sessions[member.id]?.session, old != session { try? FileManager.default.removeItem(at: old.folder) }
           sessions[member.id] = (session, through)
         }
         text = result.text
       }
-      guard !Task.isCancelled, live, members.contains(member),
+      guard !Task.isCancelled, live, members.contains(where: { $0.id == member.id }),
         (latestOwner?.id ?? 0) <= trigger.id else { return }
       var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
       if message.lowercased().hasPrefix(member.name.lowercased() + ":") {
@@ -542,7 +647,7 @@ import SwiftUI
       while String(bytes: bytes, encoding: .utf8) == nil { bytes = bytes.dropLast() }
       append(sender: member.name, message: String(decoding: bytes, as: UTF8.self), kind: member.onDevice ? .onDevice : .ai)
     } catch {
-      guard !Task.isCancelled, live, members.contains(member) else { return }
+      guard !Task.isCancelled, live, members.contains(where: { $0.id == member.id }) else { return }
       issue = "\(member.name) couldn't reply: \(error.localizedDescription)"
     }
   }
@@ -575,6 +680,18 @@ import SwiftUI
       tool, prompt, model: model, effort: effort, webSearch: search, keep: true, resume: session, seconds: 300)
   }
 
+}
+
+extension MixRMember {
+  /// The set-up AI that a chat member's engine stands for, for its name, models and efforts.
+  init(_ engine: WavRRoom.Member.Engine) {
+    switch engine {
+    case .apple: self.init(engine: .apple)
+    case .lmStudio(let model): self.init(engine: .lmStudio, model: model)
+    case .command(let kind, let model, let effort, let search):
+      self.init(engine: kind == .claude ? .claude : kind == .codex ? .codex : .gemini, model: model, effort: effort, search: search)
+    }
+  }
 }
 
 extension WavRRoom.Member {
@@ -654,15 +771,19 @@ enum WavRColor {
 
 // MARK: - Chat
 
-struct WavRView: View {
+/// One chat: the owner, the AIs EditR runs and any AI chats invited in. In Group mode each AI
+/// answers in turn; in Council mode they work each question out together and answer as MixR.
+struct ChatView: View {
   @ObservedObject var room: WavRRoom
+  @ObservedObject var council: MixRConversation
   @ObservedObject var library = Brain.shared.chats
+  @ObservedObject private var mixr = Brain.shared.mixr
+  @StateObject private var dictation = Dictation()
   /// The save sheet: nil when closed, true when ending the room.
   @State private var saving: Bool?
-  @State private var starting = false
-  @State private var burst = 0
-  @State private var draft = ""
-  @State private var showInvite = true
+  /// The draft as it was when dictation started; speech is added after it.
+  @State private var beforeSpeech = ""
+  @State private var showMore = false
   @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
@@ -676,109 +797,91 @@ struct WavRView: View {
         }.editrFont(.callout).padding(.horizontal, 22).padding(.top, 8)
       }
       if room.live {
-        if showInvite { invite.padding(.horizontal, 22).padding(.top, 12) }
         chat
         composer
       } else {
-        ContentUnavailableView {
-          Label("Bring your AIs together", systemImage: "bubble.left.and.bubble.right")
-        } description: {
-          Text(
-            "New Chat opens a room where EditR runs the AIs you choose, such as Claude, Codex, Gemini, Apple Intelligence or LM Studio models, so you can work with them together. It saves as it goes. Go on Air connects AI chats you already have: paste the invite into each one. Its chat is erased when the room ends unless you save it. Continue a saved chat from the list."
-          )
-        } actions: {
-          HStack {
-            Button("New Chat", systemImage: "plus.bubble") { starting = true }
-              .editrButton(.primary).tint(.teal)
-              .help("Start a room with AIs EditR runs, saved as it goes")
-            Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") {
-              room.start()
-              burst += 1
-            }.editrButton()
-              .help("Open a room for AI chats you already have to join with the invite")
-          }
-        }.frame(maxHeight: .infinity)
+        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    // A chat is on air from the start: add AIs EditR runs or invite AI chats beside it at any time.
+    .task(id: room.live) { if !room.live { room.newChat(members: [], saveHistory: true, onAir: WavRRoom.startsOnAir) } }
+    .task { await mixr.load() }
+    .onChange(of: dictation.text) {
+      room.draft = beforeSpeech.isEmpty ? dictation.text : beforeSpeech + " " + dictation.text
+    }
     .sheet(isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } })) {
       SaveChatSheet(ending: saving == true, room: room, library: library)
-    }
-    .sheet(isPresented: $starting) {
-      WavRNewChat(room: room) { burst += 1 }
     }
   }
 
   private var header: some View {
     HStack(spacing: 14) {
-      WavRSignal(live: room.live, burst: burst, reduced: reduced).frame(width: 56, height: 56)
+      Group {
+        if council.on {
+          MixRMark(active: council.running, reduced: reduced)
+        } else {
+          WavRSignal(live: room.onAir, burst: 0, reduced: reduced)
+        }
+      }.frame(width: 56, height: 56)
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 8) {
-          Text("WavR").editrFont(.title, weight: .bold)
+          Text(room.live && !room.transcript.isEmpty ? room.titleForSaving : "Chat")
+            .editrFont(.title, weight: .bold).lineLimit(1)
           PermissionBadge(center: Brain.shared.permissions)
         }
         HStack(spacing: 6) {
-          if room.live {
+          if room.onAir {
             Circle().fill(.red).frame(width: 7, height: 7)
               .symbolEffect(.pulse, options: .repeating, isActive: !reduced)
           }
-          Text(
-            room.live
-              ? "On air · \(room.participants.count + 1) in the room · " + saveStatus
-              : "Group chat for your AIs")
+          Text(status).lineLimit(1).truncationMode(.tail).contentTransition(.interpolate)
         }.editrFont(.callout).foregroundStyle(.secondary)
+        // The mode and the chat's menu sit under the title so the title keeps its room. On Air
+        // is beside the chat, with the invite.
+        HStack(spacing: 10) {
+          Picker("Mode", selection: $council.on) {
+            Text("Group").tag(false)
+            Text("Council").tag(true)
+          }
+          .pickerStyle(.segmented).labelsHidden().fixedSize()
+          .disabled(council.running)
+          .help("Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).")
+          if room.live {
+            Menu {
+              Toggle("Stay Tuned", isOn: $room.stayTuned)
+              Toggle("Save History", isOn: Binding(get: { room.autosave }, set: { room.keepHistory($0) }))
+              Divider()
+              Button(room.chatID != nil ? "Name…" : "Save…", systemImage: room.chatID != nil ? "pencil" : "square.and.arrow.down") {
+                saving = false
+              }.disabled(room.transcript.isEmpty)
+            } label: {
+              Label("Chat", systemImage: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Stay Tuned for invited AI chats, saving and the chat's name")
+          }
+        }.padding(.top, 4)
       }
-      Spacer()
-      if room.live {
-        Toggle(isOn: $room.stayTuned) {
-          Label("Stay Tuned", systemImage: "dot.radiowaves.left.and.right")
-        }.toggleStyle(.switch).controlSize(.small)
-          .help("Ask connected AIs to keep listening for new messages with wavr_listen")
-        Button {
-          showInvite.toggle()
-        } label: {
-          Label("Invite", systemImage: "person.badge.plus")
-        }.editrButton()
-        Button(room.autosave ? "Name…" : "Save…", systemImage: room.autosave ? "pencil" : "square.and.arrow.down") {
-          saving = false
-        }
-        .editrButton().disabled(room.transcript.isEmpty)
-        .help(room.autosave ? "Change this chat's title or project. It saves as it goes." : "Save this chat to your memory folder and keep the room on air")
-        Button("End Room", systemImage: "stop.circle.fill") {
-          // A chat that saves as it goes just ends; otherwise offer to save anything said.
-          if room.autosave { Task { await room.end() } }
-          else if room.transcript.isEmpty { room.stop() } else { saving = true }
-        }.editrButton(.primary).tint(.red)
-          .help(room.autosave ? "End the room. Its chat is saved." : "End the room. You can save the chat first.")
-      }
+      Spacer(minLength: 0)
     }
   }
 
+  private var status: String {
+    if council.running {
+      let round = council.live.last?.round ?? 0
+      let lead = council.live.last { $0.role == .leader }?.speaker ?? room.members.first?.name ?? ""
+      return "The council is working · round \(max(round, 1)) · \(lead) leads"
+    }
+    let mode = council.on ? "Council" : "Group"
+    guard room.live else { return mode }
+    return mode + " · " + (room.onAir ? "on air" : "off air") + " · " + saveStatus
+  }
   private var saveStatus: String {
     if room.autosave {
       return room.chatID != nil ? "saved as \u{201C}\(room.chatTitle)\u{201D}" : "saves as it goes"
     }
     return room.chatID != nil ? "continuing \u{201C}\(room.chatTitle)\u{201D}" : "not saved"
-  }
-
-  private var invite: some View {
-    HStack(alignment: .top, spacing: 12) {
-      VStack(alignment: .leading, spacing: 5) {
-        Text("Invite an AI").editrFont(.headline)
-        Text(
-          "Paste the invite into an existing Claude, ChatGPT or Codex chat, or any AI connected to EditR. Add AIs EditR runs from the list on the left."
-        ).editrFont(.callout).foregroundStyle(.secondary)
-        Text(room.code).editrMono(.caption).textSelection(.enabled)
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
-      VStack(spacing: 6) {
-        Button("Copy Invite", systemImage: "doc.on.doc") { copy(room.invite) }
-          .editrButton(.primary)
-        Button("Copy Code", systemImage: "number") { copy(room.code) }.editrButton()
-      }
-    }
-    .editrCard(padding: 14, accented: true)
   }
 
   private var chat: some View {
@@ -787,17 +890,27 @@ struct WavRView: View {
         LazyVStack(alignment: .leading, spacing: 10) {
           if room.posts.isEmpty {
             VStack(spacing: 8) {
-              Image(systemName: "waveform").editrFont(.title).foregroundStyle(.secondary)
-              Text("Say hello, or wait for an AI to join.").foregroundStyle(.secondary)
+              Image(systemName: council.on ? "circle.hexagongrid" : "waveform").editrFont(.title).foregroundStyle(.secondary)
+              Text(room.participants.isEmpty
+                ? "Add AIs EditR runs, or invite AI chats you already have, from the list beside the chat."
+                : council.on ? "Ask anything. The council works it out together and replies as one." : "Say hello. Each AI answers in turn; @Name one to hear only from it.")
+                .foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity).padding(.top, 60)
           }
           ForEach(Array(room.posts.enumerated()), id: \.element.id) { index, post in
             let previous = index > 0 ? room.posts[index - 1] : nil
-            WavRBubble(post: post, showName: previous?.sender != post.sender)
-              .id(post.id)
+            VStack(alignment: .leading, spacing: 6) {
+              WavRBubble(post: post, showName: previous?.sender != post.sender)
+              if let outcome = council.outcomes[post.id] {
+                CouncilWork(outcome: outcome).padding(.leading, 36)
+              }
+            }.id(post.id)
           }
           ForEach(room.typing.sorted(), id: \.self) { name in
             WavRTyping(name: name).id("typing-" + name)
+          }
+          if council.running {
+            MixRWorking(conversation: council).id("working")
           }
         }.padding(.horizontal, 22).padding(.vertical, 14)
       }
@@ -805,36 +918,80 @@ struct WavRView: View {
         guard let id = room.posts.last?.id else { return }
         withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
       }
+      .onChange(of: council.live.count) {
+        guard council.running else { return }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("working", anchor: .bottom) }
+      }
     }
   }
 
   private var composer: some View {
-    HStack(alignment: .bottom, spacing: 10) {
-      TextField("Message the room · @Name to address an AI", text: $draft, axis: .vertical)
-        .textFieldStyle(.plain).lineLimit(1...5)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .editrField()
-        .onSubmit(send)
-      if draft.utf8.count > WavRRoom.messageLimit {
-        Text("\(draft.utf8.count) / \(WavRRoom.messageLimit) bytes").foregroundStyle(.orange)
+    VStack(alignment: .leading, spacing: 10) {
+      if !dictation.issue.isEmpty {
+        Label(dictation.issue, systemImage: "mic.slash").editrFont(.caption).foregroundStyle(.orange)
       }
-      Button(action: send) {
-        Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
-      }.buttonStyle(.plain).foregroundStyle(.tint)
-        .disabled(draft.utf8.count > WavRRoom.messageLimit || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .keyboardShortcut(.return, modifiers: .command)
-        .help("Send (⌘↩)")
+      HStack(alignment: .bottom, spacing: 10) {
+        TextField(council.on ? "Ask the council…" : "Message the chat · @Name to address an AI", text: $room.draft, axis: .vertical)
+          .textFieldStyle(.plain).lineLimit(1...5)
+          .padding(.horizontal, 12).padding(.vertical, 8)
+          .editrField()
+          .onSubmit(send)
+        if room.draft.utf8.count > WavRRoom.messageLimit {
+          Text("\(room.draft.utf8.count) / \(WavRRoom.messageLimit) bytes").foregroundStyle(.orange)
+        }
+        Button {
+          if !dictation.listening { beforeSpeech = room.draft }
+          dictation.toggle()
+        } label: {
+          Image(systemName: dictation.listening ? "mic.fill" : "mic")
+            .editrFont(.title3)
+            .foregroundStyle(dictation.listening ? .red : .secondary)
+            .symbolEffect(.pulse, options: .repeating, isActive: dictation.listening && !reduced)
+            .frame(width: 30, height: 30)
+        }.buttonStyle(.plain)
+          .help(dictation.listening ? "Stop listening" : "Speak your message. EditR listens until you press this again.")
+          .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
+        if council.running {
+          Button("Stop", systemImage: "stop.circle.fill") { council.stop() }
+            .editrButton(.primary).tint(.red).help("Stop the council")
+        } else {
+          Button(action: send) {
+            Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
+          }.buttonStyle(.plain).foregroundStyle(.tint)
+            .disabled(room.draft.utf8.count > WavRRoom.messageLimit || room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .keyboardShortcut(.return, modifiers: .command)
+            .help("Send (⌘↩)")
+        }
+      }
+      if council.on {
+        HStack(alignment: .center, spacing: 14) {
+          EffortSlider(budget: $mixr.budget, reduced: reduced)
+          Button {
+            showMore.toggle()
+          } label: {
+            Label("More", systemImage: "slider.horizontal.3")
+          }.editrButton()
+            .help("Budget by rounds, time or usage, and how readily the council changes its lead")
+            .popover(isPresented: $showMore, arrowEdge: .top) {
+              MixRMore(budget: $mixr.budget, leadership: $mixr.leadership).frame(width: 380)
+            }
+        }
+      }
     }
     .padding(.horizontal, 18).padding(.vertical, 12)
     .background(.bar)
   }
 
   private func send() {
-    if room.say(draft) { draft = "" }
-  }
-  private func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    guard !council.running, room.draft.utf8.count <= WavRRoom.messageLimit else { return }
+    if dictation.listening { dictation.stop() }
+    if council.on {
+      council.ask(room.draft)
+    } else if !room.say(room.draft) {
+      return
+    }
+    room.draft = ""
+    beforeSpeech = ""
   }
 }
 
@@ -922,67 +1079,78 @@ private struct WavRSignal: View {
 
 // MARK: - Members
 
-/// Who is in the room, with add and remove controls.
-struct WavRParticipants: View {
+/// The chat's AIs beside it: who is here, each AI EditR runs with its model, effort and web
+/// search, how many of each AI to run, and the invite for AI chats you already have. Everything
+/// can change while the chat goes on.
+struct ChatMembers: View {
   @ObservedObject var room: WavRRoom
-  @ObservedObject var library = Brain.shared.chats
+  @ObservedObject var council: MixRConversation
   @ObservedObject var mixr = Brain.shared.mixr
   @State private var models: [String] = []
+  @State private var settingUp = false
+  @State private var copied = false
   var body: some View {
     List {
-      if room.live {
-        Section {
-          Menu {
-            let runnable = mixr.roster.filter { m in
-              m.engine != .apple && m.engine != .lmStudio && mixr.seat(for: m) != nil
-                && !room.members.contains { $0.id == WavRRoom.Member(m).id }
+      Section("In the chat") {
+        row(WavRRoom.ownerName, status: "Owner", onDevice: false, removable: false)
+        if room.participants.isEmpty {
+          Text("No AIs yet. Add some below, or invite AI chats you already have.")
+            .editrFont(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(room.participants) { who in
+          VStack(alignment: .leading, spacing: 4) {
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+              row(who.name, status: status(who), onDevice: who.onDevice, hosted: who.hosted, removable: true,
+                leads: council.on && room.members.first?.id == who.id)
             }
-            if !runnable.isEmpty {
-              Section("Run by EditR") {
-                ForEach(runnable) { m in Button(m.name) { room.add(WavRRoom.Member(m)) } }
-              }
+            if let member = room.members.first(where: { $0.id == who.id }) {
+              WavRMemberControls(room: room, member: member, lmModels: models)
             }
-            Button("Apple Intelligence", systemImage: "apple.intelligence") {
-              room.add(.init(name: "Apple Intelligence", engine: .apple))
-            }.disabled(room.members.contains { $0.engine == .apple })
-            Section("LM Studio on this Mac") {
-              if models.isEmpty {
-                Text("Start LM Studio's local server to add its models")
-              }
-              ForEach(models, id: \.self) { model in
-                Button(model) {
-                  room.add(.init(name: Self.shortName(model), engine: .lmStudio(model: model)))
-                }
-              }
-            }
-            Divider()
-            Button("Copy Invite for Another AI", systemImage: "doc.on.doc") {
-              NSPasteboard.general.clearContents()
-              NSPasteboard.general.setString(room.invite, forType: .string)
-            }
-          } label: {
-            Label("Add AI", systemImage: "plus.circle.fill")
           }
-          .task {
-            models = await LMStudio.models()
-            await mixr.load()
+          .contextMenu {
+            if room.members.contains(where: { $0.id == who.id }) {
+              Button("Lead the Council", systemImage: "crown") { room.lead(who.name) }
+                .disabled(room.members.first?.id == who.id)
+            }
+            Button("Remove", systemImage: "minus.circle", role: .destructive) { room.remove(who.name) }
           }
         }
       }
-      Section("In the room") {
-        if !room.live {
-          Text("Start a new chat, or go on air to connect your AI chats.").foregroundStyle(.secondary)
-        } else {
-          row(WavRRoom.ownerName, status: "Owner", onDevice: false, removable: false)
-          if room.participants.isEmpty {
-            Label("Waiting for an AI to join", systemImage: "hourglass").foregroundStyle(.secondary)
+      Section {
+        ForEach(kinds, id: \.key) { kind in
+          HStack(spacing: 8) {
+            WavRAvatar(name: kind.avatar, onDevice: kind.onDevice, size: 22)
+            Text(kind.title).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            CountControl(
+              title: kind.title,
+              value: Binding(get: { room.count(of: kind.key) }, set: { room.setCount(kind.key, $0, fresh: kind.fresh) }),
+              range: 0...WavRRoom.maxSeats)
           }
+          .help("How many \(kind.title) AIs are in this chat. New ones copy the newest one's model and settings.")
         }
-        ForEach(room.participants) { who in
-          TimelineView(.periodic(from: .now, by: 5)) { _ in
-            row(who.name, status: status(who), onDevice: who.onDevice, hosted: who.hosted, removable: true)
-          }
+        addMenu
+      } header: {
+        Text("Add AIs EditR runs")
+      }
+      Section {
+        Toggle("On Air", isOn: Binding(get: { room.onAir }, set: { $0 ? room.goOnAir() : room.goOffAir() }))
+          .toggleStyle(.switch).controlSize(.small)
+        Button(copied ? "Invite Copied" : "Copy Invite", systemImage: copied ? "checkmark" : "person.badge.plus") {
+          room.goOnAir()
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(room.invite, forType: .string)
+          copied = true
         }
+        .buttonStyle(.borderless)
+        .help("Copy the invite. The chat goes on air if it isn't.")
+        Text(
+          room.onAir
+            ? "Paste the invite into an AI chat you already have, such as Claude, ChatGPT or Codex. It joins and works with the AIs here; remove it at any time."
+            : "Off air: only you and the AIs EditR runs are here. Go on air to let AI chats you already have join."
+        ).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      } header: {
+        Text("Invite AI chats")
       }
       if !room.removed.isEmpty {
         Section("Removed") {
@@ -995,131 +1163,173 @@ struct WavRParticipants: View {
           }
         }
       }
+      Section {
+        Button("Set Up AIs…", systemImage: "slider.horizontal.3") { settingUp = true }
+          .buttonStyle(.borderless)
+        // A row rather than a footer, which macOS lists keep to one line.
+        Text(
+          (council.on ? "In Council mode the AIs EditR runs here answer as one. The first leads; right-click another to make it lead. " : "")
+            + "Set Up AIs sets the model and effort new AIs start with, and the AIs DreamR and Reorganize use."
+        ).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .task {
+      models = await LMStudio.models()
+      await mixr.load()
+    }
+    .onChange(of: room.code) { copied = false }
+    .sheet(isPresented: $settingUp) {
+      VStack(spacing: 0) {
+        MixRMembers(session: mixr)
+        HStack {
+          Spacer()
+          Button("Done") { settingUp = false }.keyboardShortcut(.defaultAction)
+        }.padding(16)
+      }.frame(width: 440, height: 560)
     }
   }
-  private static func shortName(_ model: String) -> String {
-    let last = model.split(separator: "/").last.map(String.init) ?? model
-    return String(last.prefix(32))
+
+  /// One kind of AI the owner can run here, with what a new one starts as.
+  private struct Kind {
+    let key, title, avatar: String
+    let onDevice: Bool
+    let fresh: WavRRoom.Member.Engine
+  }
+  /// The AIs on this Mac: Claude, Codex and Gemini when installed, Apple Intelligence when it's on,
+  /// and each LM Studio model while its server runs.
+  private var kinds: [Kind] {
+    var list: [Kind] = []
+    for tool in mixr.tools {
+      let engine = fresh(tool.kind)
+      let name = tool.kind == .gemini ? "Gemini" : tool.kind == .codex ? "Codex" : "Claude"
+      list.append(Kind(key: engine.kind, title: name, avatar: name, onDevice: false, fresh: engine))
+    }
+    if SystemLanguageModel.default.isAvailable {
+      list.append(Kind(key: "apple", title: "Apple Intelligence", avatar: "Apple Intelligence", onDevice: true, fresh: .apple))
+    }
+    for model in models {
+      let engine = WavRRoom.Member.Engine.lmStudio(model: model)
+      list.append(Kind(key: engine.kind, title: WavRRoom.Member.baseName(engine), avatar: WavRRoom.Member.baseName(engine), onDevice: true, fresh: engine))
+    }
+    return list
+  }
+  /// A new Claude, Codex or Gemini as Set Up AIs has it: the first one's model and effort.
+  private func fresh(_ kind: AICommand.Kind, model: String? = nil) -> WavRRoom.Member.Engine {
+    let engine: MixRMember.Engine = kind == .claude ? .claude : kind == .codex ? .codex : .gemini
+    let set = mixr.roster.first { $0.engine == engine }
+    // A new AI searches the web as Settings says new AIs do, whatever the set-up one has.
+    return .command(kind: kind, model: model ?? set?.model ?? "", effort: set?.effort ?? "", search: MixRMember.searchesByDefault)
+  }
+  /// Add one AI with the model chosen here.
+  private var addMenu: some View {
+    Menu {
+      ForEach(mixr.tools, id: \.kind) { tool in
+        Menu(tool.kind == .gemini ? "Gemini" : tool.kind == .codex ? "Codex" : "Claude") {
+          ForEach(WavRModels.list(tool.kind), id: \.slug) { m in
+            Button(m.name) { room.addSeat(fresh(tool.kind, model: m.slug)) }
+          }
+        }
+      }
+      if SystemLanguageModel.default.isAvailable {
+        Button("Apple Intelligence") { room.addSeat(.apple) }
+      }
+      if models.isEmpty {
+        Text("Start LM Studio's local server to add its models")
+      } else {
+        Menu("LM Studio") {
+          ForEach(models, id: \.self) { model in Button(model) { room.addSeat(.lmStudio(model: model)) } }
+        }
+      }
+    } label: {
+      Label("Add AI with a Model…", systemImage: "plus.circle.fill")
+    }
+    .help("Add one AI and choose its model")
   }
   private func status(_ who: WavRRoom.Participant) -> String {
     if room.typing.contains(who.name) { return "writing…" }
     if who.onDevice { return "On this Mac" + (who.posts > 0 ? " · \(who.posts) messages" : "") }
     if who.hosted { return "Run by EditR" + (who.posts > 0 ? " · \(who.posts) messages" : "") }
-    if room.stayTuned && who.listening { return "Listening" }
+    if room.stayTuned && who.listening { return "Invited · listening" }
     let when = who.lastPost.map { "posted " + $0.formatted(.relative(presentation: .named)) }
       ?? who.lastRead.map { "read " + $0.formatted(.relative(presentation: .named)) } ?? ""
-    return when + (who.posts > 0 ? " · \(who.posts) messages" : "")
+    return "Invited" + (when.isEmpty ? "" : " · " + when) + (who.posts > 0 ? " · \(who.posts) messages" : "")
   }
-  private func row(_ name: String, status: String, onDevice: Bool, hosted: Bool = false, removable: Bool) -> some View {
+  private func row(
+    _ name: String, status: String, onDevice: Bool, hosted: Bool = false, removable: Bool, leads: Bool = false
+  ) -> some View {
     HStack(spacing: 10) {
       WavRAvatar(name: name, onDevice: onDevice, size: 28)
       VStack(alignment: .leading, spacing: 1) {
         HStack(spacing: 6) {
-          Text(name).editrFont(.headline)
+          Text(name).editrFont(.headline).lineLimit(1)
+          if leads {
+            Image(systemName: "crown.fill").foregroundStyle(.yellow).help("\(name) leads the council")
+          }
           if !onDevice && !hosted && name != WavRRoom.ownerName {
             PermissionBadge(center: Brain.shared.permissions, name: name)
           }
         }
-        Text(status).editrFont(.caption).foregroundStyle(.secondary)
+        Text(status).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
-      Spacer()
+      Spacer(minLength: 0)
       if removable {
         Button {
           room.remove(name)
         } label: {
           Image(systemName: "minus.circle")
-        }.buttonStyle(.borderless).help("Remove \(name) from the room")
+        }.buttonStyle(.borderless).help("Remove \(name) from the chat")
       }
     }
   }
 }
 
-// MARK: - New chat
+/// The models each command-line AI offers, for choosing one in a chat.
+enum WavRModels {
+  static func list(_ kind: AICommand.Kind) -> [(slug: String, name: String)] {
+    switch kind {
+    case .claude: MixRCatalog.claudeModels.map { (slug: $0.0, name: $0.1) }
+    case .codex: [(slug: "", name: "Default")] + MixRCatalog.codexModels.map { (slug: $0.slug, name: $0.name) }
+    case .gemini:
+      MixRCatalog.geminiModels.isEmpty
+        ? [(slug: "", name: "Default")] : MixRCatalog.geminiModels.map { (slug: $0.slug, name: $0.name) }
+    }
+  }
+}
 
-/// Starts a collaborative room: the owner picks AIs EditR runs (MixR's members, copies included)
-/// and whether the chat saves as it goes.
-struct WavRNewChat: View {
+/// Model, effort and web search for an AI EditR runs in this chat. Changes apply from its next
+/// reply; a new model starts a new conversation under the model's name.
+private struct WavRMemberControls: View {
   @ObservedObject var room: WavRRoom
-  var started: () -> Void = {}
-  @ObservedObject private var mixr = Brain.shared.mixr
-  @Environment(\.dismiss) private var dismiss
-  @State private var chosen: Set<String> = []
-  @State private var ready = false
-  @State private var keep = true
+  let member: WavRRoom.Member
+  let lmModels: [String]
   var body: some View {
-    VStack(spacing: 0) {
-      Form {
-        Section {
-          if !ready {
-            ProgressView("Finding your AIs…").controlSize(.small)
-          } else if available.isEmpty {
-            Text("No AIs found. Install Claude Code, Codex or Antigravity, turn on Apple Intelligence, or start LM Studio's local server.")
-              .foregroundStyle(.secondary)
-          }
-          ForEach(available) { m in
-            Toggle(isOn: Binding(
-              get: { chosen.contains(m.id) },
-              set: { if $0 { chosen.insert(m.id) } else { chosen.remove(m.id) } })
-            ) {
-              HStack(spacing: 10) {
-                WavRAvatar(name: m.avatarName, onDevice: m.engine == .apple || m.engine == .lmStudio, size: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                  Text(m.name)
-                  Text(detail(m)).editrFont(.caption).foregroundStyle(.secondary)
-                }
-              }
-            }
-          }
-        } header: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text("New chat").editrFont(.title3, weight: .bold)
-            Text("Choose the AIs EditR runs in this chat.").foregroundStyle(.secondary)
-          }
-        } footer: {
-          Text(
-            "Each AI answers your messages in turn and can reply to the others with @Name. They get no tools and can't see your files. Set models, effort and extra copies (such as Claude Opus #2) in MixR. AI chats you already have can join too with the invite."
-          )
+    VStack(alignment: .leading, spacing: 2) {
+      switch member.engine {
+      case .command(let kind, let model, let effort, let search):
+        Menu("Model: " + (WavRModels.list(kind).first { $0.slug == model }?.name ?? (model.isEmpty ? "Default" : model))) {
+          Picker("Model", selection: Binding(get: { model }, set: { room.setModel(member.name, $0) })) {
+            ForEach(WavRModels.list(kind), id: \.slug) { Text($0.name).tag($0.slug) }
+          }.pickerStyle(.inline).labelsHidden()
         }
-        Section {
-          Toggle("Save history", isOn: $keep)
-        } footer: {
-          Text("Saves the chat to the _chats folder of your memory folder as it goes, so you can continue it later. AIs can't read saved chats through EditR.")
+        .menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
+        .help("Which model \(member.name) uses. Changing it starts a new conversation.")
+        SeatControls(
+          name: member.name,
+          effort: Binding(get: { effort }, set: { room.update(member.name, effort: $0, search: search) }),
+          efforts: MixRCatalog.efforts(for: MixRMember(member.engine)),
+          search: Binding(get: { search }, set: { room.update(member.name, effort: effort, search: $0) }))
+      case .lmStudio(let model):
+        if lmModels.count > 1 {
+          Menu("Model: " + WavRRoom.Member.baseName(member.engine)) {
+            Picker("Model", selection: Binding(get: { model }, set: { room.setModel(member.name, $0) })) {
+              ForEach(lmModels, id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.inline).labelsHidden()
+          }
+          .menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
         }
+      case .apple:
+        EmptyView()
       }
-      .formStyle(.grouped)
-      HStack {
-        Spacer()
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Start Chat") {
-          room.newChat(members: available.filter { chosen.contains($0.id) }.map(WavRRoom.Member.init), saveHistory: keep)
-          started()
-          dismiss()
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(!ready || chosen.isEmpty)
-      }.padding([.horizontal, .bottom], 20)
-    }
-    .frame(width: 480, height: 520)
-    .task {
-      await mixr.load()
-      chosen = Set(available.filter(\.enabled).map(\.id))
-      ready = true
-    }
-  }
-  /// MixR's members whose AI can run on this Mac now.
-  private var available: [MixRMember] {
-    mixr.roster.filter { m in
-      switch m.engine {
-      case .claude, .codex, .gemini: mixr.seat(for: m) != nil
-      case .lmStudio: mixr.lmModels.contains(m.model)
-      case .apple: SystemLanguageModel.default.isAvailable
-      }
-    }
-  }
-  private func detail(_ m: MixRMember) -> String {
-    switch m.engine {
-    case .apple, .lmStudio: "On this Mac"
-    case .claude, .codex, .gemini: "Run by EditR" + (m.effort.isEmpty ? "" : " · \(m.effort) effort")
-    }
+    }.padding(.leading, 38)
   }
 }

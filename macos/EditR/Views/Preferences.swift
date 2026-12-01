@@ -293,6 +293,7 @@ private struct AISettings: View {
         Text("Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
       }
       AccessLevels()
+      ChatSettings()
       PermissionSettings(notice: $notice)
       Section {
         LabeledContent {
@@ -329,6 +330,24 @@ private struct AISettings: View {
         withJSONObject: ["mcpServers": ["editr": server]],
         options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
     return String(decoding: data, as: UTF8.self)
+  }
+}
+
+/// How new chats open.
+private struct ChatSettings: View {
+  @AppStorage("chatsStartOnAir") private var startsOnAir = false
+  @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
+  var body: some View {
+    Section {
+      Toggle(isOn: $searchesByDefault) {
+        titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
+      }
+      Toggle(isOn: $startsOnAir) {
+        titled("Start new chats on air", "On air, AI chats you already have can join a chat with its invite. Off, a new chat has only you and the AIs EditR runs until you turn On Air on beside it.")
+      }
+    } header: {
+      Text("Chats")
+    }
   }
 }
 
@@ -596,7 +615,7 @@ struct WavRStatus: View {
   @ObservedObject var room: WavRRoom
   var body: some View {
     TimelineView(.periodic(from: .now, by: 2)) { _ in
-      if room.live {
+      if room.onAir {
         HStack(spacing: 6) {
           Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.green)
             .help("WavR is on air")
@@ -622,7 +641,7 @@ struct WavRStatus: View {
       } else {
         Label("WavR off", systemImage: "antenna.radiowaves.left.and.right.slash")
           .editrFont(.caption).foregroundStyle(.secondary)
-          .help("Start a WavR chat from the Chat tab. Chats stay on air while the EditR window is open.")
+          .help("Start a chat from the Chat tab. Chats stay on air while the EditR window is open.")
       }
     }
   }
