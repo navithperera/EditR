@@ -138,6 +138,15 @@ import SwiftUI
     precondition(spent.rounds == 1 && spent.stoppedBy == "usage", "\(spent.rounds) \(spent.stoppedBy)")
     precondition(MixRReview.parse("Looks fine.\n{\"score\": 5, \"ready\": true}") == MixRReview(contribution: "Looks fine.", score: 5, ready: true))
     precondition(MixRReview.parse("No JSON here").score == 3)
+    // Web search and resumable conversations: Codex's thread ID and Antigravity's JSON answer.
+    precondition(AICommand.codexThread("{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n{\"type\":\"turn.started\"}") == "t-1")
+    let gem = try AICommand.geminiAnswer(#"{"conversation_id":"c-1","status":"SUCCESS","response":"Hi"}"#)
+    precondition(gem.text == "Hi" && gem.conversation == "c-1")
+    precondition((try? AICommand.geminiAnswer(#"{"status":"ERROR"}"#)) == nil)
+    var searching = MixRMember(engine: .claude)
+    precondition(!searching.searches && searching.canSearch && !MixRMember(engine: .apple).canSearch)
+    searching.search = true
+    precondition(WavRRoom.Member(searching).engine == .command(kind: .claude, model: "", effort: "", search: true))
     // MixR copies: several seats of one AI get distinct ids and names, and rosters saved
     // before copies existed still load.
     let first = MixRMember(engine: .claude, model: "opus", effort: "high")
@@ -386,9 +395,12 @@ import SwiftUI
     precondition(WavRRoom.mentions("thanks @claude opus, and you", "Claude Opus"))
     precondition(!WavRRoom.mentions("@Claudette hi", "Claude"))
     var personas: [String] = []
-    let team = WavRRoom { member, persona, _ in
-      personas.append(persona)
-      return "\(member.name) here"
+    var resumed: [String] = []
+    let team = WavRRoom(respond: { _, _, _ in preconditionFailure("command members converse") }) { member, prompt, session in
+      personas.append(prompt)
+      if let session { resumed.append(session.id) }
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("editr-test-\(UUID().uuidString)")
+      return ("\(member.name) here", session ?? AICommand.Session(id: member.name, folder: folder))
     }
     var saves: [Int] = []
     team.saver = { room in
@@ -408,8 +420,35 @@ import SwiftUI
     team.say("@Claude Opus #2 go on")
     await team.replying?.value
     precondition(team.posts.last?.sender == "Claude Opus #2" && team.posts.count == 5)
+    // Chat memory: the copy continued its own conversation and was sent only what was new.
+    precondition(resumed == ["Claude Opus #2"] && team.remembers("Claude Opus #2"))
+    precondition(personas.last!.contains("New in the chat since your last reply")
+      && !personas.last!.contains("Plan the launch") && !personas.last!.contains("Claude Opus here")
+      && personas.last!.contains("go on"))
     await team.end()
-    precondition(!team.live && !team.autosave && saves.last == 5 && team.chatID == nil)
+    precondition(!team.live && !team.autosave && saves.last == 5 && team.chatID == nil && !team.remembers("Claude Opus #2"))
+    // Chat tab: several WavR rooms and MixR chats at once; New reuses an unused chat; the room
+    // other features use is a live WavR chat; there is always a WavR chat; continuing a saved
+    // chat while one is on air opens another.
+    let setup = MixRSession()
+    let hub = ChatHub(setup: { setup })
+    precondition(hub.items.count == 1 && hub.items[0].kind == .wavr && hub.shown === hub.items[0])
+    let firstRoom = hub.open(.wavr)
+    precondition(hub.items.count == 1 && firstRoom === hub.items[0])
+    firstRoom.room.start()
+    let secondRoom = hub.open(.wavr)
+    secondRoom.room.start()
+    precondition(hub.items.count == 2 && firstRoom.room.code != secondRoom.room.code && hub.room === secondRoom.room)
+    let council1 = hub.open(.mixr), council2Reused = hub.open(.mixr)
+    precondition(council1 === council2Reused && council1.council?.room === council1.room && hub.kind == .mixr)
+    precondition(hub.room === firstRoom.room || hub.room === secondRoom.room)
+    hub.close(secondRoom)
+    precondition(hub.room === firstRoom.room)
+    hub.resume(content)
+    precondition(hub.items.filter { $0.kind == .wavr }.count == 2 && hub.room.chatID == "chat-1")
+    for item in hub.items { hub.close(item) }
+    precondition(hub.items.count == 1 && hub.items[0].kind == .wavr)
+
     let plain = WavRRoom()
     plain.saver = { _ in preconditionFailure("Go on Air saves only when asked") }
     plain.start()

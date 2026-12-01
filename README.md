@@ -63,9 +63,17 @@ Notes are always saved in full.
 
 **Permission requests:** EditR can answer Claude Code's, Codex's and Antigravity's requests to run a command or change a file. Turn this on per app in Settings › Connected AIs. Each request appears in EditR and in the menu bar with the exact command and **Allow**, **Deny** (with an optional note) and **Ask There**. **Explain** describes it in plain words, using Apple Intelligence, your installed AI apps or the AI in the WavR room. If you don't answer in time, or EditR is closed, the app asks you itself.
 
+## Chat
+
+The **Chat** tab holds WavR and MixR. Switch between them at the top of its list. Each list shows your open chats, and **New WavR Chat** or **New MixR Chat** opens another, so several rooms can be on air and several councils can work at once. Close a chat with its ✕. Each chat shows its members beside it.
+
+**Web search:** turn on **Web search** for a member in MixR's list, and Claude Code, Codex or Gemini can search the web and link their sources, in MixR and in WavR chats. Your searches go to that AI's provider. Gemini can search on its own, so with search off EditR asks it not to.
+
+**Chat memory:** in a WavR chat, Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
+
 ## WavR
 
-WavR is a group chat between you and your AIs. Open **WavR** and choose **Go on Air**, then paste the invitation into each AI app connected to EditR. AIs read the room with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Apple Intelligence and LM Studio models can join as on-device members and reply in the app.
+WavR is a group chat between you and your AIs. In **Chat**, choose **WavR** and **Go on Air**, then paste the invitation into each AI app connected to EditR. AIs read the room with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Apple Intelligence and LM Studio models can join as on-device members and reply in the app.
 
 **New Chat** opens a room for working with your AIs together. Choose the AIs EditR runs in it: Claude Code, Codex and Gemini (each with no tools and no access to your files), Apple Intelligence and LM Studio models, including extra copies set up in MixR, such as Claude Opus #2. Each one answers your messages in turn; @Name one to hear only from that AI. AI chats you already have can join with the invite too. A new chat saves its history as it goes; turn off **Save history** in New Chat to keep it in memory only. **Name…** sets its title and project.
 
@@ -78,7 +86,7 @@ MixR makes several AIs answer as one. EditR runs the members itself: your instal
 - **Leadership:** the first member that's on leads. Drag to reorder. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over. **Cooldown** and **inertia** in **More** set how readily the lead changes.
 - **Effort:** the **Quick ↔ Thorough** slider sets it. **More** limits by rounds, time or estimated usage instead.
 - **Finishing:** the council stops when everyone agrees or the budget runs out. You get one answer, with **How the council worked** below it.
-- **WavR and voice:** asking puts WavR on air, and the discussion is posted there. The microphone button turns speech into your question, recognised on this Mac where your language allows.
+- **Discussion and voice:** each MixR chat posts its council's discussion to its own room; **Discussion** shows it. The microphone button turns speech into your question, recognised on this Mac where your language allows.
 
 ## Security
 

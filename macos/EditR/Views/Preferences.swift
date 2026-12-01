@@ -393,7 +393,7 @@ struct MenuUtility: View {
         HStack {
           Text(brain.vault?.name ?? "EditR").editrFont(.headline)
           Spacer()
-          WavRStatus(room: brain.wavr)
+          ChatHubStatus(chat: brain.chat)
         }
         PermissionCards(center: brain.permissions, compact: true)
         if brain.vault != nil {
@@ -585,6 +585,12 @@ struct MiniAtlas: View {
   }
 }
 
+/// The status of the WavR room other features use, following the Chat tab's chats.
+struct ChatHubStatus: View {
+  @ObservedObject var chat: ChatHub
+  var body: some View { WavRStatus(room: chat.room).id(ObjectIdentifier(chat.room)) }
+}
+
 /// Whether WavR is on air, who is in the room, who is writing or listening, and Stay Tuned.
 struct WavRStatus: View {
   @ObservedObject var room: WavRRoom
@@ -616,7 +622,7 @@ struct WavRStatus: View {
       } else {
         Label("WavR off", systemImage: "antenna.radiowaves.left.and.right.slash")
           .editrFont(.caption).foregroundStyle(.secondary)
-          .help("Start a WavR room from the main window. Rooms stay on air while the EditR window is open.")
+          .help("Start a WavR chat from the Chat tab. Chats stay on air while the EditR window is open.")
       }
     }
   }

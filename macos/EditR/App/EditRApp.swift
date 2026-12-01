@@ -62,12 +62,12 @@ struct EditRApp: App {
 /// writing), a full tray while changes wait for review, otherwise a brain.
 private struct MenuIcon: View {
   @EnvironmentObject var brain: Brain
-  @ObservedObject var room = Brain.shared.wavr
+  @ObservedObject var chat = Brain.shared.chat
   @ObservedObject var permissions = Brain.shared.permissions
   var body: some View {
     Image(
-      systemName: !permissions.pending.isEmpty ? "exclamationmark.shield.fill" : room.live
-        ? (room.typing.isEmpty ? "antenna.radiowaves.left.and.right" : "bubble.left.and.text.bubble.right.fill")
+      systemName: !permissions.pending.isEmpty ? "exclamationmark.shield.fill" : chat.anyLive
+        ? (!chat.anyTyping ? "antenna.radiowaves.left.and.right" : "bubble.left.and.text.bubble.right.fill")
         : brain.proposals.isEmpty && brain.conflicts.isEmpty ? "brain.head.profile" : "tray.full.fill")
   }
 }

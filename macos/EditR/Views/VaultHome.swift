@@ -12,7 +12,7 @@ struct VaultHome: View {
   @Environment(\.openSettings) private var openSettings
   /// True when the detail pane shows a note, which is the only place the details panel exists.
   private var editingNote: Bool {
-    ![.wavr, .mixr, .atlas, .review, .conflicts, .timeline].contains(brain.area)
+    ![.chat, .atlas, .review, .conflicts, .timeline].contains(brain.area)
       && brain.notes.contains { $0.path == brain.selection }
   }
   @State private var approvedSummary: String?
@@ -95,12 +95,9 @@ struct VaultHome: View {
               }
             }.navigationTitle("Memories").navigationSplitViewColumnWidth(
               min: 140, ideal: 190, max: 260)
-          } else if brain.area == .wavr {
-            WavRParticipants(room: brain.wavr).navigationTitle("WavR")
-              .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-          } else if brain.area == .mixr {
-            MixRMembers(session: brain.mixr)
-              .navigationSplitViewColumnWidth(min: 230, ideal: 280, max: 360)
+          } else if brain.area == .chat {
+            ChatList(chat: brain.chat).navigationTitle("Chat")
+              .navigationSplitViewColumnWidth(min: 210, ideal: 250, max: 340)
           } else if brain.area == .overview {
             // Quick access to recent memories; the dashboard itself uses the wide pane.
             List(selection: $selected) {
@@ -172,8 +169,8 @@ struct VaultHome: View {
           }.editrCanvas()
         } detail: {
           Group {
-          if brain.area == .wavr { WavRView(room: brain.wavr) } else if brain.area == .mixr {
-            MixRView(session: brain.mixr, room: brain.wavr)
+          if brain.area == .chat {
+            ChatDetail(chat: brain.chat)
           } else if brain.area == .atlas {
             MemoryAtlas().id(vault.id)
           } else if brain.area == .review,
@@ -374,8 +371,9 @@ struct Overview: View {
             }
             Button("Copy AI Briefing", systemImage: "doc.on.doc") { brain.copyBrief() }
             Button("New Note", systemImage: "square.and.pencil") { brain.sheet = .newNote }
-            Button("Start a WavR Room", systemImage: "antenna.radiowaves.left.and.right") {
-              brain.area = .wavr
+            Button("Start a Chat", systemImage: "bubble.left.and.bubble.right") {
+              brain.chat.kind = .wavr
+              brain.area = .chat
             }
             Button("Check Memories", systemImage: "checklist") { brain.audit() }
             Button("Reorganize with AI", systemImage: "wand.and.sparkles") { brain.reorganize([]) }

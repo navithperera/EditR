@@ -60,8 +60,7 @@ struct Difference: Decodable {
 }
 enum Area: String, CaseIterable, Identifiable {
   case atlas = "Memory Atlas"
-  case wavr = "WavR"
-  case mixr = "MixR"
+  case chat = "Chat"
   case overview = "Overview"
   case review = "Review Queue"
   case conflicts = "Conflicts"
@@ -74,8 +73,7 @@ enum Area: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .atlas: "globe.americas"
-    case .wavr: "antenna.radiowaves.left.and.right"
-    case .mixr: "circle.hexagongrid"
+    case .chat: "bubble.left.and.bubble.right"
     case .overview: "square.grid.2x2"
     case .review: "tray.full"
     case .conflicts: "arrow.triangle.branch"
@@ -98,14 +96,16 @@ enum Sheet: String, Identifiable {
   init(engine: EditrEngineClient = EditrEngineClient()) {
     self.engine = engine
     // New chats save themselves to the chat library as they go.
-    wavr.saver = { [weak self] room in
+    chat.saver = { [weak self] room in
       guard let self, vault != nil else { return }
       _ = await chats.save(room, title: room.titleForSaving, project: room.chatProject)
     }
   }
   let watcher = VaultWatcher()
-  /// The WavR room outlives screen changes but never the window: closing it ends the room.
-  let wavr = WavRRoom()
+  /// The Chat tab's open WavR and MixR chats. They outlive screen changes but never the window.
+  lazy var chat = ChatHub(setup: { [unowned self] in mixr })
+  /// The WavR room other features use: see `ChatHub.room`.
+  var wavr: WavRRoom { chat.room }
   /// MixR: several AIs answering as one. Its council talks in the WavR room.
   let mixr = MixRSession()
   /// Reorganizing chosen memories with an AI; it outlives the sheet while the AI works.

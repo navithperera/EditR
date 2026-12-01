@@ -62,43 +62,128 @@ enum AICommand {
     return found
   }
 
-  /// One answer to a prompt, with an optional model and effort. No tools, nothing saved.
+  /// A conversation an AI keeps between replies: its ID in the AI's own history, and the empty
+  /// folder it runs in (Claude Code finds a session by the folder it started in).
+  struct Session: Sendable, Equatable {
+    let id: String
+    let folder: URL
+  }
+
+  /// One answer to a prompt, with an optional model and effort. No tools except web search
+  /// when asked; nothing saved.
   static func ask(
-    _ tool: Tool, _ prompt: String, model: String? = nil, effort: String? = nil, seconds: Double = 300
+    _ tool: Tool, _ prompt: String, model: String? = nil, effort: String? = nil, webSearch: Bool = false,
+    seconds: Double = 300
   ) async throws -> String {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("editr-ai-\(UUID().uuidString)")
+    try await reply(tool, prompt, model: model, effort: effort, webSearch: webSearch, keep: false, seconds: seconds).text
+  }
+
+  /// One turn of a conversation. With `keep`, the AI saves the conversation in its own history
+  /// and the returned session continues it; pass that as `resume` for the next turn. The AI
+  /// still gets no tools except web search when asked, and runs in an empty folder.
+  static func reply(
+    _ tool: Tool, _ prompt: String, model: String? = nil, effort: String? = nil, webSearch: Bool = false,
+    keep: Bool, resume: Session? = nil, seconds: Double = 300
+  ) async throws -> (text: String, session: Session?) {
+    let keep = keep || resume != nil
+    let folder =
+      resume?.folder
+      ?? FileManager.default.temporaryDirectory.appendingPathComponent((keep ? "editr-chat-" : "editr-ai-") + UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let answerFile = folder.appendingPathComponent("answer.txt")
+    defer { if !keep { try? FileManager.default.removeItem(at: folder) } }
+    // Codex writes its answer to a file; it lives beside the session folder so the folder stays empty.
+    let answerFile = FileManager.default.temporaryDirectory.appendingPathComponent("editr-answer-\(UUID().uuidString).txt")
+    defer { try? FileManager.default.removeItem(at: answerFile) }
     var arguments: [String]
+    var newID: String?
     switch tool.kind {
     case .claude:
-      arguments = ["-p", "--tools", "", "--no-session-persistence"]
+      arguments = ["-p", "--tools", webSearch ? searchTools : ""]
+      if webSearch { arguments += ["--allowedTools", searchTools] }
+      if let resume {
+        arguments += ["--resume", resume.id]
+      } else if keep {
+        newID = UUID().uuidString.lowercased()
+        arguments += ["--session-id", newID!]
+      } else {
+        arguments.append("--no-session-persistence")
+      }
       if let model, !model.isEmpty { arguments += ["--model", model] }
       if let effort, !effort.isEmpty { arguments += ["--effort", effort] }
     case .codex:
-      arguments = ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--color", "never",
-        "-o", answerFile.path]
+      arguments = webSearch ? ["--search"] : []
+      if resume != nil {
+        // `exec resume` has no --sandbox option; the config key does the same.
+        arguments += ["exec", "resume", "-c", "sandbox_mode=\"read-only\"", "--skip-git-repo-check", "-o", answerFile.path]
+      } else {
+        arguments += ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--color", "never", "-o", answerFile.path]
+        arguments.append(keep ? "--json" : "--ephemeral")
+      }
       if let model, !model.isEmpty { arguments += ["-m", model] }
       if let effort, !effort.isEmpty { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
+      if let resume { arguments.append(resume.id) }
     case .gemini:
       // The terminal sandbox restricts commands, and in print mode nothing that needs approval
       // can run, since EditR never approves. Plan mode is not used: it writes a plan file
       // instead of answering.
-      arguments = ["--sandbox", "--output-format", "text", "--print-timeout", "\(Int(seconds))s"]
+      arguments = ["--sandbox", "--output-format", keep ? "json" : "text", "--print-timeout", "\(Int(seconds))s"]
+      if let resume { arguments += ["--conversation", resume.id] }
       if let model, !model.isEmpty { arguments += ["--model", model] }
       if let effort, !effort.isEmpty { arguments += ["--effort", effort] }
       arguments.append("-p")
     }
+    let asked = webSearch ? prompt + "\n\n" + searchNote : prompt
     // The lead line also keeps a prompt from starting with "/", which agy reads as a command.
-    arguments.append(tool.kind == .gemini ? geminiLead + prompt : prompt)
+    arguments.append(tool.kind == .gemini ? (webSearch ? geminiLead : geminiLead + geminiNoSearch) + asked : asked)
     let output = try await run(tool.url, arguments, in: folder, seconds: seconds)
-    if tool.kind == .codex, let text = try? String(contentsOf: answerFile, encoding: .utf8),
-      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    {
-      return text
+    var text = output
+    switch tool.kind {
+    case .claude:
+      break
+    case .codex:
+      if keep, resume == nil { newID = codexThread(output) }
+      if let saved = try? String(contentsOf: answerFile, encoding: .utf8),
+        !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      {
+        text = saved
+      } else if keep {
+        throw Failure("Codex didn't answer.")
+      }
+    case .gemini:
+      if keep {
+        let answer = try geminiAnswer(output)
+        text = answer.text
+        if resume == nil { newID = answer.conversation }
+      }
     }
-    return output
+    guard keep else { return (text, nil) }
+    if let resume { return (text, resume) }
+    return (text, newID.map { Session(id: $0, folder: folder) })
+  }
+
+  /// Claude Code's web tools, the only tools EditR gives it.
+  static let searchTools = "WebSearch,WebFetch"
+  static let searchNote = "You can search the web. Link the sources you use."
+  /// The thread ID in Codex's JSON events.
+  static func codexThread(_ jsonl: String) -> String? {
+    for line in jsonl.split(separator: "\n") {
+      guard let data = line.data(using: .utf8),
+        let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        event["type"] as? String == "thread.started"
+      else { continue }
+      return event["thread_id"] as? String
+    }
+    return nil
+  }
+  /// Antigravity's JSON answer: the reply and the conversation to continue.
+  static func geminiAnswer(_ json: String) throws -> (text: String, conversation: String?) {
+    guard let data = json.data(using: .utf8),
+      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { throw Failure("Gemini's answer couldn't be read.") }
+    guard (root["status"] as? String ?? "SUCCESS") == "SUCCESS", let text = root["response"] as? String else {
+      throw Failure("Gemini didn't answer\((root["status"] as? String).map { " (\($0))" } ?? "").")
+    }
+    return (text, root["conversation_id"] as? String)
   }
 
   /// Codex's own list of the models it offers, with each one's effort levels.
@@ -117,6 +202,8 @@ enum AICommand {
 
   static let geminiLead =
     "Answer in plain text in this reply. Don't create files or plans, and don't run commands.\n\n"
+  /// Gemini searches the web by itself; when search is off, EditR asks it not to.
+  static let geminiNoSearch = "Answer from what you know; don't search the web.\n\n"
 
   /// Antigravity's models, one per Gemini model, with the effort levels it offers for each.
   static func geminiModels(_ tool: Tool) async -> [(slug: String, name: String, efforts: [String])] {

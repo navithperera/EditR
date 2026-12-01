@@ -166,7 +166,7 @@ struct SavedChatView: View {
           id: chat.id, title: chat.title, project: chat.project, path: chat.path, created: "",
           updated: chat.updated, posts: chat.messages.count, participants: []), library: library)
         Button("Continue This Chat", systemImage: "antenna.radiowaves.left.and.right") {
-          room.resume(chat)
+          Brain.shared.chat.resume(chat)
           library.opened = nil
         }.editrButton(.primary).tint(.teal)
           .help("Go on air with this chat's messages. Invite AIs again with the new room code.")
@@ -294,7 +294,7 @@ struct SavedChatList: View {
     let names = groups.keys.sorted { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }
     if library.chats.isEmpty {
       Section("Saved chats") {
-        Text("Chats you save when ending a room appear here.").foregroundStyle(.secondary)
+        Text("New chats, and chats you save, appear here.").foregroundStyle(.secondary)
       }
     }
     ForEach(names, id: \.self) { name in
@@ -361,7 +361,7 @@ private struct ChatRow: View {
         Task {
           await library.open(chat.id)
           if let content = library.opened {
-            Brain.shared.wavr.resume(content)
+            Brain.shared.chat.resume(content)
             library.opened = nil
           }
         }

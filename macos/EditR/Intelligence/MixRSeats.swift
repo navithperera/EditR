@@ -13,6 +13,11 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
   /// nil for the first seat of an AI; 2, 3… for the extra copies the owner adds. The council
   /// tells members apart by name, so each copy gets its own id and a "#2"-style name.
   var copy: Int?
+  /// Lets Claude Code, Codex or Gemini search the web. nil (off) in rosters saved before.
+  var search: Bool?
+  var searches: Bool { search == true }
+  /// Whether this AI can search the web when asked: the command-line AIs can.
+  var canSearch: Bool { engine == .claude || engine == .codex || engine == .gemini }
   var id: String { (engine == .lmStudio ? "lmstudio:" + model : engine.rawValue) + (copy.map { "#\($0)" } ?? "") }
   var name: String { baseName + (copy.map { " #\($0)" } ?? "") }
   /// The AI's name without the copy number.
@@ -95,8 +100,9 @@ struct CommandSeat: MixRSeat {
   let tool: AICommand.Tool
   let model: String
   let effort: String
+  var webSearch = false
   func reply(_ prompt: String) async throws -> String {
-    try await AICommand.ask(tool, prompt, model: model, effort: effort, seconds: 600)
+    try await AICommand.ask(tool, prompt, model: model, effort: effort, webSearch: webSearch, seconds: 600)
   }
 }
 /// Apple Intelligence on this Mac. Its context window is small, so long prompts are shortened.
@@ -120,27 +126,15 @@ struct LMStudioSeat: MixRSeat {
   }
 }
 
-/// MixR's state: the member list, budget and leadership settings, the conversation and the
-/// council at work. Each council's discussion is posted in a WavR room, which MixR starts.
+/// MixR's shared setup: the member list, budget and leadership settings, and the AIs on this
+/// Mac. Every MixR chat, DreamR and Reorganize use it; each chat is a `MixRConversation`.
 @MainActor final class MixRSession: ObservableObject {
-  struct Message: Identifiable {
-    enum Role { case owner, mixr }
-    let id = UUID()
-    let role: Role
-    let text: String
-    var outcome: MixROutcome?
-  }
+  typealias Message = MixRConversation.Message
   @Published var roster: [MixRMember] = [] { didSet { save(roster, "mixrRoster") } }
   @Published var budget = MixRBudget() { didSet { save(budget, "mixrBudget") } }
   @Published var leadership = MixRLeadership() { didSet { save(leadership, "mixrLeadership") } }
-  @Published private(set) var messages: [Message] = []
-  @Published private(set) var running = false
-  /// What the council is doing on the current question.
-  @Published private(set) var live: [MixREvent] = []
-  @Published private(set) var started: Date?
   @Published private(set) var tools: [AICommand.Tool] = []
   @Published private(set) var lmModels: [String] = []
-  private var task: Task<Void, Never>?
   private var loaded = false
 
   private func save<T: Encodable>(_ value: T, _ key: String) {
@@ -201,7 +195,7 @@ struct LMStudioSeat: MixRSeat {
     case .claude, .codex, .gemini:
       let kind: AICommand.Kind = m.engine == .claude ? .claude : m.engine == .codex ? .codex : .gemini
       guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
-      return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort)
+      return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort, webSearch: m.searches)
     case .apple: return AppleSeat(name: m.name)
     case .lmStudio: return LMStudioSeat(name: m.name, model: m.model)
     }
@@ -225,11 +219,41 @@ struct LMStudioSeat: MixRSeat {
     roster.removeAll { $0.id == member.id }
   }
 
+}
+
+/// One MixR chat: its questions and answers, the council at work, and the WavR room its
+/// discussion is posted in. Several can run at once; they share `MixRSession`'s setup.
+@MainActor final class MixRConversation: ObservableObject {
+  struct Message: Identifiable {
+    enum Role { case owner, mixr }
+    let id = UUID()
+    let role: Role
+    let text: String
+    var outcome: MixROutcome?
+  }
+  @Published private(set) var messages: [Message] = []
+  @Published private(set) var running = false
+  /// What the council is doing on the current question.
+  @Published private(set) var live: [MixREvent] = []
+  @Published private(set) var started: Date?
+  let setup: MixRSession
+  /// Where the council's discussion is posted.
+  let room: WavRRoom
+  private var task: Task<Void, Never>?
+  init(setup: MixRSession, room: WavRRoom) {
+    self.setup = setup
+    self.room = room
+  }
+  /// The first question, as the chat's title.
+  var title: String {
+    messages.first { $0.role == .owner }.map { String($0.text.prefix(60)) } ?? "New MixR chat"
+  }
+
   /// Ask the council. WavR goes on air so the discussion can be followed there.
   func ask(_ question: String) {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty, !running else { return }
-    let room = Brain.shared.wavr
+    let room = self.room
     if !room.live { room.start() }
     let context = messages.suffix(6).map { ($0.role == .owner ? "User: " : "MixR: ") + $0.text.prefix(1500) }
       .joined(separator: "\n\n")
@@ -239,7 +263,7 @@ struct LMStudioSeat: MixRSeat {
     live = []
     started = .now
     let council = MixRCouncil(
-      seats: seats(), budget: budget, leadership: leadership,
+      seats: setup.seats(), budget: setup.budget, leadership: setup.leadership,
       onEvent: { [weak self] event in
         self?.live.append(event)
         let sender = event.role == .system ? "MixR" : event.speaker + " · MixR"
@@ -258,7 +282,7 @@ struct LMStudioSeat: MixRSeat {
     task?.cancel()
     task = nil
     if running {
-      messages.append(Message(role: .mixr, text: "Stopped. The council's work so far is in WavR."))
+      messages.append(Message(role: .mixr, text: "Stopped. The council's work so far is in its discussion."))
     }
     running = false
     started = nil

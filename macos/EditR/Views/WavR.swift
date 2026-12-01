@@ -41,7 +41,7 @@ import SwiftUI
       case apple
       case lmStudio(model: String)
       /// Claude Code, Codex or Gemini, run without tools in an empty folder, like MixR's members.
-      case command(kind: AICommand.Kind, model: String, effort: String)
+      case command(kind: AICommand.Kind, model: String, effort: String, search: Bool)
     }
     let name: String
     let engine: Engine
@@ -90,8 +90,25 @@ import SwiftUI
   private struct RequestKey: Hashable { let sender, id: String }
   private var requests: [RequestKey: Int] = [:]
   typealias Respond = @MainActor (Member, String, String) async throws -> String
+  /// One turn for a command-line member: the prompt and the conversation to continue, if any.
+  typealias Converse = @MainActor (Member, String, AICommand.Session?) async throws
+    -> (text: String, session: AICommand.Session?)
   private let respond: Respond
-  init(respond: @escaping Respond = WavRRoom.generate) { self.respond = respond }
+  private let converse: Converse
+  /// Each command-line member's own conversation, and the latest post it has seen, so it
+  /// remembers the whole chat and is sent only what is new.
+  private var sessions: [String: (session: AICommand.Session, through: Int)] = [:]
+  init(respond: @escaping Respond = WavRRoom.generate, converse: @escaping Converse = WavRRoom.converseCommand) {
+    self.respond = respond
+    self.converse = converse
+  }
+  /// Forget a member's conversation and remove its empty working folder. The AI's own history
+  /// keeps the conversation, as it does for any chat.
+  private func forget(_ id: String) {
+    if let known = sessions.removeValue(forKey: id) { try? FileManager.default.removeItem(at: known.session.folder) }
+  }
+  /// Whether a member keeps a conversation going (for the regression tests).
+  func remembers(_ name: String) -> Bool { sessions[name.folding(options: .caseInsensitive, locale: nil)] != nil }
 
   func dismissIssue() { issue = "" }
 
@@ -185,6 +202,7 @@ import SwiftUI
     unsaved = false
     savedThrough = nil
     autosave = false
+    for id in Array(sessions.keys) { forget(id) }
     latestOwner = nil
     requests.removeAll()
     live = false
@@ -267,6 +285,7 @@ import SwiftUI
   }
   /// Remove an AI: it can no longer read or post, and on-device members stop replying.
   func remove(_ name: String) {
+    forget(name.folding(options: .caseInsensitive, locale: nil))
     members.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     participants.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     typing.remove(name)
@@ -450,11 +469,11 @@ import SwiftUI
   }
 
   /// Reserve space for the triggering post, then include as much recent context as fits.
-  static func transcript(posts: [Post], respondingTo trigger: Post) -> String {
+  static func transcript(posts: [Post], respondingTo trigger: Post, count: Int = 14, limit: Int = 6144) -> String {
     let target = "Reply to \(trigger.sender): \(trigger.message)"
-    var remaining = 6144 - target.utf8.count
+    var remaining = limit - target.utf8.count
     var context: [String] = []
-    for post in posts.suffix(14).reversed() where post.id != trigger.id {
+    for post in posts.suffix(count).reversed() where post.id != trigger.id {
       let line = "\(post.sender): \(post.message)"
       remaining -= line.utf8.count + 1
       guard remaining >= 0 else { break }
@@ -479,7 +498,39 @@ import SwiftUI
       """
     let prompt = "Conversation so far:\n" + transcript + "\n\nYour reply as \(member.name):"
     do {
-      let text = try await respond(member, persona, prompt)
+      let text: String
+      if member.onDevice {
+        text = try await respond(member, persona, prompt)
+      } else {
+        // Command-line members keep their own conversation: a new one starts with the recent
+        // chat, and later turns send only what others said since this member last replied.
+        let through = posts.last?.id ?? 0
+        let fresh = persona + "\n\nConversation so far:\n"
+          + Self.transcript(posts: posts, respondingTo: trigger, count: 40, limit: 16000)
+          + "\n\nYour reply as \(member.name):"
+        var result: (text: String, session: AICommand.Session?)
+        if let known = sessions[member.id] {
+          let unseen = posts.filter { $0.id > known.through && $0.sender != member.name }
+          let next = persona + "\n\nNew in the chat since your last reply:\n"
+            + Self.transcript(posts: unseen, respondingTo: trigger, count: 100, limit: 16000)
+            + "\n\nYour reply as \(member.name):"
+          do {
+            result = try await converse(member, next, known.session)
+          } catch {
+            // The AI couldn't continue its conversation: start a new one with the recent chat.
+            guard !Task.isCancelled else { return }
+            forget(member.id)
+            result = try await converse(member, fresh, nil)
+          }
+        } else {
+          result = try await converse(member, fresh, nil)
+        }
+        if let session = result.session, members.contains(member), live {
+          if let old = sessions[member.id]?.session, old != session { try? FileManager.default.removeItem(at: old.folder) }
+          sessions[member.id] = (session, through)
+        }
+        text = result.text
+      }
       guard !Task.isCancelled, live, members.contains(member),
         (latestOwner?.id ?? 0) <= trigger.id else { return }
       var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -504,14 +555,24 @@ import SwiftUI
       return try await LanguageModelSession(instructions: persona).respond(to: prompt).content
     case .lmStudio(let model):
       return try await LMStudio.chat(model: model, system: persona, user: prompt)
-    case .command(let kind, let model, let effort):
-      var tools = Brain.shared.mixr.tools
-      if tools.isEmpty { tools = await Task.detached { AICommand.installed() }.value }
-      guard let tool = tools.first(where: { $0.kind == kind }) else {
-        throw EngineFailure(message: "\(kind == .gemini ? "Antigravity" : kind == .codex ? "Codex" : "Claude Code") isn't installed on this Mac.")
-      }
-      return try await AICommand.ask(tool, persona + "\n\n" + prompt, model: model, effort: effort, seconds: 300)
+    case .command:
+      throw EngineFailure(message: "\(member.name) replies through its own conversation.")
     }
+  }
+  /// A command-line member's turn, continuing its conversation when there is one.
+  static func converseCommand(_ member: Member, _ prompt: String, _ session: AICommand.Session?) async throws
+    -> (text: String, session: AICommand.Session?)
+  {
+    guard case .command(let kind, let model, let effort, let search) = member.engine else {
+      throw EngineFailure(message: "\(member.name) runs on this Mac.")
+    }
+    var tools = Brain.shared.mixr.tools
+    if tools.isEmpty { tools = await Task.detached { AICommand.installed() }.value }
+    guard let tool = tools.first(where: { $0.kind == kind }) else {
+      throw EngineFailure(message: "\(kind == .gemini ? "Antigravity" : kind == .codex ? "Codex" : "Claude Code") isn't installed on this Mac.")
+    }
+    return try await AICommand.reply(
+      tool, prompt, model: model, effort: effort, webSearch: search, keep: true, resume: session, seconds: 300)
   }
 
 }
@@ -521,9 +582,9 @@ extension WavRRoom.Member {
   init(_ m: MixRMember) {
     let engine: Engine =
       switch m.engine {
-      case .claude: .command(kind: .claude, model: m.model, effort: m.effort)
-      case .codex: .command(kind: .codex, model: m.model, effort: m.effort)
-      case .gemini: .command(kind: .gemini, model: m.model, effort: m.effort)
+      case .claude: .command(kind: .claude, model: m.model, effort: m.effort, search: m.searches)
+      case .codex: .command(kind: .codex, model: m.model, effort: m.effort, search: m.searches)
+      case .gemini: .command(kind: .gemini, model: m.model, effort: m.effort, search: m.searches)
       case .apple: .apple
       case .lmStudio: .lmStudio(model: m.model)
       }
@@ -618,8 +679,6 @@ struct WavRView: View {
         if showInvite { invite.padding(.horizontal, 22).padding(.top, 12) }
         chat
         composer
-      } else if let chat = library.opened {
-        SavedChatView(chat: chat, room: room, library: library)
       } else {
         ContentUnavailableView {
           Label("Bring your AIs together", systemImage: "bubble.left.and.bubble.right")
@@ -925,9 +984,6 @@ struct WavRParticipants: View {
           }
         }
       }
-      if !room.live {
-        SavedChatList(library: library)
-      }
       if !room.removed.isEmpty {
         Section("Removed") {
           ForEach(room.removed, id: \.self) { name in
@@ -940,7 +996,6 @@ struct WavRParticipants: View {
         }
       }
     }
-    .task(id: Brain.shared.vault?.id) { await library.reload() }
   }
   private static func shortName(_ model: String) -> String {
     let last = model.split(separator: "/").last.map(String.init) ?? model
