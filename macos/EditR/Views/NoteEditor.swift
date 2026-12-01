@@ -200,11 +200,11 @@ struct NoteEditor: View {
           MarkdownInput(
             value: Binding(get: { doc.text }, set: { doc.edit($0, brain) }), size: size,
             monospaced: editorFont == "Monospaced"
-          ).disabled(!doc.loaded).editrPaper()
+          ).disabled(!doc.loaded)
             .frame(minWidth: 240, maxWidth: .infinity)
         }
         if mode != "Edit" {
-          MarkdownPreview(raw: doc.text).padding(theme.dusk ? 12 : 0).editrPaper()
+          MarkdownPreview(raw: doc.text)
             .frame(minWidth: 240, maxWidth: .infinity)
         }
       }
@@ -336,10 +336,8 @@ private struct MarkdownInput: NSViewRepresentable {
     if t.string != value { t.string = value }
     // Folio and Bloom draw the page in their own paper and ink.
     t.drawsBackground = true
-    // Dusk writes on light paper: the text view takes the light appearance for its selection.
-    t.appearance = theme.dusk ? NSAppearance(named: .aqua) : nil
-    t.backgroundColor = theme.isNative && !theme.dusk ? .textBackgroundColor : NSColor(theme.paper)
-    t.insertionPointColor = theme.isNative && !theme.dusk ? .textColor : NSColor(theme.paperAccent)
+    t.backgroundColor = theme.isNative ? .textBackgroundColor : NSColor(theme.paper)
+    t.insertionPointColor = theme.isNative ? .textColor : NSColor(theme.primary)
     scroll.drawsBackground = false
     style(t, theme)
   }
@@ -350,13 +348,13 @@ private struct MarkdownInput: NSViewRepresentable {
       theme.isNative
       ? (monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size))
       : NSFont(name: monospaced ? "JetBrains Mono" : "Plus Jakarta Sans", size: size) ?? .systemFont(ofSize: size)
-    let ink: NSColor = theme.dusk ? NSColor(theme.paperInk) : theme.isNative ? .textColor : NSColor(theme.text)
+    let ink: NSColor = theme.isNative ? .textColor : NSColor(theme.text)
     store.beginEditing()
     store.addAttributes([.font: font, .foregroundColor: ink], range: range)
     for (pattern, color) in [
-      ("(?m)^#{1,6} .+$", theme.dusk ? NSColor(theme.paperAccent) : theme.isNative ? NSColor.systemBlue : NSColor(theme.primary)),
-      ("\\[\\[[^\\]]+\\]\\]", theme.dusk ? NSColor(theme.paperAccent).withAlphaComponent(0.8) : theme.isNative ? NSColor.systemPurple : NSColor(theme.tertiary)),
-      ("(?m)^[a-z_]+:(?= )", theme.dusk ? NSColor(theme.paperInk).withAlphaComponent(0.55) : theme.isNative ? NSColor.secondaryLabelColor : NSColor(theme.secondaryText)),
+      ("(?m)^#{1,6} .+$", theme.isNative ? NSColor.systemBlue : NSColor(theme.primary)),
+      ("\\[\\[[^\\]]+\\]\\]", theme.isNative ? NSColor.systemPurple : NSColor(theme.tertiary)),
+      ("(?m)^[a-z_]+:(?= )", theme.isNative ? NSColor.secondaryLabelColor : NSColor(theme.secondaryText)),
     ] {
       for match in (try? NSRegularExpression(pattern: pattern))?.matches(in: t.string, range: range)
         ?? []

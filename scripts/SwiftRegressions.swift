@@ -239,16 +239,25 @@ import SwiftUI
     let seeded = rgb(Theme(style: .bloom, accentRGB: 0x2060D0).primary)
     precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
     precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom"])
-    // Dusk: dark surroundings but never black, and light paper for notes in every style.
-    for style in EditRStyle.allCases {
-      let dusk = Theme(style: style, dark: true, dusk: true)
-      let paper = rgb(dusk.paper), ink = rgb(dusk.paperInk)
-      precondition(paper.0 > 0.85 && ink.0 < 0.2, "\(style) Dusk keeps notes dark on light")
-      if style != .native {
-        let canvas = rgb(dusk.canvas)
-        precondition(canvas.0 > 0.06 && canvas.0 < 0.25, "\(style) Dusk is dark but not black")
+
+    // Orbit momentum: a flick coasts about speed × fade, then stops; a heavier setting goes further,
+    // a hard throw is capped, and letting go of a still pointer doesn't spin at all.
+    func coastDistance(_ speed: Double, momentum: Double) -> (distance: Double, seconds: Double) {
+      guard var coast = OrbitCoast(velocity: CGSize(width: speed, height: 0), momentum: momentum) else { return (0, 0) }
+      var distance = 0.0, seconds = 0.0
+      while !coast.stopped && seconds < 30 {
+        distance += coast.advance(by: 1.0 / 120).width
+        seconds += 1.0 / 120
       }
+      return (distance, seconds)
     }
+    let medium = coastDistance(1000, momentum: 0.5)
+    precondition(abs(medium.distance - 1000 * 0.67) < 25, "a medium flick coasts about speed × fade")
+    precondition(medium.seconds > 1 && medium.seconds < 6, "the spin stops by itself")
+    precondition(coastDistance(1000, momentum: 1).distance > coastDistance(1000, momentum: 0.1).distance * 3)
+    precondition(coastDistance(50_000, momentum: 0.5).distance == coastDistance(OrbitCoast.fastest, momentum: 0.5).distance)
+    precondition(OrbitCoast(velocity: .zero, momentum: 0.5) == nil, "a still pointer doesn't spin")
+    precondition(coastDistance(-1000, momentum: 0.5).distance < 0, "a flick left spins left")
 
     // DreamR: batches fit the AI, private notes stay out, the prompt carries the whole index.
     let dreamNotes = (0..<5).map { (path: "knowledge/n\($0).md", raw: String(repeating: "x", count: 3000)) }

@@ -13,7 +13,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .search: "Search"
     case .ais: "Connected AIs"
     case .dreamr: "DreamR"
-    case .atlas: "Memory Atlas"
+    case .atlas: "Atlas"
     }
   }
   var symbol: String {
@@ -91,7 +91,7 @@ private struct GeneralSettings: View {
       } header: {
         Text("Look")
       } footer: {
-        Text("System follows your Mac's light or dark setting. Dusk is mostly dark, in soft greys rather than black, and keeps notes on light paper so long text stays easy to read. Midnight is dark throughout.")
+        Text("System follows your Mac's light or dark setting. Daylight is always light and Midnight always dark.")
       }
       Section("Menu bar") {
         Toggle(
@@ -355,6 +355,8 @@ private struct AtlasSettings: View {
   @AppStorage("atlasLayout") private var layout = AtlasLayout.orbit
   @AppStorage("atlasShowsLayoutPicker") private var showsLayoutPicker = true
   @AppStorage("atlasFolderGuides") private var folderGuides = true
+  @AppStorage("atlasMomentumOn") private var momentumOn = true
+  @AppStorage("atlasMomentum") private var momentum = 0.5
   var body: some View {
     Form {
       Section {
@@ -370,6 +372,24 @@ private struct AtlasSettings: View {
         Toggle(isOn: $folderGuides) {
           titled("Show folder lines", "Dotted lines join memories saved in the same folder, in Orbit and Clusters.")
         }
+      }
+      Section {
+        Toggle(isOn: $momentumOn) {
+          titled("Keep Orbit spinning after a drag", "Let go mid-drag and the globe carries on turning, slowing to a stop. Grab it or click a memory to stop it.")
+        }
+        LabeledContent("Momentum") {
+          Slider(value: $momentum, in: 0.1...1) {
+            Text("Momentum")
+          } minimumValueLabel: {
+            Text("Light")
+          } maximumValueLabel: {
+            Text("Heavy")
+          }.labelsHidden()
+        }
+        .disabled(!momentumOn)
+        .help("Light stops soon after you let go; Heavy glides on for longer.")
+      } footer: {
+        Text("Orbit never spins on its own when Reduce Motion is on in System Settings › Accessibility › Display.")
       }
     }
   }

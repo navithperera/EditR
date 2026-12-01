@@ -8,7 +8,7 @@ extension Color {
   }
 }
 /// Colours and names for the four memory types, shared by the atlas, legend and lists.
-/// Native uses system colours, which adapt to Daylight, Dusk and Midnight; Folio and Bloom
+/// Native uses system colours, which adapt to Daylight and Midnight; Folio and Bloom
 /// use their own palettes.
 enum MemoryKind {
   static let all = ["profile", "project", "knowledge", "journal"]
@@ -56,9 +56,8 @@ struct WindowTheme: ViewModifier {
   @AppStorage("folioSansHeadings") private var sansHeadings = false
   @Environment(\.colorScheme) private var scheme
   func body(content: Content) -> some View {
-    let dusk = appearance == "Dusk"
-    let dark = dusk || appearance == "Midnight" || (appearance == "System" && scheme == .dark)
-    let theme = Theme(style: EditRStyle(rawValue: style) ?? .native, dark: dark, sansHeadings: sansHeadings, accentRGB: accent, dusk: dusk)
+    let dark = appearance == "Midnight" || (appearance == "System" && scheme == .dark)
+    let theme = Theme(style: EditRStyle(rawValue: style) ?? .native, dark: dark, sansHeadings: sansHeadings, accentRGB: accent)
     MemoryKind.theme = theme
     return content
       .environment(\.theme, theme)
@@ -85,7 +84,7 @@ struct AppearanceControls: View {
       }.pickerStyle(.segmented)
     }
     Picker("Appearance", selection: $appearance) {
-      ForEach(["System", "Daylight", "Dusk", "Midnight"], id: \.self) {
+      ForEach(["System", "Daylight", "Midnight"], id: \.self) {
         Text($0).tag($0)
       }
     }.pickerStyle(.segmented)

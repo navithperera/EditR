@@ -26,6 +26,10 @@ struct VaultHome: View {
     selected = nil
     brain.selection = nil
   }
+  /// Home, Atlas and Chat, at the top centre of the window.
+  private var placeSwitch: some View {
+    PlaceSwitch(selection: brain.area.place, choose: go)
+  }
   var body: some View {
     Group {
       if let vault = brain.vault {
@@ -136,18 +140,13 @@ struct VaultHome: View {
           PermissionCards(center: brain.permissions).padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: 820)
         }
-        // The toolbar holds the same items in every place, so the switch never moves. Anything
-        // that belongs to one place goes in the sidebar or shares the panel button.
+        // The toolbar holds the same items in every place. Anything that belongs to one place goes
+        // in the sidebar or shares the panel button. The place switch sits in the title bar instead.
         .toolbar {
-          ToolbarItem(placement: .principal) {
-            Picker("Place", selection: Binding(get: { brain.area.place }, set: { go($0) })) {
-              ForEach(Area.places) { place in
-                Label(place.placeName, systemImage: place.symbol).tag(place)
-              }
-            }
-            .pickerStyle(.segmented).labelStyle(.titleAndIcon).fixedSize()
-            .help("Home: your memories and everything you can do with them. Atlas: the map of your memories. Chat: work with your AIs.")
-          }
+          // An empty centre keeps the buttons at the trailing edge now the switch isn't in the
+          // toolbar; the switch itself is drawn over this spot by TitlebarCentre.
+          ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            .sharedBackgroundVisibility(.hidden)
           ToolbarItemGroup {
             Button {
               brain.sheet = .newNote
@@ -221,6 +220,9 @@ struct VaultHome: View {
       Task { await brain.refresh() }
     }
     .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
+    // In the title bar rather than the toolbar: a toolbar centres it within the main pane, so it
+    // moved with the sidebar and the inspector. This keeps it on the window's centre.
+    .background(TitlebarCentre(content: placeSwitch, key: brain.area.place, shown: brain.vault != nil))
     .background(theme.isNative ? Color.clear : theme.canvas)
     .disabled(brain.changingVault)
     .onDisappear { brain.visible(false) }
@@ -489,5 +491,121 @@ private struct DreamReady: View {
         ProgressView().controlSize(.small)
       }.editrCard(padding: 14)
     }
+  }
+}
+
+/// A hosting view in the title bar that keeps presses and drags for itself: by default a drag on
+/// the title bar moves the window, which would stop the place switch from sliding.
+private final class TitlebarHost: NSHostingView<AnyView> {
+  override var mouseDownCanMoveWindow: Bool { false }
+}
+
+/// Shows a view at the centre of the window's title bar, which spans the toolbar. Toolbar items
+/// are centred within their section of the toolbar, not on the window, so the place switch lives
+/// here. The content is hosted in AppKit, so it carries its own theme.
+private struct TitlebarCentre<Content: View, Key: Equatable>: NSViewRepresentable {
+  let content: Content
+  /// The content is handed over again only when this changes. The window updates often, and
+  /// re-hosting the switch each time cost frames while it animated.
+  let key: Key
+  let shown: Bool
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeNSView(context: Context) -> NSView { NSView() }
+  func updateNSView(_ view: NSView, context: Context) {
+    let coordinator = context.coordinator
+    if coordinator.key != key || coordinator.host.superview == nil {
+      coordinator.key = key
+      coordinator.host.rootView = AnyView(content)
+    }
+    coordinator.host.isHidden = !shown
+    // The view joins its window after this update.
+    Task { @MainActor in coordinator.install(in: view.window) }
+  }
+  static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.host.removeFromSuperview() }
+
+  @MainActor final class Coordinator {
+    var key: Key?
+    let host = TitlebarHost(rootView: AnyView(EmptyView()))
+    func install(in window: NSWindow?) {
+      // The traffic lights sit in the title bar view; AppKit adds the toolbar to that view later,
+      // on top of anything there. The switch goes in the container above it so it gets clicks,
+      // and is put back on top if AppKit ever adds something after it.
+      guard let container = window?.standardWindowButton(.closeButton)?.superview?.superview,
+        container.subviews.last !== host
+      else { return }
+      host.removeFromSuperview()
+      host.translatesAutoresizingMaskIntoConstraints = false
+      container.addSubview(host)
+      NSLayoutConstraint.activate([
+        host.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+        host.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      ])
+    }
+  }
+}
+
+/// The Home, Atlas and Chat switch, drawn to match a segmented control in the toolbar: plain
+/// titles, a light pill behind the chosen place and a glass capsule around them. Outside a
+/// toolbar a segmented picker takes the accent colour and a track, so it is drawn here instead.
+/// Click a place, or press and slide across: the pill follows the pointer and the place under it
+/// opens on release.
+private struct PlaceSwitch: View {
+  let selection: Area
+  let choose: (Area) -> Void
+  /// The place under the pointer while it is pressed on the switch.
+  @State private var pressed: Area?
+  /// When the pill last started moving, so a place opens only once it has arrived.
+  @State private var movedAt = Date.distantPast
+  /// A quick, settled slide, like the system's segmented controls.
+  private static let slide = Animation.snappy(duration: 0.2)
+  private static let segment: CGFloat = 57
+  private static let inset: CGFloat = 2
+  var body: some View {
+    let shown = pressed ?? selection
+    let index = CGFloat(Area.places.firstIndex(of: shown) ?? 0)
+    ZStack(alignment: .leading) {
+      Capsule().fill(Color.primary.opacity(0.1)).frame(width: 52, height: 25)
+        .offset(x: index * Self.segment + (Self.segment - 52) / 2)
+      HStack(spacing: 0) {
+        ForEach(Area.places) { place in
+          Text(place.placeName).font(.system(size: 13)).foregroundStyle(.primary)
+            .frame(width: Self.segment, height: 35)
+            .accessibilityElement().accessibilityLabel(place.placeName)
+            .accessibilityAddTraits(place == selection ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { choose(place) }
+        }
+      }
+    }
+    .padding(.horizontal, Self.inset).frame(height: 35)
+    .contentShape(Capsule())
+    // A place chosen elsewhere, such as from Home's cards, slides the pill too.
+    .animation(Self.slide, value: selection)
+    .gesture(
+      DragGesture(minimumDistance: 0)
+        .onChanged {
+          let place = place(at: $0.location.x)
+          guard place != shown else { return }
+          withAnimation(Self.slide) { pressed = place }
+          movedAt = .now
+        }
+        .onEnded {
+          let place = place(at: $0.location.x)
+          // Opening a place rebuilds the window on the main thread, which would stall the
+          // pill mid-slide, so the place opens just after the pill arrives.
+          let wait = max(0, 0.2 - Date.now.timeIntervalSince(movedAt))
+          Task { @MainActor in
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if place != selection { choose(place) }
+            pressed = nil
+          }
+        })
+    .glassEffect(.regular, in: .capsule)
+    .accessibilityElement(children: .contain).accessibilityLabel("Place")
+    .help("Home: your memories and everything you can do with them. Atlas: the map of your memories. Chat: work with your AIs. Click one, or press and slide across.")
+  }
+  /// The place under a point across the switch, holding at the ends when the pointer slides past.
+  private func place(at x: CGFloat) -> Area {
+    let index = Int(((x - Self.inset) / Self.segment).rounded(.down))
+    return Area.places[min(max(index, 0), Area.places.count - 1)]
   }
 }

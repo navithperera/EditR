@@ -343,6 +343,11 @@ struct AtlasPlot: View {
   @State private var hover: Int?
   @State private var tapped: String?
   @State private var tween: Task<Void, Never>?
+  /// Orbit's spin after a drag, slowing to a stop; see `spin(_:)`.
+  @State private var coast: Task<Void, Never>?
+  @AppStorage("atlasMomentumOn") private var momentumOn = true
+  /// How far Orbit carries on after a drag, from 0.1 (light) to 1 (heavy).
+  @AppStorage("atlasMomentum") private var momentum = 0.5
   @GestureState private var drag: CGSize = .zero
   @GestureState private var pinch: CGFloat = 1
   @Environment(\.colorScheme) private var scheme
@@ -390,6 +395,7 @@ struct AtlasPlot: View {
         .contentShape(Rectangle())
         .gesture(
           SpatialTapGesture().onEnded { event in
+            coast?.cancel()
             let cam = camera(geometry.size)
             let parent = nearest(event.location, geometry.size)
             if parent == nil, let branch = graph.branches.filter({ visibleBranch($0) }).min(by: {
@@ -410,10 +416,13 @@ struct AtlasPlot: View {
         )
         .simultaneousGesture(
           DragGesture(minimumDistance: 3).updating($drag) { v, s, _ in s = v.translation }
+            // Grabbing a spinning globe stops it, as a hand would.
+            .onChanged { _ in coast?.cancel() }
             .onEnded { v in
               tween?.cancel()
               offset.width += v.translation.width
               offset.height += v.translation.height
+              if orbit { spin(v.velocity) }
             }
         )
         .simultaneousGesture(
@@ -435,7 +444,11 @@ struct AtlasPlot: View {
           else { return }
           focus(on: i, geometry.size)
         }
-        .onDisappear { tween?.cancel() }
+        .onDisappear {
+          tween?.cancel()
+          coast?.cancel()
+        }
+        .onChange(of: graph.layout) { coast?.cancel() }
         .accessibilityElement()
         .accessibilityLabel(
           "Memory Atlas, \(graph.layout.rawValue) view, \(notes.count) memories, \(graph.links.count) connections"
@@ -465,6 +478,7 @@ struct AtlasPlot: View {
       target = CGSize(width: -v.x * cam.flat.width, height: -v.y * cam.flat.height)
     }
     tween?.cancel()
+    coast?.cancel()
     guard !reduceMotion else {
       offset = target
       return
@@ -478,6 +492,27 @@ struct AtlasPlot: View {
         offset = CGSize(
           width: start.width + (target.width - start.width) * t,
           height: start.height + (target.height - start.height) * t)
+      }
+    }
+  }
+
+  /// Momentum: let go of Orbit mid-drag and it keeps turning, slowing to a stop; see OrbitCoast.
+  private func spin(_ velocity: CGSize) {
+    coast?.cancel()
+    guard momentumOn, !reduceMotion, var motion = OrbitCoast(velocity: velocity, momentum: momentum)
+    else { return }
+    coast = Task { @MainActor in
+      let clock = ContinuousClock()
+      var last = clock.now
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(8))
+        guard !Task.isCancelled else { return }
+        let now = clock.now
+        let step = motion.advance(by: (now - last) / .seconds(1))
+        last = now
+        offset.width += step.width
+        offset.height += step.height
+        if motion.stopped { return }
       }
     }
   }
@@ -871,5 +906,32 @@ struct AtlasPlot: View {
       occupied.append(box.insetBy(dx: -2, dy: -1))
       drawn += 1
     }
+  }
+}
+
+/// Orbit's spin after a drag: it starts at the drag's speed and slows under friction, as if the
+/// globe had weight. Momentum, from 0.1 (light) to 1 (heavy), sets how long the spin takes to fade.
+struct OrbitCoast {
+  /// A flick faster than this, in points a second, spins as if it were this fast.
+  static let fastest = 3000.0
+  /// Slower than this and there's nothing to carry on: the pointer had stopped before letting go.
+  static let slowest = 60.0
+  private(set) var speed: CGSize
+  /// Seconds for the speed to fall to about a third.
+  let fade: Double
+  init?(velocity: CGSize, momentum: Double) {
+    let clamp = { (v: Double) in min(Self.fastest, max(-Self.fastest, v)) }
+    speed = CGSize(width: clamp(velocity.width), height: clamp(velocity.height))
+    fade = 0.12 + min(1, max(0.1, momentum)) * 1.1
+    guard hypot(speed.width, speed.height) > Self.slowest else { return nil }
+  }
+  var stopped: Bool { hypot(speed.width, speed.height) < 8 }
+  /// Moves on by `seconds` (a frame, at most 1/20 s so a stall can't fling it) and returns how far.
+  mutating func advance(by seconds: Double) -> CGSize {
+    let dt = min(0.05, max(0, seconds))
+    let step = CGSize(width: speed.width * dt, height: speed.height * dt)
+    let friction = exp(-dt / fade)
+    speed = CGSize(width: speed.width * friction, height: speed.height * friction)
+    return step
   }
 }

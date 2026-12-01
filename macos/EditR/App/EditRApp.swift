@@ -38,7 +38,13 @@ struct EditRApp: App {
   // The menu bar item follows the engine setting through Brain. An @AppStorage binding did
   // not update the scene when Brain changed the stored value, so the item never appeared.
   @ObservedObject private var brain = Brain.shared
-  init() { BundledFonts.register() }
+  init() {
+    BundledFonts.register()
+    // Dusk was removed in 0.5.6. It was mostly dark, so anyone who chose it gets Midnight.
+    if UserDefaults.standard.string(forKey: "appearance") == "Dusk" {
+      UserDefaults.standard.set("Midnight", forKey: "appearance")
+    }
+  }
   var body: some Scene {
     Window("EditR", id: "main") { AnyView(VaultHome().environmentObject(Brain.shared).modifier(WindowTheme())) }
       .defaultSize(width: 1120, height: 720)

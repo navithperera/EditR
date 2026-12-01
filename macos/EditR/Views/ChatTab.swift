@@ -63,8 +63,8 @@ private struct OpenChatRow: View {
   }
 }
 
-/// The selected chat, with its AIs beside it, which can be hidden. The chat list is the window's
-/// sidebar, hidden with its own button.
+/// The selected chat, with its AIs in the window's inspector, like a note's details. The chat list
+/// is the window's sidebar, hidden with its own button.
 struct ChatDetail: View {
   @ObservedObject var chat: ChatHub
   @ObservedObject var library = Brain.shared.chats
@@ -74,16 +74,20 @@ struct ChatDetail: View {
       if let saved = library.opened {
         SavedChatView(chat: saved, room: chat.shown?.room ?? chat.room, library: library)
       } else if let item = chat.shown {
-        HStack(spacing: 0) {
-          ChatView(room: item.room, council: item.council).id(item.id)
-          if showsAIs {
-            Divider()
-            ChatMembers(room: item.room, council: item.council).frame(width: 290).id(item.id)
-              .transition(.move(edge: .trailing))
-          }
-        }
+        ChatView(room: item.room, council: item.council).id(item.id)
       }
     }
     // Hide AIs is the window's panel button in VaultHome, so the toolbar is the same in every place.
+    // A saved chat has no AIs to show, so the inspector stays closed while one is open.
+    .inspector(
+      isPresented: Binding(
+        get: { showsAIs && library.opened == nil && chat.shown != nil },
+        set: { showsAIs = $0 })
+    ) {
+      if let item = chat.shown {
+        ChatMembers(room: item.room, council: item.council).id(item.id)
+          .inspectorColumnWidth(min: 260, ideal: 290, max: 420)
+      }
+    }
   }
 }

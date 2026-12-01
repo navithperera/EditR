@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6
+
+- The Home, Atlas and Chat switch sits at the top centre of the window and stays there, whatever the sidebar or a side panel is doing. It looks as before.
+- A chat's AIs open in the same full-height side panel as a note's details.
+- Slide across the Home, Atlas and Chat switch: press on it and the highlight follows the pointer, and the place under it opens when you let go. Clicking a place still works.
+- Dusk is gone from Settings › General › Appearance, which now offers System, Daylight and Midnight. If you used Dusk, EditR switches you to Midnight.
+- Orbit has momentum: flick the globe and it carries on turning, slowing to a stop. Grab it or click a memory to stop it. Settings › Atlas turns it off or sets it from Light to Heavy; it stays still with Reduce Motion on.
+- Settings › Memory Atlas is now Settings › Atlas.
+
 ## 0.5.5
 
 - The Home, Atlas and Chat switch stays in one place: the toolbar holds the same buttons everywhere. The place's name no longer shows beside the switch (it still names the window), ‹ Home and Approve All sit at the top of the sidebar, and one panel button shows a chat's AIs in Chat and an open note's details elsewhere.

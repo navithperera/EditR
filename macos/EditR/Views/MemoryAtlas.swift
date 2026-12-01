@@ -114,7 +114,7 @@ struct MemoryAtlas: View {
       } else {
         Button(action: openAtlasSettings) {
           Label(layout.rawValue, systemImage: layout.symbol)
-        }.editrButton().help("Choose the atlas view in Settings › Memory Atlas")
+        }.editrButton().help("Choose the atlas view in Settings › Atlas")
       }
       Spacer()
     }
