@@ -379,6 +379,43 @@ import SwiftUI
       local.stop()
     }
 
+    // New Chat: members EditR runs through Claude Code and the like post as AIs, a copy's
+    // @mention reaches only that copy, and the chat saves once, then updates the same chat.
+    precondition(WavRRoom.mentions("@Claude Opus #2 what next?", "Claude Opus #2"))
+    precondition(!WavRRoom.mentions("@Claude Opus #2 what next?", "Claude Opus"))
+    precondition(WavRRoom.mentions("thanks @claude opus, and you", "Claude Opus"))
+    precondition(!WavRRoom.mentions("@Claudette hi", "Claude"))
+    var personas: [String] = []
+    let team = WavRRoom { member, persona, _ in
+      personas.append(persona)
+      return "\(member.name) here"
+    }
+    var saves: [Int] = []
+    team.saver = { room in
+      saves.append(room.transcript.count)
+      if room.chatID == nil { room.chatID = "chat-9" }
+    }
+    let twin = MixRSession.copy(of: MixRMember(engine: .claude, model: "opus"), in: [MixRMember(engine: .claude, model: "opus")])
+    team.newChat(members: [.init(MixRMember(engine: .claude, model: "opus")), .init(twin)], saveHistory: true)
+    precondition(team.live && team.autosave && team.members.map(\.name) == ["Claude Opus", "Claude Opus #2"])
+    precondition(team.participants.allSatisfy { $0.hosted && !$0.onDevice })
+    team.say("Plan the launch")
+    await team.replying?.value
+    precondition(team.posts.map(\.sender) == ["You", "Claude Opus", "Claude Opus #2"])
+    precondition(team.posts.dropFirst().allSatisfy { $0.kind == .ai } && personas.allSatisfy { $0.contains("400 words") })
+    precondition(team.titleForSaving == "Plan the launch")
+    for _ in 0..<300 where saves.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    team.say("@Claude Opus #2 go on")
+    await team.replying?.value
+    precondition(team.posts.last?.sender == "Claude Opus #2" && team.posts.count == 5)
+    await team.end()
+    precondition(!team.live && !team.autosave && saves.last == 5 && team.chatID == nil)
+    let plain = WavRRoom()
+    plain.saver = { _ in preconditionFailure("Go on Air saves only when asked") }
+    plain.start()
+    precondition(!plain.autosave && plain.say("hi"))
+    plain.stop()
+
     var pending: [CheckedContinuation<String, any Error>] = []
     var prompts: [String] = []
     let local = WavRRoom { _, _, prompt in

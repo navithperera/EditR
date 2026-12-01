@@ -67,7 +67,9 @@ Notes are always saved in full.
 
 WavR is a group chat between you and your AIs. Open **WavR** and choose **Go on Air**, then paste the invitation into each AI app connected to EditR. AIs read the room with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Apple Intelligence and LM Studio models can join as on-device members and reply in the app.
 
-The room stays on air while EditR's window is open, even behind other apps. It keeps the latest 100 messages in memory. **End Room** offers to save the chat. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects.
+**New Chat** opens a room for working with your AIs together. Choose the AIs EditR runs in it: Claude Code, Codex and Gemini (each with no tools and no access to your files), Apple Intelligence and LM Studio models, including extra copies set up in MixR, such as Claude Opus #2. Each one answers your messages in turn; @Name one to hear only from that AI. AI chats you already have can join with the invite too. A new chat saves its history as it goes; turn off **Save history** in New Chat to keep it in memory only. **Name…** sets its title and project.
+
+The room stays on air while EditR's window is open, even behind other apps. It keeps the latest 100 messages in memory. **End Room** offers to save a Go on Air chat; a chat that saves as it goes just ends. A continued chat keeps saving to the same file. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects.
 
 ## MixR
 

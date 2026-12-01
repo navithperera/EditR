@@ -95,7 +95,14 @@ enum Sheet: String, Identifiable {
 @MainActor final class Brain: ObservableObject {
   static let shared = Brain()
   let engine: EditrEngineClient
-  init(engine: EditrEngineClient = EditrEngineClient()) { self.engine = engine }
+  init(engine: EditrEngineClient = EditrEngineClient()) {
+    self.engine = engine
+    // New chats save themselves to the chat library as they go.
+    wavr.saver = { [weak self] room in
+      guard let self, vault != nil else { return }
+      _ = await chats.save(room, title: room.titleForSaving, project: room.chatProject)
+    }
+  }
   let watcher = VaultWatcher()
   /// The WavR room outlives screen changes but never the window: closing it ends the room.
   let wavr = WavRRoom()
