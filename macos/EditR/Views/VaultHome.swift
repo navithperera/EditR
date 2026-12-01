@@ -18,8 +18,6 @@ struct VaultHome: View {
   @State private var approvedSummary: String?
   @Environment(\.colorScheme) private var scheme
   @Environment(\.theme) private var theme
-  /// Dusk's dark sidebar belongs to the Native style.
-  private var dusk: Bool { appearance == "Dusk" && theme.isNative }
   var body: some View {
     Group {
       if let vault = brain.vault {
@@ -45,9 +43,8 @@ struct VaultHome: View {
                   ? brain.proposals.count : area == .conflicts ? brain.conflicts.count : 0
               ).tag(area)
             }
-          }.scrollContentBackground(dusk || !theme.isNative ? .hidden : .automatic)
-            .background(dusk ? Color(red: 0.12, green: 0.15, blue: 0.17) : theme.isNative ? .clear : theme.surface)
-            .environment(\.colorScheme, dusk ? .dark : scheme)
+          }.scrollContentBackground(theme.isNative ? .automatic : .hidden)
+            .background(theme.isNative ? .clear : theme.surface)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
             .safeAreaInset(edge: .bottom) {
               VStack(alignment: .leading, spacing: 6) {

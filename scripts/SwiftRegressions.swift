@@ -204,6 +204,16 @@ import SwiftUI
     let seeded = rgb(Theme(style: .bloom, accentRGB: 0x2060D0).primary)
     precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
     precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom"])
+    // Dusk: dark surroundings but never black, and light paper for notes in every style.
+    for style in EditRStyle.allCases {
+      let dusk = Theme(style: style, dark: true, dusk: true)
+      let paper = rgb(dusk.paper), ink = rgb(dusk.paperInk)
+      precondition(paper.0 > 0.85 && ink.0 < 0.2, "\(style) Dusk keeps notes dark on light")
+      if style != .native {
+        let canvas = rgb(dusk.canvas)
+        precondition(canvas.0 > 0.06 && canvas.0 < 0.25, "\(style) Dusk is dark but not black")
+      }
+    }
 
     // DreamR: batches fit the AI, private notes stay out, the prompt carries the whole index.
     let dreamNotes = (0..<5).map { (path: "knowledge/n\($0).md", raw: String(repeating: "x", count: 3000)) }

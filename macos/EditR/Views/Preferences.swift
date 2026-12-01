@@ -91,7 +91,7 @@ private struct GeneralSettings: View {
       } header: {
         Text("Look")
       } footer: {
-        Text("System follows your Mac's light or dark setting. Dusk keeps the sidebar dark with light notes.")
+        Text("System follows your Mac's light or dark setting. Dusk is mostly dark, in soft greys rather than black, and keeps notes on light paper so long text stays easy to read. Midnight is dark throughout.")
       }
       Section("Menu bar") {
         Toggle(

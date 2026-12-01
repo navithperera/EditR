@@ -43,6 +43,8 @@ struct Theme: Equatable {
   var sansHeadings = false
   /// The seed for Bloom's tones and Native's accent: an sRGB colour, or -1 for the Mac's accent.
   var accentRGB = -1
+  /// Dusk: dark surroundings in softened greys, never black, with notes on light paper.
+  var dusk = false
 
   var isNative: Bool { style == .native }
 
@@ -52,24 +54,51 @@ struct Theme: Equatable {
   var canvas: Color {
     switch style {
     case .native: Color(nsColor: .windowBackgroundColor)
-    case .folio: dark ? hex(0x1C1B18) : hex(0xFAF9F5)
-    case .bloom: tone(neutral: true, dark ? 6 : 98)
+    case .folio: dusk ? hex(0x262520) : dark ? hex(0x1C1B18) : hex(0xFAF9F5)
+    case .bloom: tone(neutral: true, dusk ? 13 : dark ? 6 : 98)
     }
   }
   /// Cards, sidebars and raised panels.
   var surface: Color {
     switch style {
     case .native: Color(nsColor: .controlBackgroundColor)
-    case .folio: dark ? hex(0x252420) : hex(0xF5F4ED)
-    case .bloom: tone(neutral: true, dark ? 12 : 94)
+    case .folio: dusk ? hex(0x2F2E29) : dark ? hex(0x252420) : hex(0xF5F4ED)
+    case .bloom: tone(neutral: true, dusk ? 18 : dark ? 12 : 94)
     }
   }
   /// A step above `surface`: fields and nested panels.
   var surfaceHigh: Color {
     switch style {
     case .native: Color(nsColor: .textBackgroundColor)
-    case .folio: dark ? hex(0x2E2D28) : hex(0xEFEEE6)
-    case .bloom: tone(neutral: true, dark ? 17 : 92)
+    case .folio: dusk ? hex(0x383731) : dark ? hex(0x2E2D28) : hex(0xEFEEE6)
+    case .bloom: tone(neutral: true, dusk ? 23 : dark ? 17 : 92)
+    }
+  }
+  /// Where notes are read and written. In Dusk it stays light, like a page under a desk lamp,
+  /// because long text reads best dark on light.
+  var paper: Color {
+    guard dusk else { return isNative ? Color(nsColor: .textBackgroundColor) : surfaceHigh }
+    switch style {
+    case .native: return hex(0xF4F3EF)
+    case .folio: return hex(0xF5F4ED)
+    case .bloom: return tone(neutral: true, 95)
+    }
+  }
+  var paperInk: Color {
+    guard dusk else { return text }
+    switch style {
+    case .native: return hex(0x1D1D1F)
+    case .folio: return hex(0x141413)
+    case .bloom: return tone(neutral: true, 10)
+    }
+  }
+  /// Headings and links on the paper: the accent, deep enough to read on a light page.
+  var paperAccent: Color {
+    guard dusk else { return primary }
+    switch style {
+    case .native: return accentRGB < 0 ? Color(nsColor: NSColor.controlAccentColor.blended(withFraction: 0.35, of: .black) ?? .systemBlue) : readableAccent(accentRGB, dark: false)
+    case .folio: return hex(0xB5583B)
+    case .bloom: return tone(40)
     }
   }
   var text: Color {
@@ -90,7 +119,7 @@ struct Theme: Equatable {
   var hairline: Color {
     switch style {
     case .native: Color(nsColor: .separatorColor)
-    case .folio: dark ? hex(0x3A3934) : hex(0xE5E4DF)
+    case .folio: dusk ? hex(0x48473F) : dark ? hex(0x3A3934) : hex(0xE5E4DF)
     case .bloom: tone(neutral: true, variant: true, dark ? 30 : 80)
     }
   }
@@ -246,8 +275,10 @@ struct Theme: Equatable {
   /// A Material tone from the seed: lightness 0 (black) to 100 (white).
   private func tone(neutral: Bool = false, variant: Bool = false, _ t: Double, chroma: Double? = nil, hueShift: Double = 0) -> Color {
     let c = chroma ?? (neutral ? (variant ? 0.018 : 0.008) : 0.13)
+    // Material tones are CIELAB lightness (L*); convert to luminance, then to OKLab lightness.
     // Pure black and white are avoided, as both specs ask.
-    let l = min(0.985, max(0.12, t / 100))
+    let y = t > 8 ? pow((t + 16) / 116, 3) : t / 903.3
+    let l = min(0.985, max(0.16, cbrt(y)))
     return OKLCH.color(l: l, c: c, h: seedHue + hueShift)
   }
 }
@@ -400,6 +431,10 @@ extension View {
   func editrEyebrow() -> some View {
     modifier(ThemedEyebrow())
   }
+  /// A reading or writing surface: light paper in Dusk, unchanged otherwise.
+  func editrPaper() -> some View {
+    modifier(ThemedPaper())
+  }
 }
 
 private struct ThemedFont: ViewModifier {
@@ -477,5 +512,21 @@ private struct ThemedMono: ViewModifier {
   @Environment(\.theme) private var theme
   func body(content: Content) -> some View {
     content.font(theme.isNative ? .system(style, design: .monospaced) : .custom(BundledFonts.mono, size: Theme.size(style), relativeTo: style))
+  }
+}
+
+private struct ThemedPaper: ViewModifier {
+  @Environment(\.theme) private var theme
+  func body(content: Content) -> some View {
+    if theme.dusk {
+      content
+        .foregroundStyle(theme.paperInk)
+        .tint(theme.paperAccent)
+        .environment(\.colorScheme, .light)
+        .background(theme.paper)
+        .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
+    } else {
+      content
+    }
   }
 }

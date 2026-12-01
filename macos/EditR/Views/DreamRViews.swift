@@ -24,7 +24,7 @@ struct DreamSettings: View {
           : "Dreams start once your Mac has been idle for 15 minutes, while EditR is open or in the menu bar. You get a notification when one is ready.")
           .editrFont(.caption)
       }
-      Section("AI") {
+      Section("Who dreams") {
         AIChoiceRows(
           choice: Binding(get: { dreamr.choice ?? DreamR.defaultChoice(mixr.tools) }, set: { dreamr.choice = $0 }),
           mixr: mixr, recommended: DreamR.defaultChoice(mixr.tools),

@@ -56,15 +56,16 @@ struct WindowTheme: ViewModifier {
   @AppStorage("folioSansHeadings") private var sansHeadings = false
   @Environment(\.colorScheme) private var scheme
   func body(content: Content) -> some View {
-    let dark = appearance == "Midnight" || (appearance == "System" && scheme == .dark)
-    let theme = Theme(style: EditRStyle(rawValue: style) ?? .native, dark: dark, sansHeadings: sansHeadings, accentRGB: accent)
+    let dusk = appearance == "Dusk"
+    let dark = dusk || appearance == "Midnight" || (appearance == "System" && scheme == .dark)
+    let theme = Theme(style: EditRStyle(rawValue: style) ?? .native, dark: dark, sansHeadings: sansHeadings, accentRGB: accent, dusk: dusk)
     MemoryKind.theme = theme
     return content
       .environment(\.theme, theme)
       .tint(theme.isNative && accent == systemAccent ? nil : theme.primary)
       .font(theme.isNative ? nil : theme.font(.body))
       .preferredColorScheme(
-        appearance == "System" ? nil : appearance == "Midnight" ? .dark : .light)
+        appearance == "System" ? nil : appearance == "Daylight" ? .light : .dark)
   }
 }
 struct AppearanceControls: View {
