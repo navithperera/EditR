@@ -122,11 +122,9 @@ struct MemoryAtlas: View {
 
   private var canvas: some View {
     ZStack {
+      // A flat surface: no gradients in any style.
       RoundedRectangle(cornerRadius: 18, style: .continuous).fill(
-        RadialGradient(
-          colors: [
-            tint.opacity(scheme == .dark ? 0.16 : 0.08), Color(nsColor: .controlBackgroundColor),
-          ], center: .center, startRadius: 10, endRadius: 520))
+        theme.isNative ? Color(nsColor: .controlBackgroundColor) : theme.surface)
       if layout == .map {
         MemoryMapView(accent: tint, zoom: $zoom) { path, heading in
           guard let n = brain.notes.first(where: { $0.path == path }) else { return }

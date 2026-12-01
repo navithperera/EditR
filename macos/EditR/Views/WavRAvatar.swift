@@ -38,14 +38,11 @@ struct WavRAvatar: View {
     case .claude: AnyShapeStyle(Color(red: 0.96, green: 0.93, blue: 0.88))
     case .chatgpt: AnyShapeStyle(Color(white: 0.08))
     case .codex:
-      AnyShapeStyle(
-        LinearGradient(
-          colors: [Color(red: 0.16, green: 0.2, blue: 0.45), Color(red: 0.42, green: 0.36, blue: 0.95)],
-          startPoint: .topLeading, endPoint: .bottomTrailing))
+      AnyShapeStyle(Color(red: 0.2, green: 0.24, blue: 0.52))
     case .gemini, .apple, .antigravity: AnyShapeStyle(Color.white)
-    case .local: AnyShapeStyle(LinearGradient(colors: [.indigo, .purple], startPoint: .top, endPoint: .bottom))
-    case .owner: AnyShapeStyle(Color.accentColor.gradient)
-    case .other: AnyShapeStyle(WavRColor.of(name).gradient)
+    case .local: AnyShapeStyle(Color.indigo)
+    case .owner: AnyShapeStyle(Color.accentColor)
+    case .other: AnyShapeStyle(WavRColor.of(name))
     }
   }
 
@@ -57,22 +54,13 @@ struct WavRAvatar: View {
       Text(">_").font(.system(size: size * 0.42, weight: .heavy, design: .monospaced))
         .foregroundStyle(.white)
     case .gemini:
-      Sparkle()
-        .fill(
-          LinearGradient(
-            colors: [
-              Color(red: 0.27, green: 0.52, blue: 0.95), Color(red: 0.6, green: 0.45, blue: 0.85),
-              Color(red: 0.85, green: 0.42, blue: 0.5),
-            ], startPoint: .topLeading, endPoint: .bottomTrailing)
-        ).padding(size * 0.17)
+      Sparkle().fill(Color(red: 0.27, green: 0.52, blue: 0.95)).padding(size * 0.17)
     case .apple:
       Image(systemName: "apple.intelligence").font(.system(size: size * 0.56, weight: .semibold))
-        .foregroundStyle(
-          AngularGradient(
-            colors: [.orange, .pink, .purple, .blue, .cyan, .orange], center: .center))
+        .foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.25))
     case .antigravity:
       Arch().stroke(
-        AngularGradient(colors: [.blue, .red, .yellow, .green, .blue], center: .center),
+        Color(red: 0.26, green: 0.52, blue: 0.96),
         style: StrokeStyle(lineWidth: size * 0.14, lineCap: .round, lineJoin: .round)
       ).padding(size * 0.24)
     case .local:
