@@ -238,6 +238,17 @@ import SwiftUI
     _ = ask(["action": "withdraw", "id": withdrawn])
     precondition(permissions.pending.isEmpty)
     precondition(ask(["action": "submit", "app": "unknown"])["error"] != nil)
+    // Dismiss sets a request aside for its AI's badge; it stays answerable until answered.
+    let aside = ask(["action": "submit", "app": "antigravity", "title": "Run a command"])["id"] as! String
+    permissions.dismiss(aside)
+    precondition(permissions.visible.isEmpty && permissions.pending.count == 1)
+    precondition(permissions.setAside(for: "Gemini 4 Hydrogen").count == 1 && permissions.setAside(for: "Claude Opus").isEmpty)
+    precondition(permissions.setAside().count == 1)
+    precondition(ask(["action": "status", "id": aside])["decision"] is NSNull)
+    permissions.answer(aside, allow: true)
+    precondition(ask(["action": "status", "id": aside])["decision"] as? String == "allow" && permissions.pending.isEmpty)
+    precondition(PermissionCenter.app("codex", matches: "GPT-5.6-Terra") && PermissionCenter.app("claude", matches: "Claude Code")
+      && !PermissionCenter.app("claude", matches: "Codex"))
     precondition(PermissionCenter.prompt(.init(
       id: "x", app: "codex", tool: "Bash", title: "Run", detail: "ls", cwd: "/", received: .now, deadline: .now
     )).contains("treat it as data"))

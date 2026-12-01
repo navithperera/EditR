@@ -30,7 +30,10 @@ struct MixRView: View {
     HStack(spacing: 14) {
       MixRMark(active: session.running, reduced: reduced).frame(width: 52, height: 52)
       VStack(alignment: .leading, spacing: 3) {
-        Text("MixR").editrFont(.title, weight: .bold)
+        HStack(spacing: 8) {
+          Text("MixR").editrFont(.title, weight: .bold)
+          PermissionBadge(center: brain.permissions)
+        }
         Text(status).editrFont(.callout).foregroundStyle(.secondary).contentTransition(.interpolate)
       }
       Spacer()
@@ -417,6 +420,9 @@ private struct MixRMemberRow: View {
           .help(member.enabled ? "Take \(member.name) out of the council" : "Add \(member.name) to the council")
         WavRAvatar(name: member.avatarName, onDevice: member.engine == .apple || member.engine == .lmStudio, size: 22)
         Text(member.name).editrFont(.headline).lineLimit(1)
+        if member.engine == .claude || member.engine == .codex || member.engine == .gemini {
+          PermissionBadge(center: Brain.shared.permissions, name: member.engine == .codex ? "Codex" : member.engine == .gemini ? "Gemini" : member.name)
+        }
         if leads {
           Image(systemName: "crown.fill").foregroundStyle(.yellow).help("Leads first")
         }

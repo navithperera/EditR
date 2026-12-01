@@ -528,7 +528,10 @@ struct WavRView: View {
     HStack(spacing: 14) {
       WavRSignal(live: room.live, burst: burst, reduced: reduced).frame(width: 56, height: 56)
       VStack(alignment: .leading, spacing: 3) {
-        Text("WavR").editrFont(.title, weight: .bold)
+        HStack(spacing: 8) {
+          Text("WavR").editrFont(.title, weight: .bold)
+          PermissionBadge(center: Brain.shared.permissions)
+        }
         HStack(spacing: 6) {
           if room.live {
             Circle().fill(.red).frame(width: 7, height: 7)
@@ -806,7 +809,12 @@ struct WavRParticipants: View {
     HStack(spacing: 10) {
       WavRAvatar(name: name, onDevice: onDevice, size: 28)
       VStack(alignment: .leading, spacing: 1) {
-        Text(name).editrFont(.headline)
+        HStack(spacing: 6) {
+          Text(name).editrFont(.headline)
+          if !onDevice && name != WavRRoom.ownerName {
+            PermissionBadge(center: Brain.shared.permissions, name: name)
+          }
+        }
         Text(status).editrFont(.caption).foregroundStyle(.secondary)
       }
       Spacer()

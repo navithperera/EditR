@@ -17,6 +17,9 @@ import SwiftUI
     let deadline: Date
     var explanation: String?
     var explaining = false
+    /// Set aside with Dismiss: no longer on top of every screen, but still answerable from the
+    /// red badge beside the AI in WavR and MixR until the app stops waiting.
+    var dismissed = false
     /// The last time the hook asked for an answer. A hook that stops asking has gone away.
     var polled = Date.now
   }
@@ -31,6 +34,29 @@ import SwiftUI
 
   static func appName(_ app: String) -> String {
     ["claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"][app] ?? app
+  }
+  /// Whether a request's app is the AI shown under `name` in WavR or MixR, such as Codex for
+  /// "GPT-5.6-Terra" through its engine, or Antigravity for "Gemini".
+  static func app(_ app: String, matches name: String) -> Bool {
+    let n = name.lowercased()
+    switch app {
+    case "claude": return n.contains("claude")
+    case "codex": return n.contains("codex") || n.contains("chatgpt") || n.hasPrefix("gpt")
+    case "antigravity": return n.contains("antigravity") || n.contains("gemini")
+    default: return false
+    }
+  }
+  /// Requests still on top of every screen.
+  var visible: [Request] { pending.filter { !$0.dismissed } }
+  /// Dismissed requests from the AI shown as `name`, or from every AI when `name` is nil.
+  func setAside(for name: String? = nil) -> [Request] {
+    pending.filter { request in
+      request.dismissed && (name.map { Self.app(request.app, matches: $0) } ?? true)
+    }
+  }
+  /// Move a request off the screen to the AI's badge in WavR and MixR.
+  func dismiss(_ id: String) {
+    if let i = pending.firstIndex(where: { $0.id == id }) { pending[i].dismissed = true }
   }
 
   /// Start listening for requests. EditR listens whenever it runs, window or menu bar.
@@ -90,6 +116,7 @@ import SwiftUI
         deadline: .now.addingTimeInterval(TimeInterval(wait)))
       pending.append(request)
       NSApp?.requestUserAttention(.criticalRequest)
+      if UserDefaults.standard.bool(forKey: "explainAutomatically") { explain(request.id) }
       return encode(["id": request.id, "wait": wait])
     case "status":
       guard let id = q.id else { return encode(["decision": "none"]) }
@@ -203,90 +230,202 @@ import SwiftUI
   }
 }
 
-/// Waiting permission requests, each with Allow and Deny.
+/// Waiting permission requests, on top of every screen until answered or dismissed.
 struct PermissionCards: View {
   @ObservedObject var center: PermissionCenter
   var compact = false
+  @Environment(\.theme) private var theme
   var body: some View {
-    if !center.pending.isEmpty {
+    if !center.visible.isEmpty {
       VStack(spacing: 10) {
-        ForEach(center.pending) { request in
+        ForEach(center.visible) { request in
           PermissionCard(request: request, center: center, compact: compact)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
+      }
+      .animation(theme.animation, value: center.visible.map(\.id))
+    }
+  }
+}
+
+/// A red badge beside an AI in WavR and MixR, for its dismissed requests. Clicking it shows
+/// them, with Allow, Deny and Dismiss.
+struct PermissionBadge: View {
+  @ObservedObject var center: PermissionCenter
+  /// The AI's name as WavR or MixR shows it; nil counts every dismissed request.
+  var name: String?
+  @State private var open = false
+  var body: some View {
+    let waiting = center.setAside(for: name)
+    if !waiting.isEmpty {
+      Button {
+        open.toggle()
+      } label: {
+        HStack(spacing: 3) {
+          Image(systemName: "hand.raised.fill").font(.system(size: 9, weight: .bold))
+          Text("\(waiting.count)").font(.caption2.weight(.bold)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 6).padding(.vertical, 2)
+        .background(Color.red, in: Capsule())
+      }
+      .buttonStyle(.plain)
+      .help("\(waiting.count) permission \(waiting.count == 1 ? "request" : "requests") waiting. Click to answer.")
+      .accessibilityLabel("\(waiting.count) permission requests waiting")
+      .popover(isPresented: $open, arrowEdge: .bottom) {
+        ScrollView {
+          VStack(spacing: 10) {
+            ForEach(center.setAside(for: name)) { request in
+              PermissionCard(request: request, center: center, compact: true, setAside: true)
+            }
+          }.padding(12)
+        }
+        .frame(width: 420)
+        .frame(maxHeight: 520)
+        .onChange(of: center.setAside(for: name).isEmpty) { _, empty in if empty { open = false } }
       }
     }
   }
 }
 
+/// One request, drawn like a system notification: who is asking and for what, the exact
+/// command, an optional plain-words explanation, and the answers.
 private struct PermissionCard: View {
   let request: PermissionCenter.Request
   @ObservedObject var center: PermissionCenter
   let compact: Bool
+  /// Shown from a badge, where Dismiss hands the request back to the app.
+  var setAside = false
+  @Environment(\.theme) private var theme
   @State private var note = ""
+  @State private var noting = false
   @State private var expanded = false
+
+  private var name: String { PermissionCenter.appName(request.app) }
   var body: some View {
-    let name = PermissionCenter.appName(request.app)
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 10) {
-        WavRAvatar(name: name, size: 26)
-        VStack(alignment: .leading, spacing: 1) {
-          Text("\(name) asks for permission").editrFont(.headline)
-          Text(request.title).editrFont(.callout).foregroundStyle(.secondary).lineLimit(2)
-        }
-        Spacer()
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-          let left = max(0, Int(request.deadline.timeIntervalSince(context.date)))
-          Text("\(left) s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            .help("If you don't answer, \(name) asks you itself after this.")
-        }
-      }
-      if !request.detail.isEmpty {
-        ScrollView {
-          Text(request.detail).editrMono(.callout).textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxHeight: expanded ? 260 : (compact ? 60 : 90))
-        .padding(8)
-        .editrField()
-        .onTapGesture { expanded.toggle() }
-        .help("The exact command or change. Click to show more or less.")
-      }
+    VStack(alignment: .leading, spacing: 10) {
+      header
+      if !request.detail.isEmpty { command }
       if !request.cwd.isEmpty {
         Label(request.cwd, systemImage: "folder").editrFont(.caption).foregroundStyle(.secondary)
           .lineLimit(1).truncationMode(.middle)
       }
-      if let explanation = request.explanation {
-        Label {
-          Text(explanation).editrFont(.callout).textSelection(.enabled)
-        } icon: {
-          Image(systemName: "text.bubble")
+      explanation
+      if noting {
+        HStack {
+          TextField("Tell \(name) why (optional)", text: $note).textFieldStyle(.roundedBorder)
+            .onSubmit { center.answer(request.id, allow: false, note: note) }
+          Button("Deny") { center.answer(request.id, allow: false, note: note) }.editrButton()
         }
-        Text("An AI wrote this explanation; check the exact command above before you decide.")
-          .editrFont(.caption2).foregroundStyle(.secondary)
       }
-      HStack {
-        Button {
-          center.explain(request.id)
-        } label: {
-          if request.explaining { ProgressView().controlSize(.small) } else { Label("Explain", systemImage: "questionmark.bubble") }
+      actions
+    }
+    .modifier(NotificationSurface())
+  }
+
+  private var header: some View {
+    HStack(alignment: .top, spacing: 10) {
+      WavRAvatar(name: name, size: compact ? 28 : 34)
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 6) {
+          Text(name).editrFont(.headline)
+          Text("asks to").editrFont(.subheadline).foregroundStyle(.secondary)
         }
-        .disabled(request.explaining || request.explanation != nil)
-        .help("Explain this request in plain words, using the explainer chosen in Settings › Connected AIs")
-        if !compact {
-          TextField("Note to \(name) if you deny (optional)", text: $note).textFieldStyle(.roundedBorder)
-        } else {
-          Spacer()
+        Text(request.title).editrFont(.callout).lineLimit(2)
+      }
+      Spacer(minLength: 8)
+      TimelineView(.periodic(from: .now, by: 1)) { context in
+        let total = max(1, request.deadline.timeIntervalSince(request.received))
+        let left = max(0, request.deadline.timeIntervalSince(context.date))
+        Gauge(value: left, in: 0...total) {
+          EmptyView()
+        } currentValueLabel: {
+          Text("\(Int(left))").font(.system(size: 9, weight: .semibold).monospacedDigit())
         }
-        Button("Ask There") { center.answer(request.id, allow: nil) }
-          .help("Answer in \(name) instead")
-        Button("Deny", role: .destructive) { center.answer(request.id, allow: false, note: note) }
-          .help("Refuse. \(name) is told you declined\(note.isEmpty ? "" : ", with your note").")
-        Button("Allow") { center.answer(request.id, allow: true) }
-          .editrButton(.primary)
-          .help("Let \(name) do this once")
+        .gaugeStyle(.accessoryCircularCapacity)
+        .tint(left < 10 ? .orange : theme.primary)
+        .scaleEffect(0.62)
+        .frame(width: 30, height: 30)
+        .help("\(Int(left)) seconds left. After that, \(name) asks you itself.")
       }
     }
-    .editrCard(padding: 14, border: .orange)
+  }
+
+  private var command: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(request.detail).editrMono(.callout).textSelection(.enabled)
+        .lineLimit(expanded ? nil : (compact ? 2 : 3))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .editrField()
+      if request.detail.count > 120 || request.detail.split(separator: "\n").count > 3 {
+        Button(expanded ? "Show Less" : "Show All") { withAnimation(theme.animation) { expanded.toggle() } }
+          .buttonStyle(.link).editrFont(.caption)
+      }
+    }
+  }
+
+  @ViewBuilder private var explanation: some View {
+    if request.explaining {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text("Explaining in plain words…").editrFont(.callout).foregroundStyle(.secondary)
+      }
+    } else if let text = request.explanation {
+      VStack(alignment: .leading, spacing: 4) {
+        Label {
+          Text(text).editrFont(.callout).textSelection(.enabled)
+        } icon: {
+          Image(systemName: "sparkles").foregroundStyle(theme.primary)
+        }
+        Text("Written by an AI. Check the exact command before you decide.")
+          .editrFont(.caption2).foregroundStyle(.secondary)
+      }
+      .editrCard(padding: 10, accented: true)
+    }
+  }
+
+  private var actions: some View {
+    HStack(spacing: 8) {
+      if request.explanation == nil && !request.explaining {
+        Button("Explain", systemImage: "sparkles") { center.explain(request.id) }
+          .editrButton(.plain).foregroundStyle(theme.primary)
+          .help("Explain this request in plain words, using the explainer chosen in Settings › Connected AIs")
+      }
+      Spacer(minLength: 0)
+      Button("Dismiss") {
+        if setAside { center.answer(request.id, allow: nil) } else { center.dismiss(request.id) }
+      }
+      .editrButton(.plain).foregroundStyle(.secondary)
+      .help(setAside
+        ? "Hand this back to \(name), which asks you itself"
+        : "Put this aside. It waits as a red badge beside \(name) in WavR and MixR until \(name) stops waiting.")
+      Menu("Deny") {
+        Button("Deny with a Note…") { noting = true }
+      } primaryAction: {
+        center.answer(request.id, allow: false)
+      }
+      .menuStyle(.borderedButton).fixedSize()
+      .help("Refuse. \(name) is told you declined. Use the arrow to add a note.")
+      Button("Allow") { center.answer(request.id, allow: true) }
+        .editrButton(.primary)
+        .keyboardShortcut(compact ? nil : .defaultAction)
+        .help("Let \(name) do this once")
+    }
+  }
+}
+
+/// Native requests float like macOS notifications, in Liquid Glass; Folio and Bloom use their
+/// own raised cards.
+private struct NotificationSurface: ViewModifier {
+  @Environment(\.theme) private var theme
+  func body(content: Content) -> some View {
+    if theme.isNative {
+      content.padding(14)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    } else {
+      content.editrCard(padding: 16)
+    }
   }
 }
 
@@ -296,6 +435,7 @@ struct PermissionSettings: View {
   @EnvironmentObject var brain: Brain
   @State private var hooks: [String: Bool] = [:]
   @State private var apps: [String] = []
+  @AppStorage("explainAutomatically") private var autoExplain = false
   @Binding var notice: String
   static let names = [("claude", "Claude Code"), ("codex", "Codex (ChatGPT)"), ("antigravity", "Antigravity")]
   var body: some View {
@@ -329,11 +469,18 @@ struct PermissionSettings: View {
         Text(apps.isEmpty ? "Your AI apps (none found)" : "Your AI apps: " + apps.joined(separator: ", ")).tag("apps")
         Text("The AI in the WavR room").tag("wavr")
       }
+      Toggle(isOn: $autoExplain) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Explain every request automatically")
+          Text("Each request arrives with a plain-words explanation, so you don't need to press Explain. With an AI app or the WavR room as the explainer, each explanation uses a little of that AI's usage.")
+            .editrFont(.caption).foregroundStyle(.secondary)
+        }
+      }
     } header: {
       Text("Permission requests")
     } footer: {
       Text(
-        "When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Ask There. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
+        "When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Dismiss. Dismiss puts a request aside as a red badge beside that AI in WavR and MixR, where you can still answer it. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
       )
     }
     .task {
