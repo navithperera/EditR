@@ -275,6 +275,7 @@ struct VaultHome: View {
       case .newNote, .rename: NameSheet(rename: sheet == .rename)
       case .audit: AuditView()
       case .reorganize: ReorganizeSheet(session: brain.reorganize)
+      case .dream: DreamReviewSheet(dreamr: brain.dreamr)
       }
       }.editrCanvas()
     }
@@ -365,6 +366,7 @@ struct Overview: View {
               .editrButton(.primary).disabled(brain.importing)
           }.editrCard(padding: 14, accented: true)
         }
+        DreamReady(dreamr: brain.dreamr)
         VStack(alignment: .leading, spacing: 10) {
           Text("Do more").editrFont(.headline)
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], alignment: .leading, spacing: 10) {
@@ -425,5 +427,32 @@ struct AuditView: View {
         Button("Done") { brain.sheet = nil }
       }
     }.padding(24).frame(width: 560)
+  }
+}
+
+/// On Overview: a dream waiting for review, or one in progress.
+private struct DreamReady: View {
+  @EnvironmentObject var brain: Brain
+  @ObservedObject var dreamr: DreamR
+  var body: some View {
+    if let dream = dreamr.dream {
+      HStack(spacing: 12) {
+        DreamMoon(active: false).frame(width: 30, height: 30)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("A dream is ready to review").editrFont(.headline)
+          Text("\(dream.ai) suggests \(dream.plan.changes.count) changes. Nothing changes until you apply them.")
+            .editrFont(.callout).foregroundStyle(.secondary)
+        }
+        Spacer()
+        Button("Review…") { brain.sheet = .dream }.editrButton(.primary)
+      }.editrCard(padding: 14, accented: true)
+    } else if dreamr.running {
+      HStack(spacing: 12) {
+        DreamMoon(active: true).frame(width: 30, height: 30)
+        Text("DreamR is reorganizing your memories…").editrFont(.callout)
+        Spacer()
+        ProgressView().controlSize(.small)
+      }.editrCard(padding: 14)
+    }
   }
 }

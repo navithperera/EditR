@@ -278,7 +278,7 @@ private struct ReorganizePreview: View {
   }
 }
 
-private struct ReorganizeChangeRow: View {
+struct ReorganizeChangeRow: View {
   let change: ReorganizePlan.Change
   @State private var open = true
   var body: some View {
@@ -356,19 +356,22 @@ private struct ReorganizeChangeRow: View {
 }
 
 /// Which AI reorganizes: one AI with its model and effort, or the MixR council.
-private struct ReorganizeAIPicker: View {
-  @ObservedObject var session: ReorganizeSession
+/// Which AI does a job: one AI with its model and effort, or the MixR council. Shared by
+/// Reorganize and DreamR; `recommended` is the job's default.
+struct AIChoiceRows: View {
+  @Binding var choice: ReorganizeChoice?
   @ObservedObject var mixr: MixRSession
+  var recommended: ReorganizeChoice
+  var job = "it sees only the memories you choose"
   var body: some View {
-    Form {
       Section {
         Picker("AI", selection: Binding(
-          get: { session.choice?.council == true ? "council" : session.choice?.member.id ?? "" },
+          get: { choice?.council == true ? "council" : choice?.member.id ?? "" },
           set: { id in
             if id == "council" {
-              session.choice = ReorganizeChoice(member: session.choice?.member ?? MixRMember(engine: .apple), council: true)
+              choice = ReorganizeChoice(member: choice?.member ?? MixRMember(engine: .apple), council: true)
             } else if let m = options.first(where: { $0.id == id }) {
-              session.choice = ReorganizeChoice(member: m)
+              choice = ReorganizeChoice(member: m)
             }
           }
         )) {
@@ -376,7 +379,7 @@ private struct ReorganizeAIPicker: View {
           Divider()
           Text("MixR council").tag("council")
         }
-        if let choice = session.choice, !choice.council {
+        if let choice = choice, !choice.council {
           let member = choice.member
           if member.engine == .claude {
             Picker("Model", selection: binding(\.model)) {
@@ -408,24 +411,21 @@ private struct ReorganizeAIPicker: View {
         Text(footer).editrFont(.caption)
       }
       Section {
-        Button("Use the Recommended AI") { session.choice = ReorganizeSession.defaultChoice(mixr.tools) }
-          .help("A mid-level AI: Claude Sonnet, or Codex at medium effort")
+        Button("Use the Recommended AI") { choice = recommended }
+          .help("Use \(recommended.name)\(recommended.member.effort.isEmpty ? "" : " at \(recommended.member.effort) effort")")
       }
-    }
-    .formStyle(.grouped)
-    .fixedSize(horizontal: false, vertical: true)
   }
   private var options: [MixRMember] {
     var list: [MixRMember] = []
     if mixr.tools.contains(where: { $0.kind == .claude }) {
-      list.append(session.choice?.member.engine == .claude ? session.choice!.member : MixRMember(engine: .claude, model: "sonnet", effort: "medium"))
+      list.append(choice?.member.engine == .claude ? choice!.member : MixRMember(engine: .claude, model: "sonnet", effort: "medium"))
     }
     if mixr.tools.contains(where: { $0.kind == .codex }) {
-      list.append(session.choice?.member.engine == .codex ? session.choice!.member
+      list.append(choice?.member.engine == .codex ? choice!.member
         : MixRMember(engine: .codex, model: MixRCatalog.codexDefaultModel(), effort: "medium"))
     }
     if mixr.tools.contains(where: { $0.kind == .gemini }) {
-      list.append(session.choice?.member.engine == .gemini ? session.choice!.member
+      list.append(choice?.member.engine == .gemini ? choice!.member
         : MixRMember(engine: .gemini, model: MixRCatalog.geminiModels.first?.slug ?? "", effort: "medium"))
     }
     list.append(MixRMember(engine: .apple))
@@ -442,18 +442,30 @@ private struct ReorganizeAIPicker: View {
     }
   }
   private var footer: String {
-    if session.choice?.council == true {
+    if choice?.council == true {
       return "The members that are on in MixR work on it together, within MixR's effort budget. It takes longer and uses more."
     }
-    switch session.choice?.member.engine {
-    case .apple: return "Runs on this Mac and keeps your memories here. Best for a few short notes."
+    switch choice?.member.engine {
+    case .apple: return "Runs on this Mac and keeps your memories here. Its short memory suits small jobs."
     case .lmStudio: return "Runs in LM Studio on this Mac."
-    default: return "EditR runs it with no tools and no access to your files; it sees only the memories you choose."
+    default: return "EditR runs it with no tools and no access to your files; \(job)."
     }
   }
   private func binding(_ key: WritableKeyPath<MixRMember, String>) -> Binding<String> {
     Binding(
-      get: { session.choice?.member[keyPath: key] ?? "" },
-      set: { session.choice?.member[keyPath: key] = $0 })
+      get: { choice?.member[keyPath: key] ?? "" },
+      set: { choice?.member[keyPath: key] = $0 })
+  }
+}
+
+private struct ReorganizeAIPicker: View {
+  @ObservedObject var session: ReorganizeSession
+  @ObservedObject var mixr: MixRSession
+  var body: some View {
+    Form {
+      AIChoiceRows(choice: $session.choice, mixr: mixr, recommended: ReorganizeSession.defaultChoice(mixr.tools))
+    }
+    .formStyle(.grouped)
+    .fixedSize(horizontal: false, vertical: true)
   }
 }

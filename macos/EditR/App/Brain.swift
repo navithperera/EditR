@@ -89,7 +89,7 @@ enum Area: String, CaseIterable, Identifiable {
   var kind: String { self == .projects ? "project" : rawValue.lowercased() }
 }
 enum Sheet: String, Identifiable {
-  case bridge, search, newNote, rename, audit, reorganize
+  case bridge, search, newNote, rename, audit, reorganize, dream
   var id: Self { self }
 }
 @MainActor final class Brain: ObservableObject {
@@ -103,6 +103,8 @@ enum Sheet: String, Identifiable {
   let mixr = MixRSession()
   /// Reorganizing chosen memories with an AI; it outlives the sheet while the AI works.
   let reorganize = ReorganizeSession()
+  /// DreamR: whole-vault audits and reorganizations, on demand or while the Mac is idle.
+  let dreamr = DreamR()
   /// Open Reorganize with these notes chosen.
   func reorganize(_ paths: [String]) {
     if case .choosing = reorganize.phase, !paths.isEmpty { reorganize.selected = Set(paths) }

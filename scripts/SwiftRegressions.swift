@@ -205,6 +205,20 @@ import SwiftUI
     precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
     precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom"])
 
+    // DreamR: batches fit the AI, private notes stay out, the prompt carries the whole index.
+    let dreamNotes = (0..<5).map { (path: "knowledge/n\($0).md", raw: String(repeating: "x", count: 3000)) }
+    precondition(DreamR.batches(dreamNotes, budget: 7000).map(\.count) == [2, 2, 1])
+    precondition(DreamR.batches(dreamNotes, budget: 100).count == 5)
+    precondition(DreamR.isPrivate("---\ntitle: A\nsensitivity: private\n---\n# A\n"))
+    precondition(DreamR.isPrivate("# A\n- Fact. _(chatgpt · learned 2025-12 · private)_\n"))
+    precondition(!DreamR.isPrivate("# A\n- Fact. _(chatgpt · learned 2025-12 · personal)_\n- Keeps private notes.\n"))
+    precondition(DreamR.frontmatter("---\ntitle: Tea\nbranch: Hobbies / Drinks\n---\n# Tea\n")["branch"] == "Hobbies / Drinks")
+    let dreamIndex = DreamR.index([(path: "knowledge/tea.md", raw: "---\ntitle: Tea\ntype: knowledge\n---\n")])
+    precondition(dreamIndex == "- knowledge/tea.md | Tea | knowledge | branch: ")
+    let dreamPrompt = DreamR.prompt(index: dreamIndex, batch: [(path: "knowledge/tea.md", raw: "# Tea\n")])
+    precondition(dreamPrompt.contains("branch:") && dreamPrompt.contains("## Related") && dreamPrompt.contains("=== knowledge/tea.md ==="))
+    precondition(DreamR.Frequency.weekly.interval == 7 * 86_400 && DreamR.Frequency.onDemand.interval == nil)
+
     // Asking WavR AIs to compare their memories with the atlas.
     let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")
     precondition(askText.hasPrefix("@Claude Code @Codex "))

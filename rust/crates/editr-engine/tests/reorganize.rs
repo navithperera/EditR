@@ -106,4 +106,28 @@ fn reorganize_applies_reverts_and_expires() {
     );
     assert!(!file.exists());
     assert!(v.read("knowledge/tea.md").contains("Green tea"));
+
+    // A dream's backup is kept for a week, not a day.
+    let dream = call(
+        "reorganize apply",
+        json!({"content": json!({"kind": "dream", "ai": "Claude Sonnet", "changes": [
+            {"path": "knowledge/tea.md", "content": "# Tea\n\n- Green tea, mornings.\n"}]}).to_string()}),
+    );
+    assert_eq!(dream["kind"], "dream");
+    let id = dream["id"].as_str().unwrap();
+    let file = vault_dir.join("reorganize").join(format!("{id}.json"));
+    let mut backup: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    backup["created"] = json!((chrono::Utc::now() - chrono::Duration::hours(25)).to_rfc3339());
+    fs::write(&file, backup.to_string()).unwrap();
+    let list = call("reorganize list", json!({}));
+    assert_eq!(list[0]["kind"], "dream");
+    backup["created"] =
+        json!((chrono::Utc::now() - chrono::Duration::hours(24 * 7 + 1)).to_rfc3339());
+    fs::write(&file, backup.to_string()).unwrap();
+    assert!(
+        call("reorganize list", json!({}))
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

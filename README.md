@@ -38,6 +38,10 @@ There are several ways to bring in memories. In **Share with Other AIs** (⇧⌘
 - **What the AI sees:** only the memories you chose. It can't change any others.
 - **Checking and undoing:** you see every change before it's saved. Applying keeps a backup outside your memory folder, and **Revert** puts every note back as it was for one day. After that the backup is deleted, and History still has every version.
 
+## DreamR
+
+Settings › DreamR runs a full audit and reorganization of your memories with the AI you choose: Claude, ChatGPT through Codex, Gemini through Antigravity, an LM Studio model, Apple Intelligence or the MixR council. Run it with **Dream Now**, or every day, week or month once your Mac has been idle for 15 minutes while EditR is open. A dream rewrites notes so AIs read them easily, merges duplicates without dropping facts, and gives every note a place on the memory map and Related links, so the Memory Atlas reads cleanly. Notes marked private, or holding private statements, are left out. You review each change before applying, and **Revert** undoes a dream for 7 days.
+
 ## Connected AIs
 
 Settings › Connected AIs copies a setup code for Claude Desktop, Claude Code, ChatGPT and Codex, Cursor, Google Antigravity or LM Studio. The code includes the helper's path. If you move the app, copy it again. Connected AIs get 14 tools to:

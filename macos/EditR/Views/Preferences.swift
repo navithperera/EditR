@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, atlas
+  case general, editor, folder, changes, search, ais, dreamr, atlas
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -12,6 +12,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "AI Changes"
     case .search: "Search"
     case .ais: "Connected AIs"
+    case .dreamr: "DreamR"
     case .atlas: "Memory Atlas"
     }
   }
@@ -23,6 +24,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "checkmark.shield"
     case .search: "magnifyingglass"
     case .ais: "point.3.connected.trianglepath.dotted"
+    case .dreamr: "moon.stars"
     case .atlas: "globe"
     }
   }
@@ -50,6 +52,7 @@ struct Preferences: View {
         case .changes: ChangeSettings(notice: $notice)
         case .search: SearchSettings()
         case .ais: AISettings(notice: $notice)
+        case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
         case .atlas: AtlasSettings()
         }
       }

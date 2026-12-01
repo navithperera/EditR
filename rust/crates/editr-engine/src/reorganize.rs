@@ -17,8 +17,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
-/// How long a backup is kept.
+/// How long a backup is kept: a day for a reorganization, a week for a DreamR dream.
 pub const KEEP_HOURS: i64 = 24;
+pub const DREAM_KEEP_HOURS: i64 = 24 * 7;
+fn keep_hours(kind: &str) -> i64 {
+    if kind == "dream" {
+        DREAM_KEEP_HOURS
+    } else {
+        KEEP_HOURS
+    }
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct Change {
@@ -31,6 +39,9 @@ struct Change {
 #[derive(Serialize, Deserialize, Debug)]
 struct Backup {
     id: String,
+    /// "reorganize" or "dream".
+    #[serde(default)]
+    kind: String,
     created: String,
     prompt: String,
     ai: String,
@@ -51,19 +62,20 @@ fn load(s: &Store, id: &str) -> Result<(PathBuf, Backup)> {
     let bytes = fs::read(&p).context("This backup has expired or was already used")?;
     Ok((p, serde_json::from_slice(&bytes)?))
 }
-fn expires(created: &str) -> String {
+fn expires(created: &str, kind: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(created)
         .map(|d| {
-            (d + chrono::Duration::hours(KEEP_HOURS))
+            (d + chrono::Duration::hours(keep_hours(kind)))
                 .to_utc()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
         })
         .unwrap_or_default()
 }
 
-/// Delete backups older than a day, and any that can't be read.
+/// Delete backups past their keeping time (a day, or a week for dreams), and any that can't
+/// be read.
 pub fn purge(s: &Store) -> Result<usize> {
-    let cutoff = chrono::Utc::now() - chrono::Duration::hours(KEEP_HOURS);
+    let now = chrono::Utc::now();
     let mut removed = 0;
     for entry in fs::read_dir(dir(s)?)? {
         let p = entry?.path();
@@ -73,8 +85,12 @@ pub fn purge(s: &Store) -> Result<usize> {
         let old = fs::read(&p)
             .ok()
             .and_then(|b| serde_json::from_slice::<Backup>(&b).ok())
-            .and_then(|b| chrono::DateTime::parse_from_rfc3339(&b.created).ok())
-            .is_none_or(|d| d < cutoff);
+            .and_then(|b| {
+                chrono::DateTime::parse_from_rfc3339(&b.created)
+                    .ok()
+                    .map(|d| d + chrono::Duration::hours(keep_hours(&b.kind)))
+            })
+            .is_none_or(|until| until < now);
         if old {
             fs::remove_file(&p)?;
             removed += 1;
@@ -127,7 +143,8 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                     continue;
                 };
                 list.push(json!({
-                    "id": b.id, "created": b.created, "expires": expires(&b.created),
+                    "id": b.id, "kind": if b.kind.is_empty() { "reorganize" } else { &b.kind },
+                    "created": b.created, "expires": expires(&b.created, &b.kind),
                     "prompt": b.prompt, "ai": b.ai,
                     "paths": b.changes.iter().map(|c| &c.path).collect::<Vec<_>>(),
                 }));
@@ -178,8 +195,13 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             }
             ensure!(!changes.is_empty(), "The AI's version matches your notes");
             let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let kind = match input["kind"].as_str() {
+                Some("dream") => "dream",
+                _ => "reorganize",
+            };
             let backup = Backup {
                 id: uuid::Uuid::new_v4().to_string(),
+                kind: kind.into(),
                 created: created.clone(),
                 prompt: input["prompt"]
                     .as_str()
@@ -212,12 +234,18 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                 }
             }
             s.sync(&format!(
-                "user: reorganize {} notes with {}",
+                "user: {} {} notes with {}",
+                if kind == "dream" {
+                    "dream over"
+                } else {
+                    "reorganize"
+                },
                 backup.changes.len(),
                 backup.ai
             ))?;
             Ok(json!({
-                "id": backup.id, "created": created, "expires": expires(&backup.created),
+                "id": backup.id, "kind": kind, "created": created,
+                "expires": expires(&backup.created, kind),
                 "paths": backup.changes.iter().map(|c| &c.path).collect::<Vec<_>>(),
             }))
         }

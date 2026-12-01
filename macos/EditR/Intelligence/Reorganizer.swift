@@ -9,8 +9,8 @@ struct ReorganizeChoice: Codable, Equatable, Sendable {
 }
 
 /// What the AI proposes for the chosen notes, shown before anything is written.
-struct ReorganizePlan: Sendable, Equatable {
-  struct Change: Identifiable, Sendable, Equatable {
+struct ReorganizePlan: Codable, Sendable, Equatable {
+  struct Change: Identifiable, Codable, Sendable, Equatable {
     let path: String
     /// The note now; nil for a note the AI creates.
     let before: String?
@@ -113,11 +113,11 @@ enum Reorganizer {
   }
 
   /// The engine's input for a plan: each note's new content, checked against what the AI was shown.
-  static func applyInput(_ plan: ReorganizePlan, instruction: String, ai: String) throws -> String {
+  static func applyInput(_ plan: ReorganizePlan, instruction: String, ai: String, kind: String = "reorganize") throws -> String {
     let changes = plan.changes.map { c -> [String: Any] in
       ["path": c.path, "base_sha256": c.before.map(hash) ?? "absent", "content": c.after.map { $0 as Any } ?? NSNull()]
     }
-    let data = try JSONSerialization.data(withJSONObject: ["prompt": instruction, "ai": ai, "changes": changes])
+    let data = try JSONSerialization.data(withJSONObject: ["prompt": instruction, "ai": ai, "kind": kind, "changes": changes])
     return String(decoding: data, as: UTF8.self)
   }
 }
@@ -125,6 +125,8 @@ enum Reorganizer {
 /// A reorganization that can still be undone.
 struct ReorganizeBackup: Decodable, Identifiable, Sendable, Equatable {
   let id, created, expires, prompt, ai: String
+  /// "reorganize" or "dream".
+  var kind: String? = nil
   let paths: [String]
   var expiryDate: Date? { ISO8601DateFormatter().date(from: expires) }
 }

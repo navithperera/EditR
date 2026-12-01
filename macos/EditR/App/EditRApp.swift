@@ -5,6 +5,8 @@ import SwiftUI
   func applicationDidFinishLaunching(_ notification: Notification) {
     // AI apps can hand EditR their permission requests whenever it runs.
     Brain.shared.permissions.open()
+    // Scheduled DreamR dreams run while EditR is open, in a window or the menu bar.
+    Brain.shared.dreamr.startSchedule(Brain.shared)
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     let brain = Brain.shared
@@ -89,6 +91,11 @@ private struct MemoryCommands: Commands {
         .keyboardShortcut("k")
       Button("Share with Other AIs", systemImage: "arrow.left.arrow.right") { if Brain.shared.vault != nil { Brain.shared.sheet = .bridge } }
         .keyboardShortcut("b", modifiers: [.command, .shift])
+      Button("Dream Now", systemImage: "moon.stars") {
+        if Brain.shared.vault != nil { Brain.shared.dreamr.start(Brain.shared) }
+      }.disabled(brain.dreamr.running)
+      Button("Review Dream…", systemImage: "moon.stars.fill") { Brain.shared.sheet = .dream }
+        .disabled(brain.dreamr.dream == nil)
       Button("Reorganize with AI…", systemImage: "wand.and.sparkles") {
         if Brain.shared.vault != nil { Brain.shared.reorganize(Brain.shared.selection.map { [$0] } ?? []) }
       }.keyboardShortcut("r", modifiers: [.command, .shift])
