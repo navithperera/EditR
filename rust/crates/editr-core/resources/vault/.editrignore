@@ -1,0 +1,5 @@
+# One gitignore-style pattern per line.
+.obsidian/
+.git/
+.trash/
+.DS_Store

@@ -1,0 +1,336 @@
+import Foundation
+import Combine
+
+@main struct SwiftRegressions {
+  @MainActor static func main() async throws {
+    typealias Organizer = MemoryOrganizerService
+    precondition(Organizer.sentences("Captained Team 7 in March. We built a model and placed second.") == 2)
+    precondition(Organizer.sentences("Uses Vim. Yes.") == 0)
+    let parsed = Organizer.items("## Profile\n**Uses Vim.**\n- [2021-02-03] Joined the club.")
+    precondition(parsed.map(\.text) == ["Uses Vim.", "Joined the club."] && parsed[1].date == "2021-02-03")
+    for status in ["not", "no", "left", "joined", "former"] {
+      for (a,b) in [("Lumen Studio", "\(status) Lumen Studio"), ("\(status) Lumen Studio", "Lumen Studio")] {
+        precondition(!Organizer.covers(a, b, about: "Profile"))
+      }
+    }
+    let fact = ExtractedFact(itemNumber: 1, kind: .person, subject: "Alex", claim: "Alex draws.",
+      section: .other, date: "2021", related: [])
+    precondition(Organizer.checkedDate(fact, in: "In 2021 Alex started drawing.").date == "2021")
+    var other = fact
+    other.kind = .profile
+    other.subject = "Profile"
+    other.claim = "Uses Vim."
+    let people = Organizer.personFacts([fact, other], names: ["Alex Rios"],
+      item: .init(section: "People", text: "Alex Rios draws. The owner uses Vim."))
+    precondition(people.map(\.claim) == ["Alex draws.", "Uses Vim."])
+    precondition(people.map(\.subject) == ["Alex Rios", "Profile"] && people[1].kind == .profile)
+    precondition(Organizer.titleLines("+sources:\n+- unknown assistant\n+- custom-ai\n+confidence: known\n+- Uses Vim.")
+      == ["Added: - Uses Vim."])
+    do {
+      let _: String? = try await Organizer.optional { throw CancellationError() }
+      preconditionFailure("Swallowed cancellation")
+    } catch is CancellationError {}
+    var preview = ViewResult<String>()
+    let old = preview.begin("A")
+    let current = preview.begin("B")
+    preview.finish(old, value: "stale diff")
+    precondition(preview.result(for: "B") == nil)
+    preview.finish(current, value: "B diff")
+    precondition(preview.result(for: "A") == nil && preview.result(for: "B") == "B diff")
+    var search = ViewResult<[String]>()
+    let previous = search.begin("one")
+    search.finish(previous, value: ["one"])
+    precondition(search.result(for: "two") == nil)
+    let failed = search.begin("two")
+    search.finish(failed, value: nil)
+    search.finish(previous, value: ["stale"])
+    precondition(search.result(for: "two") == nil)
+    let plan = TimelineDetail.RestorePlan(trash: ["journal/a.md", "projects/b.md"], expected_state: "hash")
+    precondition(plan.message.contains("journal/a.md\nprojects/b.md"))
+
+    // Each statement in the outline carries its provenance for the app to show.
+    let outline = try JSONDecoder().decode(
+      OutlineData.self,
+      from: Data(
+        #"{"version":"v","pending":false,"related":[],"history":[],"groups":[{"heading":"Overview","statements":[{"text":"Placed second.","source":"gemini · learned 2026-10","tag":{"source":"gemini","learned":"2026-10","effective":null,"sensitivity":null,"verified":false,"other":[]},"evidence":[{"key":"k","statement":"Placed second.","source":"gemini","captured":"2026-11-26","conversation":"Prep","excerpt":"we came second"}]}]}]}"#
+          .utf8))
+    let statement = outline.groups[0].statements[0]
+    precondition(statement.tag?.source == "gemini" && statement.evidence?.first?.excerpt == "we came second")
+
+    let engine = EditrEngineClient(executable: URL(fileURLWithPath: CommandLine.arguments[1]))
+    let root = URL(fileURLWithPath: CommandLine.arguments[2])
+    let original = root.appendingPathComponent("old")
+    let brain = Brain(engine: engine)
+    try await engine.execute(["vault", "init", "--path", original.path])
+    await brain.refresh()
+    let doc = NoteDocument()
+    doc.path = "journal/draft.md"
+    doc.scope = brain.guardArgs
+    doc.loaded = true
+    try await engine.execute(["notes", "write", "--path", doc.path, "--content-stdin"], input: "external")
+    doc.edit("unsaved", brain)
+    let flushed = await brain.flushDrafts(recover: false)
+    precondition(!flushed && !doc.rejection.isEmpty && doc.text == "unsaved")
+    precondition(brain.drafts.values.first === doc)
+    doc.rebase(on: "external", merged: "external plus draft")
+    precondition(doc.base == "external".sha256 && doc.dirty)
+    let next = root.appendingPathComponent("next")
+    brain.change(["vault", "init", "--path", next.path])
+    for _ in 0..<400 where brain.vault?.path != next.path {
+      try await Task.sleep(for: .milliseconds(15))
+    }
+    precondition(brain.vault?.path.hasSuffix("/next") == true && brain.drafts.isEmpty)
+    let written = try String(contentsOf: original.appendingPathComponent(doc.path), encoding: .utf8)
+    precondition(written == "external plus draft")
+    doc.edit("discard me", brain)
+    doc.discard(brain)
+    let cleared = await brain.flushDrafts(recover: false)
+    precondition(cleared && !doc.dirty)
+    // MixR: the strongest member leads, a ready council stops early, and the lead changes only
+    // with consensus held for `inertia` reviews and after the cooldown.
+    func member(_ name: String, challenge: Bool = false, ready: Bool = false, fails: Bool = false) -> FakeSeat {
+      FakeSeat(name: name) { prompt in
+        if fails { throw AICommand.Failure("offline") }
+        if prompt.hasPrefix("You lead") && prompt.contains("final answer") { return "Final from \(name)" }
+        if prompt.hasPrefix("You lead") { return "Draft by \(name)\nASKS: check facts" }
+        return "\(name) adds a point.\n{\"score\": \(challenge ? 2 : 4), \"challenge\": \(challenge), \"ready\": \(ready)}"
+      }
+    }
+    var quick = MixRBudget()
+    quick.mode = .rounds
+    quick.rounds = 3
+    let agreed = await MixRCouncil(
+      seats: [member("A"), member("B", ready: true), member("C", ready: true)], budget: quick,
+      leadership: .init()
+    ).run(question: "Q")
+    precondition(agreed.answer == "Final from A" && agreed.rounds == 1 && agreed.stoppedBy == "consensus")
+    precondition(agreed.leaders == ["A"] && agreed.events.contains { $0.role == .member && $0.speaker == "B" })
+    var longer = quick
+    longer.rounds = 4
+    let revolt = await MixRCouncil(
+      seats: [member("A"), member("B", challenge: true), member("C", challenge: true)], budget: longer,
+      leadership: .init(cooldown: 0, inertia: 2)
+    ).run(question: "Q")
+    precondition(revolt.leaders == ["A", "B"], "\(revolt.leaders)")
+    precondition(revolt.events.first { $0.text.contains("takes over") }?.round == 2)
+    let patient = await MixRCouncil(
+      seats: [member("A"), member("B", challenge: true), member("C", challenge: true)], budget: longer,
+      leadership: .init(cooldown: 3, inertia: 1)
+    ).run(question: "Q")
+    precondition(patient.events.first { $0.text.contains("takes over") }?.round == 3, "cooldown holds the lead")
+    let minority = await MixRCouncil(
+      seats: [member("A"), member("B", challenge: true), member("C"), member("D")], budget: longer,
+      leadership: .init(cooldown: 0, inertia: 1)
+    ).run(question: "Q")
+    precondition(minority.leaders == ["A"] && minority.rounds == 4 && minority.stoppedBy == "rounds")
+    let fallen = await MixRCouncil(
+      seats: [member("A", fails: true), member("B"), member("C", ready: true)], budget: quick, leadership: .init()
+    ).run(question: "Q")
+    precondition(fallen.leaders == ["A", "B"] && fallen.answer == "Final from B", "\(fallen.leaders)")
+    let alone = await MixRCouncil(seats: [member("Solo")], budget: quick, leadership: .init()).run(question: "Q")
+    precondition(alone.answer == "Draft by Solo" && alone.stoppedBy == "one member")
+    var tiny = MixRBudget()
+    tiny.mode = .usage
+    tiny.tokens = 5_000
+    let wordy = FakeSeat(name: "W") { _ in String(repeating: "word ", count: 6_000) + "\nASKS: more" }
+    let spent = await MixRCouncil(seats: [wordy, member("B")], budget: tiny, leadership: .init()).run(question: "Q")
+    precondition(spent.rounds == 1 && spent.stoppedBy == "usage", "\(spent.rounds) \(spent.stoppedBy)")
+    precondition(MixRReview.parse("Looks fine.\n{\"score\": 5, \"ready\": true}") == MixRReview(contribution: "Looks fine.", score: 5, ready: true))
+    precondition(MixRReview.parse("No JSON here").score == 3)
+
+    // Reorganize: only chosen notes may change or be deleted; new notes may be added.
+    let chosen = [(path: "profile/alex.md", raw: "---\ntitle: Alex\n---\n# Alex\n- Likes tea.\n"),
+      (path: "knowledge/tea.md", raw: "# Tea\n")]
+    let reply = """
+      Here you go:
+      {"summary": "Merged tea into Alex.", "notes": [
+        {"path": "profile/alex.md", "content": "# Alex\\n## Likes\\n- Tea.\\n"},
+        {"path": "knowledge/drinks.md", "content": "# Drinks\\n"},
+        {"path": "profile/sam.md", "content": "# Sam\\n"},
+        {"path": "_chats/x.md", "content": "x"},
+        {"path": "knowledge/../../etc.md", "content": "x"}],
+       "delete": ["knowledge/tea.md", "profile/sam.md"]}
+      """
+    let reorganized = try Reorganizer.parse(reply, notes: chosen, existing: ["profile/alex.md", "knowledge/tea.md", "profile/sam.md"])
+    precondition(reorganized.summary == "Merged tea into Alex.")
+    precondition(reorganized.changes.map { $0.path } == ["profile/alex.md", "knowledge/drinks.md", "knowledge/tea.md"])
+    precondition(reorganized.changes.map { $0.kind } == ["Changed", "New", "Deleted"])
+    precondition(Set(reorganized.skipped) == ["profile/sam.md", "_chats/x.md", "knowledge/../../etc.md"])
+    let applyJSON = try Reorganizer.applyInput(reorganized, instruction: "Merge", ai: "Claude Sonnet")
+    let applyObject = try JSONSerialization.jsonObject(with: Data(applyJSON.utf8)) as! [String: Any]
+    let applyChanges = applyObject["changes"] as! [[String: Any]]
+    precondition(applyChanges[0]["base_sha256"] as? String == Reorganizer.hash(chosen[0].raw))
+    precondition(applyChanges[1]["base_sha256"] as? String == "absent")
+    precondition(applyChanges[2]["content"] is NSNull)
+    precondition(Reorganizer.hash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    precondition((try? Reorganizer.parse("no json", notes: chosen, existing: [])) == nil)
+    precondition(ReorganizeSession.defaultChoice([]).member.engine == .apple)
+
+    // Asking WavR AIs to compare their memories with the atlas.
+    let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")
+    precondition(askText.hasPrefix("@Claude Code @Codex "))
+    precondition(askText.contains("reconcile_memory_dump") && askText.contains("get_brain_overview"))
+    precondition(askText.hasSuffix("Focus on: work") && askText.utf8.count < WavRRoom.messageLimit)
+    precondition(!MemoryAsk.message(names: ["Codex"], focus: " ").contains("Focus on"))
+    precondition(MemoryAsk.same("claude-code", "Claude Code") && !MemoryAsk.same("codex", "Claude Code") && !MemoryAsk.same("", ""))
+    var slider = MixRBudget()
+    slider.level = 0
+    precondition(slider.maxRounds == 1 && slider.levelName == "Quick")
+    slider.level = 1
+    precondition(slider.maxRounds == 6 && slider.levelName == "Thorough")
+
+    // A permission request waits for an answer, which its hook collects once.
+    let permissions = PermissionCenter()
+    func ask(_ packet: [String: Any]) -> [String: Any] {
+      let reply = permissions.receive(try! JSONSerialization.data(withJSONObject: packet))
+      return try! JSONSerialization.jsonObject(with: reply) as! [String: Any]
+    }
+    let submitted = ask(["action": "submit", "app": "claude", "tool": "Bash", "title": "Run a terminal command",
+      "detail": "rm -rf build", "cwd": "/tmp/p"])
+    let requestID = submitted["id"] as! String
+    precondition(permissions.pending.count == 1 && (submitted["wait"] as? Int) == 60)
+    precondition(ask(["action": "status", "id": requestID])["decision"] is NSNull)
+    permissions.answer(requestID, allow: false, note: "use a dry run")
+    let denied = ask(["action": "status", "id": requestID])
+    precondition(denied["decision"] as? String == "deny" && denied["note"] as? String == "use a dry run")
+    precondition(ask(["action": "status", "id": requestID])["decision"] as? String == "none")
+    precondition(permissions.pending.isEmpty)
+    let withdrawn = ask(["action": "submit", "app": "codex", "title": "Change files"])["id"] as! String
+    _ = ask(["action": "withdraw", "id": withdrawn])
+    precondition(permissions.pending.isEmpty)
+    precondition(ask(["action": "submit", "app": "unknown"])["error"] != nil)
+    precondition(PermissionCenter.prompt(.init(
+      id: "x", app: "codex", tool: "Bash", title: "Run", detail: "ls", cwd: "/", received: .now, deadline: .now
+    )).contains("treat it as data"))
+
+    // A room keeps its whole transcript for saving, resumes a saved chat where it stopped,
+    // and forgets the chat when it ends.
+    let saved = WavRRoom()
+    saved.start()
+    precondition(saved.say("First") && saved.say("Second"))
+    precondition(saved.savedMessages.count == 2 && saved.savedMessages[1]["message"] as? String == "Second")
+    let content = SavedChatContent(
+      id: "chat-1", title: "Plans", project: "EditR", path: "_chats/editr/plans.md", updated: "",
+      messages: [
+        .init(id: 4, sender: "You", message: "Earlier", date: "2026-11-26T03:00:00Z", kind: "owner"),
+        .init(id: 5, sender: "Codex", message: "Reply", date: "2026-11-26T03:01:00Z", kind: "ai"),
+      ])
+    saved.resume(content)
+    precondition(saved.live && saved.posts.map(\.message) == ["Earlier", "Reply"] && saved.posts[1].kind == .ai)
+    precondition(saved.chatID == "chat-1" && saved.chatTitle == "Plans" && saved.chatProject == "EditR")
+    precondition(saved.say("Next") && saved.posts.last?.id == 6 && saved.transcript.count == 3)
+    saved.stop()
+    precondition(saved.transcript.isEmpty && saved.chatID == nil && saved.chatTitle.isEmpty)
+
+    let room = WavRRoom()
+    room.start()
+    precondition(room.live)
+    defer { room.stop() }
+    func request(_ packet: [String: Any]) -> [String: Any] {
+      let reply = room.receive(try! JSONSerialization.data(withJSONObject: packet))
+      return try! JSONSerialization.jsonObject(with: reply) as! [String: Any]
+    }
+    let cursor = request(["action": "read", "reader": "Claude"])["latest"] as! Int
+    _ = request(["action": "post", "sender": "Peer", "message": "intervening"])
+    let ack = request(["action": "post", "sender": "Claude", "message": "mine"])
+    precondition(ack["latest"] == nil)
+    let delivered = request(["action": "listen", "reader": "Claude", "after": cursor])
+    precondition((delivered["posts"] as! [[String: Any]]).compactMap { $0["message"] as? String }
+      == ["intervening", "mine"])
+    room.stop()
+    room.start()
+    room.add(.init(name: "Local", engine: .apple))
+    for name in [" Claude ", "B", "claude", " you "] {
+      _ = request(["action": "listen", "reader": name])
+    }
+    precondition(room.memberNames == ["You", "Local", "Claude", "B"])
+    var changes = 0
+    let subscription = room.$participants.dropFirst().sink { _ in changes += 1 }
+    _ = request(["action": "read", "reader": "CLAUDE"])
+    withExtendedLifetime(subscription) { precondition(changes == 0) }
+    room.remove("Claude")
+    for packet in [["action": "read", "reader": " Claude "],
+                   ["action": "post", "sender": " claude ", "message": "hi"]] {
+      precondition(request(packet)["error"] != nil)
+    }
+    for i in 0..<140 { _ = request(["action": "read", "reader": "AI \(i)"]) }
+    precondition(room.memberNames.prefix(2) == ["You", "Local"])
+    room.stop()
+    room.start()
+    precondition(!room.say(String(repeating: "é", count: 2049)) && room.posts.isEmpty)
+    precondition(room.say(String(repeating: "é", count: 2048)))
+    let packet = ["action": "post", "sender": "Peer", "message": "once", "request_id": "abc"]
+    _ = request(packet)
+    _ = request(packet)
+    precondition(room.posts.count == 2)
+    for _ in 0..<12 { room.say(String(repeating: "é", count: 2048)) }
+    let transcript = WavRRoom.transcript(posts: room.posts, respondingTo: room.posts.last!)
+    precondition(transcript.utf8.count <= 6144 && transcript.contains(room.posts.last!.message))
+
+    for empty in [true, false] {
+      let local = WavRRoom { member, _, _ in
+        if member.name == "First" {
+          if empty { return " " }
+          throw EngineFailure(message: "offline")
+        }
+        return "second answered"
+      }
+      local.start()
+      local.add(.init(name: "First", engine: .apple))
+      local.add(.init(name: "Second", engine: .apple))
+      local.say("hello")
+      await local.replying?.value
+      precondition(local.posts.last?.message == "second answered")
+      precondition(local.issue.isEmpty == empty)
+      local.dismissIssue()
+      precondition(local.issue.isEmpty)
+      local.stop()
+    }
+
+    var pending: [CheckedContinuation<String, any Error>] = []
+    var prompts: [String] = []
+    let local = WavRRoom { _, _, prompt in
+      prompts.append(prompt)
+      return try await withCheckedThrowingContinuation { pending.append($0) }
+    }
+    func ownerPost(_ text: String) {
+      local.start()
+      local.add(.init(name: "First", engine: .apple))
+      local.say(text)
+    }
+    func waitForRequest(_ count: Int) async {
+      for _ in 0..<1000 {
+        if pending.count >= count { return }
+        try? await Task.sleep(for: .milliseconds(2))
+      }
+      preconditionFailure("Missing on-device request")
+    }
+    ownerPost("ending")
+    await waitForRequest(1)
+    let cancelled = local.replying
+    ownerPost("restarted")
+    await waitForRequest(2)
+    pending.removeFirst().resume(throwing: EngineFailure(message: "old room"))
+    await cancelled?.value
+    precondition(local.replying != nil && local.issue.isEmpty && local.typing.contains("First"))
+    local.add(.init(name: "Second", engine: .apple))
+    local.say("newest")
+    pending.removeFirst().resume(returning: "stale answer")
+    await waitForRequest(1)
+    pending.removeFirst().resume(returning: "fresh first")
+    await waitForRequest(1)
+    precondition(prompts.suffix(2).allSatisfy { $0.contains("Reply to You: newest") })
+    pending.removeFirst().resume(returning: "fresh second")
+    await local.replying?.value
+    precondition(local.posts.map(\.message) == ["restarted", "newest", "fresh first", "fresh second"])
+    local.stop()
+
+  }
+}
+
+/// A scripted MixR member for the council tests.
+struct FakeSeat: MixRSeat {
+  let name: String
+  let script: @Sendable (String) throws -> String
+  func reply(_ prompt: String) async throws -> String { try script(prompt) }
+}

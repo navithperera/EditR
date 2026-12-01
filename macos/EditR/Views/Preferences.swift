@@ -1,0 +1,677 @@
+import SwiftUI
+
+/// The sections of Settings, in sidebar order.
+enum SettingsPane: String, CaseIterable, Identifiable {
+  case general, editor, folder, changes, search, ais, atlas
+  var id: String { rawValue }
+  var title: String {
+    switch self {
+    case .general: "General"
+    case .editor: "Editor"
+    case .folder: "Memory Folder"
+    case .changes: "AI Changes"
+    case .search: "Search"
+    case .ais: "Connected AIs"
+    case .atlas: "Memory Atlas"
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .general: "gearshape"
+    case .editor: "pencil.line"
+    case .folder: "folder"
+    case .changes: "checkmark.shield"
+    case .search: "magnifyingglass"
+    case .ais: "point.3.connected.trianglepath.dotted"
+    case .atlas: "globe"
+    }
+  }
+}
+
+/// Every setting in one place, each with a plain explanation of what it does.
+struct Preferences: View {
+  @EnvironmentObject var brain: Brain
+  @AppStorage("settingsPane") private var pane = SettingsPane.general.rawValue
+  @State private var notice = ""
+  var body: some View {
+    NavigationSplitView {
+      List(SettingsPane.allCases, selection: Binding(get: { SettingsPane(rawValue: pane) ?? .general }, set: { pane = $0.rawValue })) { p in
+        Label(p.title, systemImage: p.symbol).tag(p)
+      }.navigationSplitViewColumnWidth(190)
+    } detail: {
+      Group {
+        switch SettingsPane(rawValue: pane) ?? .general {
+        case .general: GeneralSettings()
+        case .editor: EditorSettings()
+        case .folder: FolderSettings(notice: $notice)
+        case .changes: ChangeSettings(notice: $notice)
+        case .search: SearchSettings()
+        case .ais: AISettings(notice: $notice)
+        case .atlas: AtlasSettings()
+        }
+      }
+      .formStyle(.grouped)
+      .navigationTitle((SettingsPane(rawValue: pane) ?? .general).title)
+      .safeAreaInset(edge: .bottom) {
+        if !notice.isEmpty {
+          Label(notice, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 12)
+        }
+      }
+    }
+    .frame(width: 780, height: 560)
+    .onChange(of: pane) { notice = "" }
+    .task { await brain.refresh() }
+  }
+}
+
+/// A label with a one-line explanation under it, for toggles and pickers.
+private func titled(_ title: String, _ detail: String) -> some View {
+  VStack(alignment: .leading, spacing: 2) {
+    Text(title)
+    Text(detail).font(.caption).foregroundStyle(.secondary)
+  }
+}
+
+private struct GeneralSettings: View {
+  @EnvironmentObject var brain: Brain
+  var body: some View {
+    Form {
+      Section {
+        AppearanceControls()
+      } header: {
+        Text("Look")
+      } footer: {
+        Text("System follows your Mac's light or dark setting. Dusk keeps the sidebar dark with light notes.")
+      }
+      Section("Menu bar") {
+        Toggle(
+          isOn: Binding(
+            get: { brain.showMenu }, set: { brain.setting("enable_menu_bar_utility", String($0)) })
+        ) {
+          titled(
+            "Keep EditR in the menu bar",
+            "Review AI changes, jot down a thought or search from the menu bar. Closing the window keeps EditR running there.")
+        }
+      }
+    }
+  }
+}
+
+private struct EditorSettings: View {
+  @AppStorage("editorMode") private var editorMode = "Edit"
+  @AppStorage("editorFont") private var font = "Monospaced"
+  @AppStorage("editorSize") private var size = 14.0
+  var body: some View {
+    Form {
+      Section {
+        Picker(selection: $editorMode) {
+          Text("Edit").tag("Edit")
+          Text("Edit and preview side by side").tag("Split")
+          Text("Preview").tag("Preview")
+        } label: {
+          titled("Open notes in", "Preview shows the note as formatted text; Edit shows the Markdown you type.")
+        }
+        Picker("Font", selection: $font) {
+          Text("Fixed width").tag("Monospaced")
+          Text("System").tag("System")
+        }
+        Stepper("Text size: \(Int(size)) pt", value: $size, in: 10...30, step: 1)
+      } footer: {
+        Text("Notes are plain Markdown files, so any text editor can open them too.")
+      }
+    }
+  }
+}
+
+private struct FolderSettings: View {
+  @EnvironmentObject var brain: Brain
+  @Binding var notice: String
+  @State private var ignore = ""
+  struct Ignore: Decodable { let content: String }
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent("Location") {
+          Text(brain.vault?.path ?? "No folder chosen").textSelection(.enabled)
+            .multilineTextAlignment(.trailing)
+        }
+        if brain.vault?.is_cloud_synced == true {
+          Label("This folder syncs with a cloud service, so it is backed up and available on your other devices.", systemImage: "icloud")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        HStack {
+          Button("Show in Finder", systemImage: "folder") {
+            if let p = brain.vault?.path { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: p) }
+          }.disabled(brain.vault == nil)
+          Spacer()
+        }
+      } header: {
+        Text("Where your memories are saved")
+      } footer: {
+        Text("Each memory is a Markdown file in this folder. EditR's search index and history are kept separately, in EditR's own data folder.")
+      }
+      Section {
+        LabeledContent {
+          Button("Open Another Folder…") { brain.choose("open") }
+        } label: {
+          titled("Use a different folder", "Switch to another folder of memories, such as an Obsidian vault. This folder stays as it is.")
+        }
+        LabeledContent {
+          Button("Move…") { brain.choose("move") }.disabled(brain.vault == nil)
+        } label: {
+          titled("Move your memories", "Copy them to an empty folder you choose, such as one in iCloud Drive. EditR checks the copy, then uses it. The original stays as a backup.")
+        }
+      }
+      Section {
+        TextEditor(text: $ignore).font(.system(.body, design: .monospaced)).frame(height: 110)
+        HStack {
+          Spacer()
+          Button("Save Private List") {
+            brain.change(["ignore", "set", "--content-stdin"], input: ignore) { notice = "Private list saved." }
+          }.disabled(brain.vault == nil)
+        }
+      } header: {
+        Text("Private files and folders")
+      } footer: {
+        Text("EditR, its search and connected AIs skip anything listed here. Write one folder or file per line, such as health/ or journal/2025-*.md. Lines that start with # are notes to yourself.")
+      }
+    }
+    .task(id: brain.vault?.id) {
+      guard brain.vault != nil else { return }
+      do {
+        ignore = try await brain.engine.run(["ignore", "get"] + brain.guardArgs, as: Ignore.self).content
+      } catch { notice = error.localizedDescription }
+    }
+  }
+}
+
+private struct ChangeSettings: View {
+  @EnvironmentObject var brain: Brain
+  @Binding var notice: String
+  var body: some View {
+    Form {
+      Section {
+        ModePicker(style: .full)
+      } header: {
+        Text("When an AI wants to change a memory")
+      }
+      Section("Safety") {
+        Toggle(
+          isOn: Binding(
+            get: { brain.config?.shadow_git_enabled ?? true },
+            set: { brain.setting("shadow_git_enabled", String($0)) })
+        ) {
+          titled("Keep a history of every change", "See what changed and undo it from History. Kept in EditR's own data folder, not with your notes.")
+        }
+        Toggle(
+          isOn: Binding(
+            get: { brain.config?.lock_memory_files ?? false },
+            set: { brain.setting("lock_memory_files", String($0)) })
+        ) {
+          titled(
+            "Protect note files from other apps",
+            brain.vault?.is_cloud_synced == true
+              ? "Not available for cloud folders, because the cloud service manages their files."
+              : "Makes note files read-only, so other apps can't change them by accident. EditR can still edit them.")
+        }.disabled(brain.vault?.is_cloud_synced == true)
+      }
+      Section("Maintenance") {
+        LabeledContent {
+          Button("Tidy Up…") {
+            Task {
+              struct Migration: Decodable { struct Staged: Decodable { let path: String }; let staged: [Staged] }
+              do {
+                let result = try await brain.engine.run(["migrate"] + brain.guardArgs, as: Migration.self)
+                notice =
+                  result.staged.isEmpty
+                  ? "Your notes are already tidy."
+                  : "Suggested changes to \(result.staged.count) \(result.staged.count == 1 ? "note" : "notes"). Review them in the Review Queue."
+                await brain.refresh()
+              } catch { notice = error.localizedDescription }
+            }
+          }.disabled(brain.vault == nil)
+        } label: {
+          titled("Tidy up older notes", "Puts loose profile facts under their categories and marks finished projects as completed. Every change waits in the Review Queue for you.")
+        }
+        LabeledContent {
+          Button("Check Now") { Task { await brain.refresh() } }
+        } label: {
+          titled("Check for changes made outside EditR", "EditR notices changes to your notes by itself while its window is open.")
+        }
+      }
+    }
+  }
+}
+
+private struct SearchSettings: View {
+  @EnvironmentObject var brain: Brain
+  var body: some View {
+    Form {
+      Section {
+        Toggle(
+          isOn: Binding(
+            get: { brain.config?.semantic_search ?? false },
+            set: { brain.setting("semantic_search", String($0)) })
+        ) {
+          titled(
+            "Search by meaning",
+            "Also finds memories that use other words: searching \u{201C}laptop\u{201D} finds \u{201C}Uses a MacBook Pro\u{201D}. Uses Apple's language model on this Mac and about 80 MB of memory while searching.")
+        }
+      } footer: {
+        Text("Without it, search matches the words you type. Both kinds of search are used by connected AIs too.")
+      }
+    }
+  }
+}
+
+private struct AISettings: View {
+  @EnvironmentObject var brain: Brain
+  @Binding var notice: String
+  @State private var client = "Claude Desktop"
+  static let clients = [
+    "Claude Desktop", "Claude Code", "ChatGPT & Codex", "Cursor", "Google Antigravity", "LM Studio",
+  ]
+  var body: some View {
+    Form {
+      Section {
+        Picker("AI app", selection: $client) {
+          ForEach(Self.clients, id: \.self) { Text($0) }
+        }
+        Text(instructions).font(.callout)
+        Text(snippet).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+          .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+          .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        HStack {
+          Button("Copy Setup Code", systemImage: "doc.on.doc") {
+            brain.copy(snippet)
+            notice = "Setup code copied. Paste it into \(client)'s settings, then restart \(client)."
+          }
+          Spacer()
+        }
+      } header: {
+        Text("Connect an AI app")
+      } footer: {
+        Text("Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
+      }
+      AccessLevels()
+      PermissionSettings(notice: $notice)
+      Section {
+        LabeledContent {
+          Button("Copy Prompt") {
+            brain.copy(brain.prompt)
+            notice = "Prompt copied. Paste it into a chat with the AI."
+          }
+        } label: {
+          titled("AIs on the web", "For chat websites that can't connect: copy a prompt that asks the AI to share what it knows about you, then paste its reply into Add Memories.")
+        }
+      }
+    }
+  }
+  var instructions: String {
+    switch client {
+    case "ChatGPT & Codex":
+      "Add this to the file ~/.codex/config.toml, then restart ChatGPT."
+    case "Google Antigravity":
+      "Add this in Antigravity's MCP settings, then choose a Gemini model."
+    case "Claude Code":
+      "Add this to your project's .mcp.json, or run claude mcp add with the same command."
+    default:
+      "Paste this into \(client)'s MCP settings, then restart \(client)."
+    }
+  }
+  var snippet: String {
+    if client == "ChatGPT & Codex" {
+      return "[mcp_servers.editr]\ncommand = \"\(brain.engine.executable.path)\"\nargs = [\"mcp\"]"
+    }
+    var server: [String: Any] = ["command": brain.engine.executable.path, "args": ["mcp"]]
+    if client == "Claude Code" { server["type"] = "stdio" }
+    let data =
+      (try? JSONSerialization.data(
+        withJSONObject: ["mcpServers": ["editr": server]],
+        options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+    return String(decoding: data, as: UTF8.self)
+  }
+}
+
+private struct AtlasSettings: View {
+  @AppStorage("atlasLayout") private var layout = AtlasLayout.orbit
+  @AppStorage("atlasShowsLayoutPicker") private var showsLayoutPicker = true
+  @AppStorage("atlasFolderGuides") private var folderGuides = true
+  var body: some View {
+    Form {
+      Section {
+        AtlasLayoutPicker(layout: $layout, title: "View")
+        Text(layout.hint).font(.caption).foregroundStyle(.secondary)
+      } footer: {
+        Text("The Memory Atlas draws your memories as a map, grouped by category.")
+      }
+      Section {
+        Toggle(isOn: $showsLayoutPicker) {
+          titled("Show view buttons above the atlas", "Switch between Orbit, Canopy, Clusters and Map with one click.")
+        }
+        Toggle(isOn: $folderGuides) {
+          titled("Show folder lines", "Dotted lines join memories saved in the same folder, in Orbit and Clusters.")
+        }
+      }
+    }
+  }
+}
+
+/// How AI changes reach memories: through the Review Queue, or straight into the notes.
+struct ModePicker: View {
+  enum Style { case compact, full }
+  var style = Style.compact
+  @EnvironmentObject var brain: Brain
+  var body: some View {
+    let mode = Binding(get: { brain.mode }, set: { brain.setting("write_mode", $0) })
+    switch style {
+    case .compact:
+      Picker("AI changes", selection: mode) {
+        Text("Ask me first").tag("approval")
+        Text("Apply at once").tag("direct")
+      }.pickerStyle(.segmented)
+    case .full:
+      Picker("AI changes", selection: mode) {
+        titled("Ask me first", "Changes wait in the Review Queue until you approve them.").tag("approval")
+        titled("Apply at once", "Changes are saved straight away. You can still undo them from History.").tag("direct")
+      }.pickerStyle(.radioGroup).labelsHidden()
+    }
+  }
+}
+/// The menu bar panel: WavR status, a small Memory Atlas, changes waiting for review, a quick
+/// way to add a memory, and search.
+struct MenuUtility: View {
+  @EnvironmentObject var brain: Brain
+  @Environment(\.openWindow) var openWindow
+  @State private var capture = ""
+  @State private var query = ""
+  @State private var hits: [EditrEngineClient.Hit] = []
+  @State private var preview = ViewResult<String>()
+  @State private var expanded: String?
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        HStack {
+          Text(brain.vault?.name ?? "EditR").font(.headline)
+          Spacer()
+          WavRStatus(room: brain.wavr)
+        }
+        PermissionCards(center: brain.permissions, compact: true)
+        if brain.vault != nil {
+          MiniAtlas { path in
+            open()
+            brain.area = .atlas
+            brain.selection = path
+          }
+          review
+          Divider()
+          VStack(alignment: .leading, spacing: 6) {
+            Text("Add a memory").font(.subheadline.bold())
+            TextField("A thought or fact to remember…", text: $capture, axis: .vertical).lineLimit(1...4)
+            HStack {
+              Button("Add", systemImage: "apple.intelligence") {
+                brain.organize(capture, source: "user") { capture = "" }
+              }.help("Apple Intelligence files it in the right note")
+              Button("Save for Later", systemImage: "tray.and.arrow.down") {
+                brain.change(["dump", "--content-stdin"], input: capture) {
+                  capture = ""
+                  brain.status = "Saved in the Inbox. Organize it later from the main window."
+                }
+              }
+              Spacer()
+            }.disabled(capture.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || brain.importing)
+            Button("Add Memories from Clipboard", systemImage: "list.clipboard") {
+              if let t = NSPasteboard.general.string(forType: .string) {
+                brain.organize(t)
+              } else {
+                brain.status = "The clipboard has no text."
+              }
+            }.buttonStyle(.link).disabled(brain.importing)
+              .help("Organize a memory export you copied from another AI")
+          }
+          Divider()
+          TextField("Search memories", text: $query).textFieldStyle(.roundedBorder)
+          ForEach(hits) { h in
+            VStack(alignment: .leading, spacing: 2) {
+              HStack {
+                Button(h.title) {
+                  open()
+                  brain.openNote(h.path)
+                }.buttonStyle(.link)
+                Spacer()
+                Button {
+                  brain.copy(h.snippet)
+                } label: {
+                  Image(systemName: "doc.on.doc")
+                }.buttonStyle(.plain).help("Copy this memory")
+              }
+              Text(h.snippet).lineLimit(2).font(.caption).foregroundStyle(.secondary)
+            }
+          }
+          AuditFooter(text: brain.error.isEmpty ? brain.status : brain.error)
+        } else {
+          Text("Choose a memory folder in the main window to get started.").foregroundStyle(.secondary)
+        }
+        Divider()
+        HStack {
+          Button("Open EditR", systemImage: "macwindow") { open() }
+          Button("Copy Summary for an AI", systemImage: "doc.on.doc") { brain.copyBrief() }
+            .help("Copy a short briefing of your memories to paste into any AI chat")
+            .disabled(brain.vault == nil)
+          Spacer()
+          Button {
+            NSApp.terminate(nil)
+          } label: {
+            Image(systemName: "power")
+          }.help("Quit EditR")
+        }
+      }.padding()
+    }
+    .frame(width: 400).frame(maxHeight: 720)
+    .task {
+      brain.menuAtlas = true
+      await brain.refresh()
+    }
+    .onDisappear { brain.menuAtlas = false }
+    .task(id: query) {
+      guard !query.isEmpty else {
+        hits = []
+        return
+      }
+      do {
+        let x = try await brain.engine.run(
+          ["search", "--query", query, "--limit", "5"] + brain.guardArgs,
+          as: [EditrEngineClient.Hit].self)
+        if !Task.isCancelled { hits = x }
+      } catch { brain.error = error.localizedDescription }
+    }
+  }
+  @ViewBuilder private var review: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Waiting for your review").font(.subheadline.bold())
+        Spacer()
+        Text(brain.mode == "direct" ? "AI changes apply at once" : "AI changes need approval")
+          .font(.caption).foregroundStyle(.secondary)
+          .help("Change this in Settings › AI Changes")
+      }
+      if brain.proposals.isEmpty {
+        Label("Nothing to review", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+      }
+      ForEach(brain.proposals.prefix(3)) { p in
+        VStack(alignment: .leading, spacing: 4) {
+          Text("\(p.source_ai) · \(p.target_path)").font(.caption).foregroundStyle(.secondary)
+          Button(p.title ?? p.reason) {
+            if expanded == p.id {
+              _ = preview.begin(nil)
+              expanded = nil
+            } else {
+              let token = preview.begin(p.id)
+              expanded = p.id
+              Task {
+                do {
+                  let d = try await brain.engine.run(
+                    ["proposals", "diff", "--id", p.id] + brain.guardArgs, as: Difference.self)
+                  preview.finish(
+                    token,
+                    value: d.hunks.filter { $0.kind != "equal" }.prefix(8)
+                      .map { ($0.kind == "insert" ? "+ " : "− ") + $0.text }.joined())
+                } catch { if preview.accepts(token) { brain.error = error.localizedDescription } }
+              }
+            }
+          }.buttonStyle(.link).help("Show what this change does")
+          if expanded == p.id, let text = preview.result(for: p.id) {
+            Text(text).font(.system(.caption, design: .monospaced))
+          }
+          HStack {
+            Button("Approve", systemImage: "checkmark.circle") { brain.change(["proposals", "approve", "--id", p.id]) }
+              .disabled(preview.result(for: p.id) == nil).help("Look at the change first, then approve it")
+            Button("Reject", systemImage: "xmark.circle") { brain.change(["proposals", "reject", "--id", p.id]) }
+          }
+        }
+      }
+      if brain.proposals.count > 3 {
+        Button("See all \(brain.proposals.count) in the Review Queue") {
+          open()
+          brain.area = .review
+        }.buttonStyle(.link)
+      }
+    }
+  }
+  func open() {
+    NSApp.setActivationPolicy(.regular)
+    openWindow(id: "main")
+    NSApp.activate(ignoringOtherApps: true)
+  }
+}
+
+/// A small Memory Atlas for the menu bar panel, in any of its four views.
+struct MiniAtlas: View {
+  @EnvironmentObject var brain: Brain
+  @AppStorage("menuAtlasLayout") private var layout = AtlasLayout.orbit
+  @AppStorage("accentRGB") private var accent = 0x288680
+  @State private var graph = AtlasGeometry(notes: [], links: [], layout: .orbit)
+  @State private var notes: [NoteRow] = []
+  @State private var zoom = 1.0
+  let open: (String) -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      AtlasLayoutPicker(layout: $layout).labelsHidden()
+      ZStack {
+        if brain.notes.isEmpty {
+          Text("No memories yet").foregroundStyle(.secondary)
+        } else if layout == .map {
+          MemoryMapView(accent: Color(atlasRGB: accent), zoom: $zoom) { path, _ in open(path) }
+        } else {
+          AtlasPlot(
+            notes: notes, graph: graph, folderGuides: false, selection: nil,
+            accent: Color(atlasRGB: accent), select: { if let p = $0 { open(p) } },
+            openSection: { path, _ in open(path) }, zoom: $zoom)
+        }
+      }
+      .frame(height: 280)
+      .background(.quaternary.opacity(0.4))
+      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+      Text("Click a memory to open it.").font(.caption).foregroundStyle(.secondary)
+    }
+    .onAppear(perform: arrange)
+    .onChange(of: layout) { arrange() }
+    .onChange(of: brain.notes) { arrange() }
+    .onChange(of: brain.atlasLinks) { arrange() }
+    .onChange(of: brain.atlasSections) { arrange() }
+  }
+  private func arrange() {
+    notes = brain.notes.sorted { $0.path < $1.path }
+    graph = AtlasGeometry(notes: notes, links: brain.atlasLinks, layout: layout, sections: brain.atlasSections)
+  }
+}
+
+/// Whether WavR is on air, who is in the room, who is writing or listening, and Stay Tuned.
+struct WavRStatus: View {
+  @ObservedObject var room: WavRRoom
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 2)) { _ in
+      if room.live {
+        HStack(spacing: 6) {
+          Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.green)
+            .help("WavR is on air")
+          ForEach(room.participants.filter { $0.name != WavRRoom.ownerName }) { p in
+            // On-device members report writing; a connected AI counts as talking just after it posts.
+            let talking =
+              room.typing.contains(p.name) || (p.lastPost.map { Date().timeIntervalSince($0) < 15 } ?? false)
+            WavRAvatar(name: p.name, onDevice: p.onDevice, size: 20)
+              .overlay(alignment: .bottomTrailing) {
+                if talking {
+                  Image(systemName: "ellipsis.bubble.fill").font(.system(size: 9)).foregroundStyle(.blue)
+                } else if p.listening {
+                  Circle().fill(.green).frame(width: 7, height: 7)
+                }
+              }
+              .help(talking ? "\(p.name) is talking" : p.listening ? "\(p.name) is listening" : "\(p.name) is in the room")
+          }
+          if room.stayTuned {
+            Image(systemName: "ear").foregroundStyle(.secondary)
+              .help("Stay Tuned is on: AIs keep listening for new messages")
+          }
+        }
+      } else {
+        Label("WavR off", systemImage: "antenna.radiowaves.left.and.right.slash")
+          .font(.caption).foregroundStyle(.secondary)
+          .help("Start a WavR room from the main window. Rooms stay on air while the EditR window is open.")
+      }
+    }
+  }
+}
+
+/// What each connected AI may see, and how much detail it is given when it reads a note.
+/// AIs appear here after they first connect.
+struct AccessLevels: View {
+  @EnvironmentObject var brain: Brain
+  static let levels = [
+    ("normal", "Everyday memories"), ("personal", "Everyday and personal"),
+    ("private", "Everything, including private"),
+  ]
+  static let details = [
+    ("brief", "Brief: statements only"), ("standard", "Standard: notes as saved"),
+    ("full", "Full: notes and their sources"),
+  ]
+  var body: some View {
+    Section {
+      row("New AIs", key: "default", access: brain.config?.default_access, detail: brain.config?.default_detail)
+      ForEach(clients, id: \.self) { client in
+        row(client, key: client, access: brain.config?.clients?[client], detail: brain.config?.detail?[client])
+      }
+    } header: {
+      Text("Each AI")
+    } footer: {
+      Text(
+        "Can see: mark a memory personal or private by adding the word to its source, as in (chatgpt · personal), or set Sensitivity on a whole note. AIs name themselves, so this keeps well-behaved AIs away from private memories; it does not lock out other apps on your Mac.\n\nDetail: how much an AI is given when it reads a note. Brief uses the fewest tokens; Full adds the passage each memory came from and uses the most. Notes are always saved in full, so nothing is lost whichever you choose."
+      )
+    }
+  }
+  private var clients: [String] {
+    Set((brain.config?.clients ?? [:]).keys).union((brain.config?.detail ?? [:]).keys).sorted()
+  }
+  private func row(_ title: String, key: String, access: String?, detail: String?) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title).font(.body.weight(.medium))
+      Picker(
+        "Can see",
+        selection: Binding(
+          get: { access ?? "normal" },
+          set: { brain.change(["access", "set", "--client", key, "--level", $0]) { Task { await brain.refresh() } } })
+      ) {
+        ForEach(Self.levels, id: \.0) { Text($0.1).tag($0.0) }
+      }
+      Picker(
+        "Detail",
+        selection: Binding(
+          get: { detail ?? "standard" },
+          set: { brain.change(["detail", "set", "--client", key, "--level", $0]) { Task { await brain.refresh() } } })
+      ) {
+        ForEach(Self.details, id: \.0) { Text($0.1).tag($0.0) }
+      }
+    }.padding(.vertical, 2)
+  }
+}

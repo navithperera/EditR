@@ -1,0 +1,27 @@
+[package]
+name = "editr-engine"
+edition = "2024"
+rust-version = "1.88"
+version = "0.1.0"
+publish = false
+license = "MIT"
+repository = "https://github.com/navithperera/EditR"
+
+[dependencies]
+editr-core = { path = "../editr-core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+rmcp = { version = "1", features = ["server","macros","transport-io","schemars"] }
+schemars = "1"
+tokio = { version = "1", features = ["macros","rt-multi-thread","io-std"] }
+rusqlite = "0.37"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"

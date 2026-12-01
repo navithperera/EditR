@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "editr": {
+      "type": "stdio",
+      "command": "/Applications/EditR.app/Contents/Helpers/editr-engine",
+      "args": [
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}

@@ -1,0 +1,109 @@
+# Changelog
+
+## Unreleased
+
+- Ask connected AIs: in Share with Other AIs, tick the AIs in the WavR room and EditR asks them in one message to compare what they know about you with your whole Memory Atlas, then send what's missing and corrections through EditR's tools. Each AI shows whether it has replied and how many of its changes wait in the Review Queue.
+- Reorganize with AI: choose memories, say how to reorganize them (typed or spoken), and check every change before it's saved. Claude Sonnet does it by default, or Codex at medium effort if Claude Code isn't installed; More picks another AI, its model and effort, Apple Intelligence or LM Studio on this Mac, or the MixR council. The AI sees only the memories you choose and can't overwrite others. Applying keeps a backup outside your memory folder: Revert puts every note back as it was for a day, then the backup is deleted. Open it from the Memory menu (⇧⌘R), a note's ⋯ menu or Overview.
+- MixR: a new tab where several AIs answer as one. EditR runs your installed Claude Code and Codex, Apple Intelligence and LM Studio models itself, each with the model and effort you choose. The first member that's on leads: it drafts, the others check its work, and if most of them keep calling for a change, the strongest challenger takes over. Cooldown and inertia in More set how readily the lead changes. One slider sets effort from Quick to Thorough; More budgets by rounds, time or estimated usage instead. The council stops when everyone agrees or the budget runs out, and its discussion is posted in WavR, which MixR puts on air. Speak a question with the microphone button: speech is recognised on this Mac where your language allows.
+- EditR now runs with the Hardened Runtime, and so does its helper. Members MixR runs get no tools and an empty folder: they can't read or change your files.
+- Answer AI apps' permission requests in EditR. Turn on Claude Code, Codex or Antigravity in Settings › Connected AIs, and when that app would ask you to approve a command or file change, EditR shows the request with the exact command, the folder, Allow, Deny (with an optional note to the AI) and Ask There. Requests appear at the top of the main window on every screen and in the menu bar. If EditR is closed or you don't answer in time (30 seconds to 5 minutes), the app asks you itself. Explain describes a request in plain words using Apple Intelligence, your installed Claude Code or Codex, or the AI in the WavR room.
+- Save WavR chats: Save… keeps the room on air, and End Room offers to save first. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. The WavR list shows them by project, where you can open, continue, rename, move to a project, rename a project, show in Finder or delete them. Continuing goes on air with the earlier messages, and saving again updates the same chat.
+- Detail levels: Settings › Connected AIs sets, for each AI, how much it is given when it reads a note. Brief is statements only and uses the fewest tokens, Standard is the note as saved, and Full adds the passage each memory came from. Notes are always saved in full, so nothing is lost.
+- Settings is the one place for options: the Memory Atlas's settings button and the menu bar's mode switch are gone. The menu bar icon is a brain, easier to tell apart from Books. The note details button shows only while a note is open, and every icon button explains itself when you hover over it.
+- Settings is one window with a sidebar: General, Editor, Memory Folder, AI Changes, Search, Connected AIs and Memory Atlas, each setting explained in plain words. The sidebar shows how AI changes are applied and opens Settings, instead of switching modes with one click.
+- Plain words throughout: New Note asks for a name and a kind of note and shows where it will be saved; the AI bridge, Review Queue, conflicts, history and note details drop technical terms.
+- The menu bar item now appears when turned on. Its panel shows a small Memory Atlas in Orbit, Canopy, Clusters or Map, changes waiting for review, a quick way to add a memory and search, and whether WavR is on air: who is in the room, who is talking or listening, and whether Stay Tuned is on. The menu bar icon turns into an antenna while a room is on air.
+- Approve All in the Review Queue toolbar approves every pending change, oldest first, after a confirmation. A change whose note was edited after it was proposed stays in the queue, and a summary says which.
+- New notes keep their statements below the `# Title` line; Upgrade Note Format moves statements earlier versions wrote above it.
+- The Atlas outline shows where each statement came from: the AI that recorded it, when it was learned and when it happened, whether you verified it, and a Sources popover with each conversation and supporting excerpt.
+- `save_session` saves a dated summary of what an agent learned in one call, in `journal/YYYY-MM-DD.md` under a section for that agent, with links to the topics.
+- `confirm_memory` records that you confirmed a memory in conversation: the statement is tagged `verified` with you as its source and today's date, your corrections and extra details are added, and the earlier source stays in provenance.
+- The overview carries up to eight open questions from notes with a single fact or marked inferred, so agents can ask about them naturally.
+- `audit_memory` and Check Memories report specific problems with their note and line: status that contradicts the content, near-duplicates, combined statements, profile statements outside a category, missing Related links, date anomalies and unnamed relatives when a named one exists. Stage Fixes for Review (`stage_fixes`) proposes the fixes a rule can make safely.
+- Agents can replace their own pending proposal: `upsert_memory` takes `supersedes`, and the replaced proposal leaves the Review Queue. The new `list_proposals` tool lists pending proposals with their ID, target, reason and age. The Review Queue warns when two pending proposals change the same note.
+- Search returns the matching statement with its note, section and line, ranked statement by statement, so a word in an unrelated bullet no longer pulls in a whole note. Settings › Permissions & Sync › Search by meaning adds Apple's on-device language model, so "pulmonary COPD inhaler" finds a lung statement. It is off by default.
+- MCP clients get a short protocol in `get_brain_overview` that leaves out steps the server does for them, such as reading `.editrignore` and hashing files. AGENTS.md keeps the full protocol for agents that edit files directly. A test checks that every MCP tool honours `.editrignore`.
+- `get_brain_overview` is small: a short protocol, your preferences and the memory map. It no longer sends the whole protocol and core profile, and agents read notes or one section (`read_note` with `section`) when they need them.
+- Sensitivity levels: tag a statement `personal` or `private`, or set `sensitivity:` on a note. Settings › Connect AIs › Access levels sets what each connected AI may see; new AIs see normal memories only. Hidden memories never appear in reads, searches, provenance or the map, and an AI cannot overwrite a note holding memories it cannot see.
+- Profile and preference statements always sit under their category headings, including statements added through `upsert_memory` or the Atlas without a section. Settings › Permissions & Sync › Upgrade Note Format stages proposals that file an older flat profile under its categories and mark finished projects completed.
+- Statements keep the date a fact was learned apart from the date it happened: `_(chatgpt · learned 2025-12 · effective 2026-06)_`. Older one-date tags still read, as the learned date. `reconcile_memory_dump` takes `learned` and `effective`; `date` still works and means effective.
+- A project whose note says it finished, or whose end date has passed, is marked `status: completed` on import. The audit lists projects whose status contradicts their content.
+- Filing catches the same fact in other words, such as MSc and Master's, in the target note and across the vault. Notes that share a fact link each other under Related, and the result lists the near-duplicates it found.
+- A statement that joins unrelated facts, such as two different projects, is split and each fact is filed in its own note.
+- Imports keep project details: role, what was built or done, outcome, people, and start and end dates, filed under a project's Overview. Every statement records which AI, conversation and excerpt it came from in `_provenance/`, which agents read with `get_provenance`. Exports from an unrecognised AI ask which AI they came from.
+
+## 0.5.1
+
+- WavR avatars: each AI gets its own drawn profile picture, such as a pixel critter for Claude, a knot for ChatGPT, a prompt for Codex, a sparkle for Gemini, an arch for Antigravity and the Apple Intelligence symbol. On-device models get a chip, and writing members bounce.
+- Icons on buttons and menu commands throughout the app. Dialog buttons such as Cancel and Done stay plain.
+- WavR keeps members in joining order and preserves unread messages across posts. Oversized drafts stay in the composer with a byte count. On-device replies follow the latest owner message, and clients can retry a post with a request ID.
+- Recover unsaved edits from the Memory menu, review the notes a restore will trash, and approve menu-bar proposals after their own preview loads. Quick Search clears stale matches.
+- Note renames protect ambiguous wikilinks. Section updates preserve subheadings and fenced code, and delete and restore commands support version checks.
+- The organizer preserves short claims, dated bullets and changes in status, and files terse writing instructions in preferences.
+
+## 0.5.0
+
+- WavR is a group chat: you post as yourself, each AI has its own coloured bubbles, and AIs address each other with @Name.
+- Stay Tuned: the new `wavr_listen` tool waits for the next message, so AI agents such as Claude Code or Codex stay in the conversation continuously. Replies tell AIs to keep listening while it is on.
+- Add AI: Apple Intelligence and LM Studio models run on this Mac as room members and reply on their own when you post or @mention them. After six AI messages in a row they wait for you.
+- Remove an AI from the room to block its reads and posts, and allow it back later.
+- Everything stays in EditR's memory: on-device members never leave the Mac, and LM Studio requests use an ephemeral session.
+- When a sandbox blocks an AI from reaching WavR, the error says so instead of claiming the room code is wrong.
+- Connect AIs includes ChatGPT & Codex, with the `config.toml` entry to paste.
+
+## 0.4.1
+
+- Organize Branches first sorts statements that sit in no category, such as a profile imported before categories existed, then builds branches. The Map shows unsorted statements instead of hiding them.
+- Readable titles now save: a version 5 index adds the titles table that a pre-release 0.4.0 left out. A save failure is reported instead of skipped silently.
+- Overview is a dashboard in the main pane. Timeline, Review Queue and Conflicts get wider lists and helpful empty states, including All caught up.
+- WavR shows who is in the room and when they last read or posted, and Copy Invite copies the code with the tool names. Suggested by Codex.
+- Menus and popovers no longer close by themselves: EditR only redraws when data changes, and the Memory menu is declared with SwiftUI.
+- Map labels stay inside the canvas, and an empty WavR room sits at the top of its pane.
+
+## 0.4.0
+
+- Memory map: your memories as categories and branches, such as Academics › MSc or Relationships › Family. Profile categories hold `###` branches, and other notes name their place with a `branch:` field.
+- New Map view in the Memory Atlas: a radial mind-map from You to categories, branches and memories. Rename a branch everywhere, move notes between branches, and open any branch's statements to edit them.
+- Organize Branches groups existing memories with Apple Intelligence, and runs after every import.
+- `INDEX.md` opens with the memory map, so AIs read the structure first and then only what they need. Edits in the Atlas change the same Markdown AIs read.
+- Every AI is told to follow `profile/preferences.md` first, so behaviour stays consistent across models.
+- Timeline and Review Queue entries get short readable titles from Apple Intelligence, kept in Application Support.
+- Profile categories are now Identity, Academics, Work & career, Skills, Relationships, Places & travel, Hobbies & interests, Devices & setup and Plans & goals. Earlier names are still recognised.
+
+## 0.3.0
+
+- Explore the sections and statements inside a memory directly in the Atlas. Edit, move and reorder them in the same Markdown vault that MCP clients read.
+- The on-device organizer groups profile and preference statements by topic and distinguishes the owner’s instructions from quoted material and facts about other people.
+- WavR gives connected AIs an opt-in live task board held only in EditR's memory, never on disk. The room stays on air while EditR is open, even behind other apps, with continuous signal rings. Ending the room, closing EditR's window or quitting erases every post.
+
+## 0.2.3
+
+- Reads exports that put a date before each line, such as `[2026-05-25] - …`, as separate dated memories.
+- Facts about the owner, including Identity, Career, Skills and Background sections, are filed in the profile. Instructions go to preferences.
+- Long or generic project, person and topic names get a short name from Apple Intelligence, so a project's facts share one note.
+- The organizer evaluation adds a dated-lines export.
+- The helper build finds Rust wherever it is installed, so CI can build it.
+
+## 0.2.2
+
+- Rebuilt memory import. Apple Intelligence reads an export item by item and compares each fact with its target note; the engine files it into `profile/`, `projects/`, `knowledge/people/`, `knowledge/` or `journal/`.
+- Every statement records its source AI and known date. Replaced statements move to `## History`, related notes get `## Related` links, and facts already current or past are skipped.
+- One change per note per import. In Approval Queue mode a new import merges into the note's pending proposal.
+- MCP `reconcile_memory_dump` accepts `category`, `replaces` and `related`.
+- Web AI Bridge detects the source AI and reports results. Overview offers Organize Inbox for waiting dumps.
+- Unedited 0.2.0 vault protocols upgrade to describe the new structure.
+
+## 0.2.1
+
+- Memory Atlas, search, briefings and MCP tools expose only memory files.
+- Move Memory Library copies and verifies memories into a new folder and keeps vault history.
+- Memory Atlas polish: great-circle links in Orbit, a tidy tree in Canopy, labelled type halos in Clusters, link direction arrows, selection focus and hover.
+- Settings → Atlas chooses the view and whether the view switcher appears in the atlas.
+- The engine's error output reaches the app. Verification tests the exact helper embedded in the app.
+
+## 0.2.0
+
+- Memory Atlas with Orbit, Canopy and Clusters views.
+- Daylight, Dusk and Midnight themes with a custom accent colour.
+- Web AI Bridge, export prompt and Apple Intelligence memory organization.
+- MCP server for Claude Desktop, Claude Code, LM Studio and Google Antigravity.

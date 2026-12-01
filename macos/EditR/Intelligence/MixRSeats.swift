@@ -1,0 +1,222 @@
+import Foundation
+import FoundationModels
+import SwiftUI
+
+/// A council member as the owner sets it up: which AI, model and effort, and whether it takes part.
+struct MixRMember: Codable, Identifiable, Equatable, Sendable {
+  enum Engine: String, Codable, Sendable { case claude, codex, apple, lmStudio }
+  var engine: Engine
+  /// Empty means the AI's own default.
+  var model = ""
+  var effort = ""
+  var enabled = true
+  var id: String { engine == .lmStudio ? "lmstudio:" + model : engine.rawValue }
+  var name: String {
+    switch engine {
+    case .claude: model.isEmpty ? "Claude" : "Claude " + model.capitalized
+    case .codex: model.isEmpty ? "Codex" : MixRCatalog.codexName(model)
+    case .apple: "Apple Intelligence"
+    case .lmStudio: String(model.split(separator: "/").last ?? Substring(model)).prefix(28).description
+    }
+  }
+  var avatarName: String {
+    switch engine {
+    case .claude: "Claude"
+    case .codex: "Codex"
+    case .apple: "Apple Intelligence"
+    case .lmStudio: name
+    }
+  }
+}
+
+/// What council members may do in a folder the owner points MixR at. Folders aren't offered
+/// yet; when they are, members start read-only, and edits come back as changes to approve.
+enum MixRFolderAccess: String, Codable, Sendable {
+  case none, readOnly, editWithApproval
+  /// Claude Code's tool list for each level. Edits are proposed, never written directly.
+  var claudeTools: String {
+    switch self {
+    case .none: ""
+    case .readOnly, .editWithApproval: "Read,Glob,Grep"
+    }
+  }
+  /// Codex's sandbox for each level.
+  var codexSandbox: String { "read-only" }
+}
+
+/// The models and effort levels each kind of member offers.
+enum MixRCatalog {
+  static let claudeModels = [("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+  static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
+  /// Codex's list, read from Codex itself when MixR opens.
+  nonisolated(unsafe) static var codexModels: [(slug: String, name: String, efforts: [String])] = []
+  static func codexName(_ slug: String) -> String {
+    codexModels.first { $0.slug == slug }?.name ?? slug
+  }
+  static func efforts(for member: MixRMember) -> [String] {
+    switch member.engine {
+    case .claude: claudeEfforts
+    case .codex: codexModels.first { $0.slug == member.model }?.efforts ?? ["low", "medium", "high", "xhigh", "max"]
+    case .apple, .lmStudio: []
+    }
+  }
+  /// The model Codex uses by default, from its own settings.
+  static func codexDefaultModel() -> String {
+    let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
+    guard let text = try? String(contentsOf: path, encoding: .utf8) else { return "" }
+    for line in text.split(separator: "\n") where line.hasPrefix("model") && !line.hasPrefix("model_") {
+      let value = line.split(separator: "=", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces) ?? ""
+      return value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    }
+    return ""
+  }
+}
+
+/// Claude Code or Codex, run by EditR with the member's model and effort.
+struct CommandSeat: MixRSeat {
+  let name: String
+  let tool: AICommand.Tool
+  let model: String
+  let effort: String
+  func reply(_ prompt: String) async throws -> String {
+    try await AICommand.ask(tool, prompt, model: model, effort: effort, seconds: 600)
+  }
+}
+/// Apple Intelligence on this Mac. Its context window is small, so long prompts are shortened.
+struct AppleSeat: MixRSeat {
+  let name = "Apple Intelligence"
+  func reply(_ prompt: String) async throws -> String {
+    guard case .available = SystemLanguageModel.default.availability else {
+      throw AICommand.Failure("Apple Intelligence isn't available on this Mac.")
+    }
+    let text = prompt.count > 9000 ? String(prompt.prefix(4000)) + "\n…\n" + String(prompt.suffix(4500)) : prompt
+    let session = LanguageModelSession(instructions: "You are a careful, concise assistant working in a council of AIs.")
+    return try await session.respond(to: text).content
+  }
+}
+/// A model served by LM Studio on this Mac.
+struct LMStudioSeat: MixRSeat {
+  let name: String
+  let model: String
+  func reply(_ prompt: String) async throws -> String {
+    try await LMStudio.chat(model: model, system: "You are a careful, concise assistant working in a council of AIs.", user: prompt)
+  }
+}
+
+/// MixR's state: the member list, budget and leadership settings, the conversation and the
+/// council at work. Each council's discussion is posted in a WavR room, which MixR starts.
+@MainActor final class MixRSession: ObservableObject {
+  struct Message: Identifiable {
+    enum Role { case owner, mixr }
+    let id = UUID()
+    let role: Role
+    let text: String
+    var outcome: MixROutcome?
+  }
+  @Published var roster: [MixRMember] = [] { didSet { save(roster, "mixrRoster") } }
+  @Published var budget = MixRBudget() { didSet { save(budget, "mixrBudget") } }
+  @Published var leadership = MixRLeadership() { didSet { save(leadership, "mixrLeadership") } }
+  @Published private(set) var messages: [Message] = []
+  @Published private(set) var running = false
+  /// What the council is doing on the current question.
+  @Published private(set) var live: [MixREvent] = []
+  @Published private(set) var started: Date?
+  @Published private(set) var tools: [AICommand.Tool] = []
+  @Published private(set) var lmModels: [String] = []
+  private var task: Task<Void, Never>?
+  private var loaded = false
+
+  private func save<T: Encodable>(_ value: T, _ key: String) {
+    if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
+  }
+  private func restore<T: Decodable>(_ key: String, as: T.Type) -> T? {
+    UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+  }
+
+  /// Find the AIs on this Mac and build the member list the first time.
+  func load() async {
+    if !loaded {
+      loaded = true
+      budget = restore("mixrBudget", as: MixRBudget.self) ?? MixRBudget()
+      leadership = restore("mixrLeadership", as: MixRLeadership.self) ?? MixRLeadership()
+      roster = restore("mixrRoster", as: [MixRMember].self) ?? []
+    }
+    tools = await Task.detached { AICommand.installed() }.value
+    if let codex = tools.first(where: { $0.kind == .codex }) {
+      MixRCatalog.codexModels = await AICommand.codexModels(codex)
+    }
+    lmModels = await LMStudio.models()
+    if roster.isEmpty {
+      // A starting leader order, strongest first. Reorder it to match the benchmarks you trust.
+      var start: [MixRMember] = []
+      if tools.contains(where: { $0.kind == .claude }) {
+        start.append(MixRMember(engine: .claude, model: "opus", effort: "high"))
+      }
+      if tools.contains(where: { $0.kind == .codex }) {
+        start.append(MixRMember(engine: .codex, model: MixRCatalog.codexDefaultModel(), effort: "high"))
+      }
+      start += lmModels.prefix(2).map { MixRMember(engine: .lmStudio, model: $0, enabled: false) }
+      start.append(MixRMember(engine: .apple))
+      roster = start
+    }
+  }
+
+  /// The seats for the members that are on, in leader order.
+  func seats() -> [any MixRSeat] {
+    roster.filter(\.enabled).compactMap(seat(for:))
+  }
+  /// The seat that runs one member, if its AI is on this Mac.
+  func seat(for m: MixRMember) -> (any MixRSeat)? {
+    switch m.engine {
+    case .claude, .codex:
+      guard let tool = tools.first(where: { $0.kind == (m.engine == .claude ? .claude : .codex) }) else { return nil }
+      return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort)
+    case .apple: return AppleSeat()
+    case .lmStudio: return LMStudioSeat(name: m.name, model: m.model)
+    }
+  }
+
+  /// Ask the council. WavR goes on air so the discussion can be followed there.
+  func ask(_ question: String) {
+    let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !running else { return }
+    let room = Brain.shared.wavr
+    if !room.live { room.start() }
+    let context = messages.suffix(6).map { ($0.role == .owner ? "User: " : "MixR: ") + $0.text.prefix(1500) }
+      .joined(separator: "\n\n")
+    messages.append(Message(role: .owner, text: text))
+    room.councilPost(sender: WavRRoom.ownerName, message: "MixR question: " + text, owner: true)
+    running = true
+    live = []
+    started = .now
+    let council = MixRCouncil(
+      seats: seats(), budget: budget, leadership: leadership,
+      onEvent: { [weak self] event in
+        self?.live.append(event)
+        let sender = event.role == .system ? "MixR" : event.speaker + " · MixR"
+        room.councilPost(sender: sender, message: event.text)
+      })
+    task = Task {
+      let outcome = await council.run(question: text, context: context)
+      if Task.isCancelled { return }
+      messages.append(Message(role: .mixr, text: outcome.answer, outcome: outcome))
+      room.councilPost(sender: "MixR", message: outcome.answer)
+      running = false
+      started = nil
+    }
+  }
+  func stop() {
+    task?.cancel()
+    task = nil
+    if running {
+      messages.append(Message(role: .mixr, text: "Stopped. The council's work so far is in WavR."))
+    }
+    running = false
+    started = nil
+  }
+  func clear() {
+    stop()
+    messages = []
+    live = []
+  }
+}

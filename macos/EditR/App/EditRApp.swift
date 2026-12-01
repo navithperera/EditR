@@ -1,0 +1,98 @@
+import AppKit
+import SwiftUI
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    // AI apps can hand EditR their permission requests whenever it runs.
+    Brain.shared.permissions.open()
+  }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    let brain = Brain.shared
+    brain.visible(false)
+    if brain.showMenu { sender.setActivationPolicy(.accessory) }
+    return !brain.showMenu
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    sender.setActivationPolicy(.regular)
+    return true
+  }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard !Brain.shared.drafts.isEmpty else { return .terminateNow }
+    Task {
+      let done = await Brain.shared.flushDrafts()
+      sender.reply(toApplicationShouldTerminate: done)
+      if !done { sender.activate(ignoringOtherApps: true) }
+    }
+    return .terminateLater
+  }
+  func applicationWillTerminate(_ notification: Notification) { Brain.shared.visible(false) }
+}
+#if !EDITR_REGRESSION
+@main
+#endif
+struct EditRApp: App {
+  @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+  // The menu bar item follows the engine setting through Brain. An @AppStorage binding did
+  // not update the scene when Brain changed the stored value, so the item never appeared.
+  @ObservedObject private var brain = Brain.shared
+  var body: some Scene {
+    Window("EditR", id: "main") { AnyView(VaultHome().environmentObject(Brain.shared).modifier(WindowTheme())) }
+      .defaultSize(width: 1120, height: 720)
+      // Declared with SwiftUI so the menu survives SwiftUI rebuilding the menu bar.
+      .commands { MemoryCommands() }
+    Settings { AnyView(Preferences().environmentObject(Brain.shared).modifier(WindowTheme())) }
+    MenuBarExtra(
+      isInserted: Binding(
+        get: { brain.showMenu },
+        // Removing the item from the menu bar turns the setting off too.
+        set: { if $0 != brain.showMenu { brain.setting("enable_menu_bar_utility", String($0)) } })
+    ) {
+      AnyView(MenuUtility().environmentObject(Brain.shared).modifier(WindowTheme()))
+    } label: {
+      MenuIcon().environmentObject(Brain.shared)
+    }.menuBarExtraStyle(.window)
+  }
+}
+
+/// The menu bar icon: a WavR antenna while a room is on air (a speech bubble while someone is
+/// writing), a full tray while changes wait for review, otherwise a brain.
+private struct MenuIcon: View {
+  @EnvironmentObject var brain: Brain
+  @ObservedObject var room = Brain.shared.wavr
+  @ObservedObject var permissions = Brain.shared.permissions
+  var body: some View {
+    Image(
+      systemName: !permissions.pending.isEmpty ? "exclamationmark.shield.fill" : room.live
+        ? (room.typing.isEmpty ? "antenna.radiowaves.left.and.right" : "bubble.left.and.text.bubble.right.fill")
+        : brain.proposals.isEmpty && brain.conflicts.isEmpty ? "brain.head.profile" : "tray.full.fill")
+  }
+}
+
+/// The Memory menu: note, search and AI bridge commands with their keyboard shortcuts.
+private struct MemoryCommands: Commands {
+  @ObservedObject var brain = Brain.shared
+  var body: some Commands {
+    CommandMenu("Memory") {
+      Button("New Note", systemImage: "square.and.pencil") { if Brain.shared.vault != nil { Brain.shared.sheet = .newNote } }
+        .keyboardShortcut("n")
+      Button("Save Note", systemImage: "square.and.arrow.down") {
+        Task { _ = await Brain.shared.flushDrafts() }
+      }.keyboardShortcut("s")
+      Menu("Recover Unsaved Draft") {
+        ForEach(brain.drafts.values.sorted { $0.path < $1.path }, id: \.path) { doc in
+          Button(doc.path) { Task { await doc.recover(brain) } }
+        }
+      }.disabled(brain.drafts.isEmpty)
+      Button("Quick Search", systemImage: "magnifyingglass") { if Brain.shared.vault != nil { Brain.shared.sheet = .search } }
+        .keyboardShortcut("k")
+      Button("Share with Other AIs", systemImage: "arrow.left.arrow.right") { if Brain.shared.vault != nil { Brain.shared.sheet = .bridge } }
+        .keyboardShortcut("b", modifiers: [.command, .shift])
+      Button("Reorganize with AI…", systemImage: "wand.and.sparkles") {
+        if Brain.shared.vault != nil { Brain.shared.reorganize(Brain.shared.selection.map { [$0] } ?? []) }
+      }.keyboardShortcut("r", modifiers: [.command, .shift])
+      Divider()
+      Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await Brain.shared.refresh() } }
+    }
+  }
+}

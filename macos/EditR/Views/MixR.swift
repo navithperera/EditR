@@ -1,0 +1,454 @@
+import SwiftUI
+
+/// MixR: several AIs work together and answer as one.
+struct MixRView: View {
+  @ObservedObject var session: MixRSession
+  @ObservedObject var room: WavRRoom
+  @EnvironmentObject private var brain: Brain
+  @StateObject private var dictation = Dictation()
+  @State private var draft = ""
+  /// The draft as it was when dictation started; speech is added after it.
+  @State private var beforeSpeech = ""
+  @State private var showMore = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  var body: some View {
+    VStack(spacing: 0) {
+      header.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+      Divider()
+      conversation
+      composer.padding(16)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .task { await session.load() }
+    .onChange(of: dictation.text) {
+      draft = beforeSpeech.isEmpty ? dictation.text : beforeSpeech + " " + dictation.text
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: 14) {
+      MixRMark(active: session.running, reduced: reduced).frame(width: 52, height: 52)
+      VStack(alignment: .leading, spacing: 3) {
+        Text("MixR").font(.system(size: 24, weight: .semibold, design: .rounded))
+        Text(status).font(.callout).foregroundStyle(.secondary).contentTransition(.interpolate)
+      }
+      Spacer()
+      WavRStatus(room: room)
+      Button {
+        brain.area = .wavr
+      } label: {
+        Label("Watch in WavR", systemImage: "antenna.radiowaves.left.and.right")
+      }.buttonStyle(.glass).help("See the council's discussion in the WavR room")
+      Button {
+        session.clear()
+      } label: {
+        Label("New Chat", systemImage: "square.and.pencil")
+      }.buttonStyle(.glass).disabled(session.messages.isEmpty && !session.running)
+        .help("Start a new MixR conversation")
+    }
+  }
+  private var status: String {
+    let on = session.roster.filter(\.enabled)
+    if session.running {
+      let round = session.live.last?.round ?? 0
+      let lead = session.live.last { $0.role == .leader }?.speaker ?? on.first?.name ?? ""
+      return "The council is working · round \(max(round, 1)) · \(lead) leads"
+    }
+    return on.isEmpty ? "Turn on members in the list to start" : "\(on.count) \(on.count == 1 ? "AI" : "AIs") answering as one"
+  }
+
+  private var conversation: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 14) {
+          if session.messages.isEmpty && !session.running {
+            VStack(spacing: 10) {
+              MixRMark(active: false, reduced: true).frame(width: 64, height: 64)
+              Text("Ask anything. The council works it out together and replies as one.")
+                .foregroundStyle(.secondary)
+              Text("The strongest member leads; the others check its work, and can replace it if it keeps falling short.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }.frame(maxWidth: .infinity).padding(.top, 70).padding(.horizontal, 40)
+          }
+          ForEach(session.messages) { message in
+            MixRMessageView(message: message).id(message.id)
+          }
+          if session.running {
+            MixRWorking(session: session).id("working")
+          }
+        }.padding(.horizontal, 22).padding(.vertical, 16)
+      }
+      .onChange(of: session.messages.count) {
+        withAnimation { proxy.scrollTo(session.running ? AnyHashable("working") : AnyHashable(session.messages.last?.id), anchor: .bottom) }
+      }
+    }
+  }
+
+  private var composer: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if !dictation.issue.isEmpty {
+        Label(dictation.issue, systemImage: "mic.slash").font(.caption).foregroundStyle(.orange)
+      }
+      HStack(alignment: .bottom, spacing: 10) {
+        TextField("Ask the council…", text: $draft, axis: .vertical)
+          .textFieldStyle(.plain).lineLimit(1...6)
+          .padding(.horizontal, 12).padding(.vertical, 9)
+          .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+          .onSubmit(send)
+        Button {
+          if !dictation.listening { beforeSpeech = draft }
+          dictation.toggle()
+        } label: {
+          Image(systemName: dictation.listening ? "mic.fill" : "mic")
+            .font(.title3)
+            .foregroundStyle(dictation.listening ? .red : .secondary)
+            .symbolEffect(.pulse, options: .repeating, isActive: dictation.listening && !reduced)
+            .frame(width: 30, height: 30)
+        }.buttonStyle(.plain)
+          .help(dictation.listening ? "Stop listening" : "Speak your question. EditR listens until you press this again.")
+          .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
+        if session.running {
+          Button("Stop", systemImage: "stop.circle.fill") { session.stop() }
+            .buttonStyle(.glassProminent).tint(.red).help("Stop the council")
+        } else {
+          Button(action: send) {
+            Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
+          }.buttonStyle(.plain).foregroundStyle(.tint)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.roster.allSatisfy { !$0.enabled })
+            .keyboardShortcut(.return, modifiers: .command)
+            .help("Send (⌘↩)")
+        }
+      }
+      HStack(alignment: .center, spacing: 14) {
+        EffortSlider(budget: $session.budget, reduced: reduced)
+        Button {
+          showMore.toggle()
+        } label: {
+          Label("More", systemImage: "slider.horizontal.3")
+        }.buttonStyle(.glass)
+          .help("Budget by rounds, time or usage, and how readily the council changes its lead")
+          .popover(isPresented: $showMore, arrowEdge: .top) {
+            MixRMore(budget: $session.budget, leadership: $session.leadership).frame(width: 380)
+          }
+      }
+    }
+  }
+  private func send() {
+    guard !session.running else { return }
+    if dictation.listening { dictation.stop() }
+    session.ask(draft)
+    draft = ""
+    beforeSpeech = ""
+  }
+}
+
+/// MixR's mark: overlapping circles, one per voice, that drift together while the council works.
+struct MixRMark: View {
+  let active: Bool
+  let reduced: Bool
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1 / 30, paused: !active || reduced)) { context in
+      let t = context.date.timeIntervalSinceReferenceDate
+      Canvas { ctx, size in
+        let r = size.width * 0.27
+        let colors: [Color] = [.teal, .purple, .orange]
+        for (i, color) in colors.enumerated() {
+          let angle = Double(i) * 2 * .pi / 3 + (active && !reduced ? t * 0.9 : 0)
+          let spread = size.width * (active && !reduced ? 0.12 + 0.04 * sin(t * 2) : 0.14)
+          let center = CGPoint(x: size.width / 2 + cos(angle) * spread, y: size.height / 2 + sin(angle) * spread)
+          ctx.blendMode = .plusLighter
+          ctx.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)), with: .color(color.opacity(0.75)))
+        }
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+/// One message: the owner's question, or MixR's answer with how the council reached it.
+private struct MixRMessageView: View {
+  let message: MixRSession.Message
+  @State private var showWork = false
+  var body: some View {
+    if message.role == .owner {
+      HStack {
+        Spacer(minLength: 80)
+        Text(message.text).textSelection(.enabled)
+          .padding(.horizontal, 14).padding(.vertical, 9)
+          .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+      }
+    } else {
+      HStack(alignment: .top, spacing: 10) {
+        MixRMark(active: false, reduced: true).frame(width: 28, height: 28)
+        VStack(alignment: .leading, spacing: 8) {
+          Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text))
+            .textSelection(.enabled)
+          if let outcome = message.outcome {
+            Text(Self.summary(outcome)).font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup("How the council worked", isExpanded: $showWork) {
+              VStack(alignment: .leading, spacing: 10) {
+                ForEach(outcome.events) { event in MixREventRow(event: event) }
+              }.padding(.top, 6)
+            }.font(.caption)
+          }
+        }
+        Spacer(minLength: 40)
+      }
+    }
+  }
+  static func summary(_ o: MixROutcome) -> String {
+    let leads = o.leaders.count > 1 ? "Led by " + o.leaders.joined(separator: " → ") : "Led by \(o.leaders.first ?? "MixR")"
+    let why = ["consensus": "everyone agreed", "rounds": "round limit", "time": "time limit", "usage": "usage limit",
+      "one member": "one member"][o.stoppedBy] ?? o.stoppedBy
+    return "\(leads) · \(o.rounds) \(o.rounds == 1 ? "round" : "rounds") · finished: \(why) · about \(max(1, o.tokens / 1000))k tokens"
+  }
+}
+
+private struct MixREventRow: View {
+  let event: MixREvent
+  @State private var expanded = false
+  var body: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 6) {
+        if event.role == .leader { Image(systemName: "crown.fill").foregroundStyle(.yellow) }
+        Text(event.role == .system ? "Council" : event.speaker).fontWeight(.semibold)
+        Text("round \(event.round)").foregroundStyle(.secondary)
+      }
+      Text(event.text).lineLimit(expanded ? nil : 4).foregroundStyle(event.role == .system ? .secondary : .primary)
+        .textSelection(.enabled)
+        .onTapGesture { expanded.toggle() }
+    }.font(.caption)
+  }
+}
+
+/// The council at work on the current question.
+private struct MixRWorking: View {
+  @ObservedObject var session: MixRSession
+  var body: some View {
+    HStack(alignment: .top, spacing: 10) {
+      MixRMark(active: true, reduced: false).frame(width: 28, height: 28)
+      VStack(alignment: .leading, spacing: 8) {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+          let seconds = Int(context.date.timeIntervalSince(session.started ?? context.date))
+          Text("Working it out · \(seconds / 60):\(String(format: "%02d", seconds % 60)) · \(session.budget.summary)")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(session.live.suffix(3)) { event in MixREventRow(event: event) }
+      }
+      Spacer()
+    }
+    .padding(12)
+    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+  }
+}
+
+/// The effort budget: one slider from Quick to Thorough.
+struct EffortSlider: View {
+  @Binding var budget: MixRBudget
+  let reduced: Bool
+  @State private var dragging = false
+  private var symbol: String {
+    switch budget.level {
+    case ..<0.2: "hare.fill"
+    case ..<0.45: "bolt.fill"
+    case ..<0.7: "scalemass.fill"
+    case ..<0.9: "brain.head.profile"
+    default: "sparkles"
+    }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Image(systemName: budget.mode == .simple ? symbol : "slider.horizontal.3")
+          .contentTransition(.symbolEffect(.replace))
+          .foregroundStyle(.tint)
+        Text(budget.mode == .simple ? budget.levelName : "Custom: \(budget.mode.title)")
+          .fontWeight(.medium).contentTransition(.interpolate)
+        Spacer()
+        Text(budget.summary).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+          .contentTransition(.numericText())
+      }
+      GeometryReader { geo in
+        let width = geo.size.width
+        ZStack(alignment: .leading) {
+          Capsule().fill(.quaternary).frame(height: 8)
+          TimelineView(.animation(minimumInterval: 1 / 30, paused: reduced || budget.mode != .simple)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Capsule()
+              .fill(LinearGradient(
+                colors: [.teal, .blue, .purple, .pink],
+                startPoint: UnitPoint(x: -0.4 + 0.3 * sin(t * 1.3), y: 0.5),
+                endPoint: UnitPoint(x: 1.4 + 0.3 * cos(t * 1.1), y: 0.5)))
+              .frame(width: max(12, width * budget.level), height: 8)
+              .shadow(color: .purple.opacity(0.15 + budget.level * 0.45), radius: 3 + budget.level * 9)
+          }
+          Circle().fill(.white)
+            .frame(width: dragging ? 22 : 17, height: dragging ? 22 : 17)
+            .shadow(color: .black.opacity(0.25), radius: dragging ? 5 : 2)
+            .overlay(Circle().strokeBorder(.tint.opacity(0.6), lineWidth: 1.5))
+            .offset(x: width * budget.level - (dragging ? 11 : 8.5))
+        }
+        .frame(height: 22)
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { value in
+              dragging = true
+              budget.mode = .simple
+              budget.level = min(1, max(0, value.location.x / max(width, 1)))
+            }
+            .onEnded { _ in dragging = false })
+      }
+      .frame(height: 22)
+      .opacity(budget.mode == .simple ? 1 : 0.45)
+      HStack {
+        Text("Quick")
+        Spacer()
+        Text("Balanced")
+        Spacer()
+        Text("Thorough")
+      }.font(.caption2).foregroundStyle(.secondary)
+    }
+    .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.68), value: budget.level)
+    .animation(reduced ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: dragging)
+    .help("How much effort the council may spend: more rounds, time and usage give better answers")
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Effort")
+    .accessibilityValue("\(budget.levelName), \(budget.summary)")
+    .accessibilityAdjustableAction { direction in
+      budget.mode = .simple
+      budget.level = min(1, max(0, budget.level + (direction == .increment ? 0.1 : -0.1)))
+    }
+  }
+}
+
+/// More budget and leadership choices.
+struct MixRMore: View {
+  @Binding var budget: MixRBudget
+  @Binding var leadership: MixRLeadership
+  var body: some View {
+    Form {
+      Section {
+        Picker("Budget by", selection: $budget.mode) {
+          ForEach(MixRBudget.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }.pickerStyle(.segmented)
+        switch budget.mode {
+        case .simple:
+          Text("The slider sets rounds, time and usage together.").font(.caption).foregroundStyle(.secondary)
+        case .rounds:
+          Stepper("\(budget.rounds) \(budget.rounds == 1 ? "round" : "rounds") of discussion", value: $budget.rounds, in: 1...12)
+          Text("Each round: the lead drafts, then every member checks it.").font(.caption).foregroundStyle(.secondary)
+        case .time:
+          Slider(value: $budget.minutes, in: 1...30, step: 1) { Text("Time limit") }
+          Text("Up to \(Int(budget.minutes)) minutes, then the lead wraps up.").font(.caption).foregroundStyle(.secondary)
+        case .usage:
+          Slider(
+            value: Binding(get: { log10(Double(budget.tokens)) }, set: { budget.tokens = Int(pow(10, $0) / 1000) * 1000 }),
+            in: 4...6.3) { Text("Usage") }
+          Text("About \(budget.tokens / 1000)k tokens across all members, estimated from the text sent and received. AI apps don't report exact usage.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      } header: {
+        Text("Effort budget")
+      }
+      Section {
+        Stepper("Cooldown: \(leadership.cooldown) \(leadership.cooldown == 1 ? "round" : "rounds")", value: $leadership.cooldown, in: 0...6)
+        Text("Rounds that must pass after a change of lead before the next. Lower settles faster and costs less, but a weak lead may linger or a good one may be swapped too soon.")
+          .font(.caption).foregroundStyle(.secondary)
+        Stepper("Inertia: \(leadership.inertia) \(leadership.inertia == 1 ? "review" : "reviews") in a row", value: $leadership.inertia, in: 1...4)
+        Text("How many reviews in a row most members must call for a new lead before it changes.")
+          .font(.caption).foregroundStyle(.secondary)
+      } header: {
+        Text("Leadership")
+      }
+    }
+    .formStyle(.grouped)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// The council's members in leader order, with each one's model and effort.
+struct MixRMembers: View {
+  @ObservedObject var session: MixRSession
+  var body: some View {
+    List {
+      Section {
+        ForEach($session.roster) { $member in
+          MixRMemberRow(member: $member, leads: session.roster.first(where: \.enabled)?.id == member.id,
+            lmModels: session.lmModels)
+        }
+        .onMove { session.roster.move(fromOffsets: $0, toOffset: $1) }
+        let missing = session.lmModels.filter { m in !session.roster.contains { $0.engine == .lmStudio && $0.model == m } }
+        if !missing.isEmpty {
+          Menu("Add an LM Studio model", systemImage: "plus.circle") {
+            ForEach(missing, id: \.self) { model in
+              Button(model) { session.roster.append(MixRMember(engine: .lmStudio, model: model)) }
+            }
+          }
+        }
+      } header: {
+        Text("Council")
+      } footer: {
+        Text(
+          "Drag to set the leader order, strongest first: the first member that's on leads. EditR starts from a general ranking; reorder it to match the benchmarks you trust. EditR runs each AI itself, with no access to your files"
+            + (session.tools.isEmpty ? ". Install Claude Code or Codex to add them." : ".")
+        ).font(.caption)
+      }
+    }
+    .navigationTitle("MixR")
+  }
+}
+
+private struct MixRMemberRow: View {
+  @Binding var member: MixRMember
+  let leads: Bool
+  let lmModels: [String]
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 8) {
+        Toggle("", isOn: $member.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+          .help(member.enabled ? "Take \(member.name) out of the council" : "Add \(member.name) to the council")
+        WavRAvatar(name: member.avatarName, onDevice: member.engine == .apple || member.engine == .lmStudio, size: 22)
+        Text(member.name).font(.headline).lineLimit(1)
+        if leads {
+          Image(systemName: "crown.fill").foregroundStyle(.yellow).help("Leads first")
+        }
+      }
+      if member.engine != .apple {
+        HStack(spacing: 6) {
+          modelMenu
+          let efforts = MixRCatalog.efforts(for: member)
+          if !efforts.isEmpty {
+            Menu("Effort: " + (member.effort.isEmpty ? "default" : member.effort)) {
+              Button("Default") { member.effort = "" }
+              ForEach(efforts, id: \.self) { e in Button(e) { member.effort = e } }
+            }.menuStyle(.borderlessButton).fixedSize().font(.caption)
+              .help("How hard \(member.name) thinks. Higher is slower and uses more of your plan.")
+          }
+        }.padding(.leading, 34)
+      }
+    }
+    .opacity(member.enabled ? 1 : 0.55)
+    .padding(.vertical, 3)
+  }
+  @ViewBuilder private var modelMenu: some View {
+    switch member.engine {
+    case .claude:
+      Menu("Model: " + (MixRCatalog.claudeModels.first { $0.0 == member.model }?.1 ?? member.model)) {
+        ForEach(MixRCatalog.claudeModels, id: \.0) { m in Button(m.1) { member.model = m.0 } }
+      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which Claude model takes part")
+    case .codex:
+      Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.codexName(member.model))) {
+        Button("Default") { member.model = "" }
+        ForEach(MixRCatalog.codexModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
+      }.menuStyle(.borderlessButton).fixedSize().font(.caption).help("Which ChatGPT model Codex uses")
+    case .lmStudio:
+      Menu("Model: " + member.name) {
+        ForEach(lmModels, id: \.self) { m in Button(m) { member.model = m } }
+      }.menuStyle(.borderlessButton).fixedSize().font(.caption)
+    case .apple:
+      EmptyView()
+    }
+  }
+}

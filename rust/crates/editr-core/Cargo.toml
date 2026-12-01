@@ -1,0 +1,23 @@
+[package]
+name = "editr-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+repository = "https://github.com/navithperera/EditR"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+fs2 = "0.4"
+ignore = "0.4"
+rusqlite = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+similar = "2"
+tempfile = "3"
+trash = "5"
+uuid = { version = "1", features = ["v4", "serde"] }

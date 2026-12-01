@@ -1,0 +1,71 @@
+mod mcp;
+mod permission_hook;
+mod wavr;
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::io::Read;
+fn cli(args: Vec<String>) -> Result<Value> {
+    let mut words = Vec::new();
+    let mut fields = serde_json::Map::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => {}
+            "--content-stdin" | "--override-content-stdin" => {
+                let mut text = String::new();
+                std::io::stdin().read_to_string(&mut text)?;
+                fields.insert("content".into(), text.into());
+            }
+            "--update-wikilinks" => {
+                fields.insert("update_wikilinks".into(), true.into());
+            }
+            key if key.starts_with("--") => {
+                fields.insert(
+                    key[2..].replace('-', "_"),
+                    args.next().context("Missing option value")?.into(),
+                );
+            }
+            word => words.push(word.to_owned()),
+        }
+    }
+    if words.is_empty() {
+        bail!("Command required. Run editr-engine --help.")
+    }
+    editr_engine::commands::run(&words.join(" "), &fields.into())
+}
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["--help"] || args == ["-h"] {
+        println!(
+            "EditR — Markdown vault engine\nUsage: editr-engine <command> [options] --json\nCommands: atlas links|create|link, dashboard, config get|set, vault init|open|list|switch|move|move-memories, notes list|read|write|rename|delete, proposals list|diff|approve|reject, conflicts list|resolve, timeline list|show|preview|revert, briefing export, search, sync, upsert, audit, provenance, migrate, reorganize list|apply|revert|discard, mcp\nUse --path for a note, --id for a proposal, --content-stdin for Markdown, --key and --value for settings."
+        );
+        return;
+    }
+    // An AI app's permission hook. It writes only the app's hook answer to stdout.
+    if args.first().map(String::as_str) == Some("permission-hook") {
+        let app = args
+            .iter()
+            .skip_while(|a| *a != "--app")
+            .nth(1)
+            .cloned()
+            .unwrap_or_default();
+        permission_hook::run(&app);
+        return;
+    }
+    if args == ["mcp"] {
+        // An MCP host may persist stderr. Never log requests, replies or raw protocol errors.
+        if mcp::serve().await.is_err() {
+            eprintln!("EditR MCP transport closed with an error.");
+            std::process::exit(1)
+        }
+        return;
+    }
+    match cli(args) {
+        Ok(v) => println!("{}", json!({"ok":true,"data":v})),
+        Err(e) => {
+            println!("{}", json!({"ok":false,"error":format!("{e:#}")}));
+            std::process::exit(1)
+        }
+    }
+}
