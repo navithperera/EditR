@@ -35,9 +35,12 @@ import javax.net.ssl.SSLContext
 data class PairedMac(
     val name: String,
     val fingerprint: String,
+    /** Addresses the Mac reported, local ones first, then any for away from home (Tailscale, VPN). */
     val hosts: List<String>,
     val port: Int,
     val deviceId: String,
+    /** Addresses the owner typed on the phone, such as the Mac's Tailscale name. */
+    val extra: List<String> = emptyList(),
 )
 
 /** A Mac advertising EditR on this network. */
@@ -64,8 +67,8 @@ private fun client(trust: MacTrust): OkHttpClient {
 
 /** One WebSocket to the Mac: numbered requests with replies, and events pushed by the Mac. */
 private class Channel(
-    private val onEvent: (String, Any?) -> Unit,
-    private val onClosed: (String?) -> Unit,
+    @Volatile var onEvent: (String, Any?) -> Unit = { _, _ -> },
+    @Volatile var onClosed: (String?) -> Unit = {},
 ) : WebSocketListener() {
     val opened = CompletableDeferred<Unit>()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<Any?>>()
@@ -184,32 +187,53 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         _link.value = if (paired() == null) Link.Unpaired else Link.Offline
     }
 
-    /** Try the Mac where Bonjour last saw it, then the addresses from pairing. */
+    /**
+     * Try every address at once: where Bonjour last saw the Mac, the addresses it reported, and any
+     * the owner added. The first to answer with the Mac's key wins, so addresses that only work at
+     * home don't slow the phone down elsewhere.
+     */
     private suspend fun open(mac: PairedMac, onClosed: (String?) -> Unit): Channel? {
         val candidates = buildList {
             found.values.filter { mac.fingerprint.startsWith(it.fingerprintPrefix) && it.fingerprintPrefix.isNotEmpty() }
                 .forEach { add(it.host to it.port) }
-            mac.hosts.forEach { add(it to mac.port) }
+            (mac.hosts + mac.extra).forEach { add(it to mac.port) }
         }.distinct()
         if (candidates.isEmpty()) {
             _problem.value = "Looking for your Mac on this network…"
             return null
         }
-        for ((host, port) in candidates) {
-            val trust = MacTrust(mac.fingerprint)
-            val ch = Channel(onEvent = { name, data -> _events.tryEmit(name to data) }, onClosed = onClosed)
-            val socket = client(trust).newWebSocket(Request.Builder().url("wss://${hostForUrl(host)}:$port/").build(), ch)
-            ch.socket = socket
-            val ok = withTimeoutOrNull(7_000) { runCatching { ch.opened.await() }.isSuccess } ?: false
-            if (ok) return ch
-            socket.cancel()
-            _problem.value = if (trust.seen != null && trust.seen != mac.fingerprint) {
-                "Something at $host answered with a different key than your Mac. EditR didn't connect."
-            } else {
-                "Can't reach ${mac.name}. Is EditR open on your Mac, with phones turned on in Settings › Phones?"
+        val winner = CompletableDeferred<Channel?>()
+        val lock = Any()
+        var left = candidates.size
+        var impostor: String? = null
+        val attempts = candidates.map { (host, port) ->
+            scope.launch {
+                val trust = MacTrust(mac.fingerprint)
+                val ch = Channel()
+                val socket = client(trust).newWebSocket(Request.Builder().url("wss://${hostForUrl(host)}:$port/").build(), ch)
+                ch.socket = socket
+                val ok = withTimeoutOrNull(9_000) { runCatching { ch.opened.await() }.isSuccess } ?: false
+                synchronized(lock) {
+                    if (ok && !winner.isCompleted) {
+                        ch.onEvent = { name, data -> _events.tryEmit(name to data) }
+                        ch.onClosed = onClosed
+                        winner.complete(ch)
+                        return@launch
+                    }
+                    socket.cancel()
+                    if (!ok && trust.seen != null && trust.seen != mac.fingerprint) impostor = host
+                    left -= 1
+                    if (left == 0 && !winner.isCompleted) winner.complete(null)
+                }
             }
         }
-        return null
+        val chosen = winner.await()
+        attempts.forEach { it.cancel() }
+        if (chosen == null) {
+            _problem.value = impostor?.let { "Something at $it answered with a different key than your Mac. EditR didn't connect." }
+                ?: "Can't reach ${mac.name}. Is EditR open on your Mac, with phones turned on in Settings › Phones? Away from home, both need Tailscale on."
+        }
+        return chosen
     }
 
     suspend fun call(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): Any? {
@@ -237,7 +261,7 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         Keys.ensure()
         val trust = MacTrust(pin)
         val closed = CompletableDeferred<String?>()
-        val ch = Channel(onEvent = { _, _ -> }, onClosed = { closed.complete(it) })
+        val ch = Channel(onClosed = { closed.complete(it) })
         val socket = client(trust).newWebSocket(Request.Builder().url("wss://${hostForUrl(host)}:$port/").build(), ch)
         ch.socket = socket
         try {

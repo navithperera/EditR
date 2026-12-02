@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -153,6 +156,7 @@ fun SettingsScreen() {
             Divider()
             ERow("Approve changes from this phone", if (device.approve) "On" else "Off")
         }
+        AddressSection()
         EButton("Forget This Mac…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
         T(
             "EditR for Android ${com.editr.android.BuildConfigVersion.NAME} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
@@ -173,5 +177,56 @@ fun SettingsScreen() {
             dismissButton = { EButton("Cancel", { forgetting = false }, kind = ButtonKind.Plain) },
             containerColor = theme.surfaceHigh,
         )
+    }
+}
+
+/** Whether an address only works on your home network, or from anywhere (Tailscale or a VPN). */
+fun addressKind(host: String): String {
+    val parts = host.split('.').mapNotNull { it.toIntOrNull() }
+    return when {
+        host.endsWith(".ts.net") -> "Tailscale name, works anywhere"
+        parts.size == 4 && parts[0] == 100 && parts[1] in 64..127 -> "Tailscale, works anywhere"
+        host.endsWith(".local") -> "Same Wi-Fi"
+        parts.size == 4 && (parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && parts[1] in 16..31)) -> "Same Wi-Fi, or a VPN"
+        else -> "Another network"
+    }
+}
+
+/** The addresses the phone tries for the Mac, and a field to add one, such as its Tailscale name. */
+@Composable
+private fun AddressSection() {
+    val theme = LocalTheme.current
+    val model = LocalModel.current
+    val mac by model.store.mac.collectAsState()
+    var adding by remember { mutableStateOf("") }
+    val paired = mac ?: return
+    val anywhere = (paired.hosts + paired.extra).any { addressKind(it).contains("anywhere") }
+    ESection(
+        "Reaching your Mac",
+        if (anywhere) "Your phone can reach your Mac from anywhere while Tailscale is on, on both."
+        else "Your phone reaches your Mac on the same Wi-Fi. To connect from anywhere, install Tailscale on your Mac and this phone and sign in to both; your phone learns the new address the next time it connects at home, or type it below.",
+    ) {
+        paired.hosts.forEachIndexed { i, host ->
+            if (i > 0) Divider()
+            ERow(host, addressKind(host) + " · from your Mac")
+        }
+        paired.extra.forEach { host ->
+            Divider()
+            ERow(host, addressKind(host) + " · added here") {
+                IconButton(androidx.compose.material.icons.Icons.Rounded.RemoveCircleOutline, "Remove $host", theme.danger) {
+                    model.setExtraAddresses(paired.extra - host)
+                }
+            }
+        }
+        Divider()
+        Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            EField(adding, { adding = it.trim() }, "Add an address, such as mac.tail1234.ts.net", Modifier.weight(1f))
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            EButton("Add", {
+                model.setExtraAddresses(paired.extra + adding)
+                model.notice("Added. EditR tries every address at once.")
+                adding = ""
+            }, kind = ButtonKind.Primary, enabled = adding.isNotBlank())
+        }
     }
 }

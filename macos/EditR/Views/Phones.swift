@@ -28,6 +28,7 @@ struct PhoneSettings: View {
           "Install EditR on your Android phone, then pair it here. Phones connect to this Mac directly over your network, with keys only your Mac and phone know, and only while EditR is open. Turn on Show EditR in Menu Bar in General to keep your phone connected after closing the window."
         )
       }
+      AwayFromHome(server: server)
       ForEach(server.devices) { device in
         PhoneRow(server: server, device: device, online: server.connected.contains(device.id), level: level(device)) {
           removing = device
@@ -196,5 +197,57 @@ private struct PairingSheet: View {
       let cg = CIContext().createCGImage(output, from: output.extent)
     else { return nil }
     return NSImage(cgImage: cg, size: NSSize(width: output.extent.width, height: output.extent.height))
+  }
+}
+
+/// Whether phones can reach this Mac away from home, through Tailscale or another VPN.
+private struct AwayFromHome: View {
+  @ObservedObject var server: CompanionServer
+  var body: some View {
+    Section {
+      let tailscale = server.remote.filter(\.tailscale)
+      if let first = tailscale.first {
+        Label {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Phones can reach this Mac from anywhere through Tailscale")
+            Text(([server.tailscaleName].compactMap { $0 } + [first.address]).joined(separator: " · "))
+              .editrFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+          }
+        } icon: {
+          Image(systemName: "globe").foregroundStyle(.green)
+        }
+      } else if let vpn = server.remote.first {
+        Label {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("A VPN is on: phones on the same VPN can reach this Mac")
+            Text(vpn.address).editrFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+          }
+        } icon: {
+          Image(systemName: "network").foregroundStyle(.blue)
+        }
+      } else {
+        Label {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Phones connect on the same Wi-Fi")
+            Text("To connect from anywhere, install Tailscale on this Mac and your phone and sign in to both.")
+              .editrFont(.caption).foregroundStyle(.secondary)
+          }
+        } icon: {
+          Image(systemName: "wifi").foregroundStyle(.secondary)
+        }
+      }
+    } header: {
+      Text("Away from home")
+    } footer: {
+      Text(
+        "Paired phones learn this Mac's addresses each time they connect, so once they've connected at home with Tailscale on, they find it anywhere. You can also type an address on the phone in Settings › Your Mac. Your Mac must be awake with EditR open."
+      )
+    }
+    .task {
+      while !Task.isCancelled {
+        await server.refreshRemote()
+        try? await Task.sleep(for: .seconds(10))
+      }
+    }
   }
 }

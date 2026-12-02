@@ -39,6 +39,14 @@ class CompanionTest {
     }
 
     @Test
+    fun knowsWhichAddressesWorkAwayFromHome() {
+        val anywhere = listOf("100.101.1.2", "studio.tail1234.ts.net")
+        anywhere.forEach { assertEquals(true, com.editr.android.ui.addressKind(it).contains("anywhere")) }
+        val home = listOf("192.168.1.20", "studio.local", "100.200.1.1")
+        home.forEach { assertEquals(false, com.editr.android.ui.addressKind(it).contains("anywhere")) }
+    }
+
+    @Test
     fun summariesReadAsPlainWords() {
         assertEquals(
             "Mara is a surgeon at Harbour Hospital.",

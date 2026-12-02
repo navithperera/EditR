@@ -379,9 +379,12 @@ import Security
         devices[i].name = String(name.prefix(60))
         saveDevices()
       }
+      // Every address the phone may use, so it learns new ones, such as Tailscale's, when it connects.
+      await refreshRemote()
       return [
         "protocol": JSON(Self.protocolVersion), "mac": JSON(Host.current().localizedName ?? "Mac"),
         "vault": JSON(brain.vault?.name), "device": settings(device), "style": style(),
+        "addresses": .array(Self.addresses().map(JSON.string)),
       ]
     case "home":
       let notes = try await engine(["notes", "list"], device).array ?? []
@@ -718,10 +721,20 @@ import Security
     ]
     return c.string
   }
-  /// This Mac's local name and IPv4 addresses, for phones that can't find it by Bonjour.
+  /// This Mac's local name and IPv4 addresses, for phones that can't find it by Bonjour. Addresses
+  /// that work away from home (Tailscale's or another VPN's) come last, after the local ones.
   static func addresses() -> [String] {
     var result: [String] = []
     if let local = Host.current().names.first(where: { $0.hasSuffix(".local") }) { result.append(local) }
+    for (address, _) in interfaces() where !result.contains(address) { result.append(address) }
+    for remote in remoteAddresses() where !result.contains(remote.address) { result.append(remote.address) }
+    if let name = tailscaleName, !result.contains(name) { result.append(name) }
+    return result
+  }
+
+  /// IPv4 addresses with their interface, such as ("192.168.1.20", "en0") or ("100.101.102.103", "utun4").
+  nonisolated static func interfaces() -> [(address: String, interface: String)] {
+    var result: [(String, String)] = []
     var list: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&list) == 0, let first = list else { return result }
     defer { freeifaddrs(list) }
@@ -733,10 +746,57 @@ import Security
       var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
       if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
         let text = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        if !result.contains(text) { result.append(text) }
+        let name = String(cString: entry.pointee.ifa_name)
+        if !result.contains(where: { $0.0 == text }) { result.append((text, name)) }
       }
     }
     return result
+  }
+
+  /// An address phones can use away from home: Tailscale's, or another VPN tunnel's.
+  struct RemoteAddress: Equatable {
+    let address: String
+    let tailscale: Bool
+  }
+  /// Tailscale gives each device an address in 100.64.0.0/10 on a tunnel (utun) interface; any
+  /// other address on a tunnel interface belongs to some other VPN.
+  nonisolated static func remoteAddresses(_ list: [(address: String, interface: String)] = interfaces()) -> [RemoteAddress] {
+    list.filter { $0.interface.hasPrefix("utun") }.map { entry in
+      let parts = entry.address.split(separator: ".").compactMap { Int($0) }
+      let tailscale = parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1])
+      return RemoteAddress(address: entry.address, tailscale: tailscale)
+    }
+  }
+  /// This Mac's Tailscale name (MagicDNS), such as "studio.tail1234.ts.net", once looked up.
+  @Published private(set) var tailscaleName: String?
+  /// Away-from-home addresses, refreshed when Settings › Phones opens and when a phone connects.
+  @Published private(set) var remote: [RemoteAddress] = []
+  static var tailscaleName: String? { MainActor.assumeIsolated { Brain.shared.companion.tailscaleName } }
+
+  /// Look up Tailscale's name for this Mac with its command-line tool, when Tailscale is installed.
+  func refreshRemote() async {
+    remote = Self.remoteAddresses()
+    guard remote.contains(where: \.tailscale) else {
+      tailscaleName = nil
+      return
+    }
+    let tools = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"]
+    guard let tool = tools.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
+    tailscaleName = await Task.detached { () -> String? in
+      let p = Process()
+      p.executableURL = URL(fileURLWithPath: tool)
+      p.arguments = ["status", "--json", "--peers=false"]
+      let out = Pipe()
+      p.standardOutput = out
+      p.standardError = FileHandle.nullDevice
+      guard (try? p.run()) != nil else { return nil }
+      let data = out.fileHandleForReading.readDataToEndOfFile()
+      p.waitUntilExit()
+      guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let me = json["Self"] as? [String: Any], let name = me["DNSName"] as? String, !name.isEmpty
+      else { return nil }
+      return name.hasSuffix(".") ? String(name.dropLast()) : name
+    }.value
   }
 
   private func pair(_ request: JSON, _ p: JSON, _ session: Session) {

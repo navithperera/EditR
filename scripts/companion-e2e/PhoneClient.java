@@ -150,6 +150,7 @@ public class PhoneClient {
 
     String hello = c.call("hello", "{}");
     check(hello.contains("\"protocol\":1") && hello.contains("\"changes\":\"suggest\""), "hello returns protocol 1 and this phone's settings");
+    check(hello.contains("\"addresses\":[\""), "hello lists the Mac's addresses, so the phone learns new ones");
     String home = c.call("home", "{}");
     check(home.contains("\"notes\""), "home counts memories");
     String notes = c.call("notes.list", "{}");
@@ -199,7 +200,7 @@ public class PhoneClient {
         if (e != null && e.contains("\"event\":\"chat\"") && e.contains("Hello from the phone") && e.contains("\"sender\":\"You\"")) echoed = true;
         else if (e != null && !e.contains("\"event\":\"chat")) c.events.add(e);
       }
-      check(echoed, "the Mac sends the post back to the phone");
+      check(echoed, "the Mac sends the post back to the phone" + (echoed ? "" : " (said: " + said + ")"));
       String chat = quote(chatId.group(1));
       String members = c.call("chat.members", "{\"chat\":" + chat + "}");
       check(members.contains("\"kinds\"") && members.contains("\"people\""), "chat.members lists who is in the chat and which AIs can join");
@@ -255,7 +256,7 @@ public class PhoneClient {
       s.update(("editr-answer|" + codexId + "|deny|" + note).getBytes());
       String sig = Base64.getEncoder().encodeToString(s.sign());
       String forged = c.call("requests.answer", "{\"id\":" + quote(codexId) + ",\"allow\":true,\"note\":" + quote(note) + ",\"signature\":" + quote(sig) + "}");
-      check(forged.contains("wasn't confirmed"), "a Deny signature can't be replayed as an Allow");
+      check(forged.contains("wasn't confirmed"), "a Deny signature can't be replayed as an Allow" + (forged.contains("wasn't confirmed") ? "" : ": " + forged));
       String denied = c.call("requests.answer", "{\"id\":" + quote(codexId) + ",\"allow\":false,\"note\":" + quote(note) + ",\"signature\":" + quote(sig) + "}");
       check(denied.contains("\"answered\":true"), "a signed Deny with a note is accepted");
       String out = "";

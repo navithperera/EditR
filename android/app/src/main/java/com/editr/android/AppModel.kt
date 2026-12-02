@@ -17,6 +17,7 @@ import com.editr.android.data.Proposal
 import com.editr.android.data.SavedChat
 import com.editr.android.data.Store
 import com.editr.android.data.objects
+import com.editr.android.data.strings
 import com.editr.android.net.Companion
 import com.editr.android.net.Keys
 import com.editr.android.net.Link
@@ -153,6 +154,11 @@ class AppModel(val app: Application) {
         macStyle.value = style
         store.macStyle = style
         macName.value = o.optString("mac")
+        // Learn the Mac's addresses, including ones for away from home, such as Tailscale's.
+        val reported = o.optJSONArray("addresses").strings().filter { it.isNotBlank() }
+        store.mac.value?.let { mac ->
+            if (reported.isNotEmpty() && reported != mac.hosts) store.savePairing(mac.copy(hosts = reported))
+        }
         refreshAll()
     }
 
@@ -352,6 +358,14 @@ class AppModel(val app: Application) {
         store.savePairing(mac)
         device.value = DeviceSettings.from(settings)
         macName.value = mac.name
+        companion.start()
+    }
+
+    /** Add or remove an address typed on the phone, such as the Mac's Tailscale name. */
+    fun setExtraAddresses(list: List<String>) {
+        val mac = store.mac.value ?: return
+        store.savePairing(mac.copy(extra = list.map { it.trim() }.filter { it.isNotEmpty() }.distinct()))
+        companion.stop()
         companion.start()
     }
 

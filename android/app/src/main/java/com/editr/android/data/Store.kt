@@ -80,14 +80,14 @@ class Store(context: Context) {
             val o = JSONObject(raw)
             PairedMac(
                 o.getString("name"), o.getString("fingerprint"), o.optJSONArray("hosts").strings(),
-                o.getInt("port"), o.getString("deviceId"),
+                o.getInt("port"), o.getString("deviceId"), o.optJSONArray("extra").strings(),
             )
         }.getOrNull()
     }
 
     fun savePairing(mac: PairedMac) {
         val o = JSONObject().put("name", mac.name).put("fingerprint", mac.fingerprint).put("hosts", JSONArray(mac.hosts))
-            .put("port", mac.port).put("deviceId", mac.deviceId)
+            .put("port", mac.port).put("deviceId", mac.deviceId).put("extra", JSONArray(mac.extra))
         prefs.edit().putString("mac", o.toString()).apply()
         _mac.value = mac
     }

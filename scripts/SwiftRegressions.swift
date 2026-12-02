@@ -15,6 +15,15 @@ import SwiftUI
     precondition(CompanionServer.verify(allowed, signature: signature, key: phoneKey))
     precondition(!CompanionServer.verify("editr-answer|r1|deny|", signature: signature, key: phoneKey))
     precondition(!CompanionServer.verify(allowed, signature: signature, key: P256.Signing.PrivateKey().publicKey.x963Representation.base64EncodedString()))
+    // Away from home: Tailscale's addresses are 100.64.0.0/10 on a tunnel; other tunnels are some VPN.
+    let remote = CompanionServer.remoteAddresses([
+      (address: "100.101.1.2", interface: "utun3"), (address: "10.8.0.2", interface: "utun5"),
+      (address: "192.168.1.20", interface: "en0"), (address: "100.200.1.1", interface: "utun6"),
+    ])
+    precondition(remote == [
+      .init(address: "100.101.1.2", tailscale: true), .init(address: "10.8.0.2", tailscale: false),
+      .init(address: "100.200.1.1", tailscale: false),
+    ])
     typealias Organizer = MemoryOrganizerService
     precondition(Organizer.sentences("Captained Team 7 in March. We built a model and placed second.") == 2)
     precondition(Organizer.sentences("Uses Vim. Yes.") == 0)
