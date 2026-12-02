@@ -78,7 +78,9 @@ public class PhoneClient {
           String message = text.toString();
           text.setLength(0);
           Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(message);
-          if (message.startsWith("{\"event\"") || !id.find()) events.add(message);
+          // Key order isn't fixed, so an event can start with "data" and hold a post's "id":
+          // anything with an "event" key is an event, never a reply.
+          if (message.contains("\"event\":\"") || !id.find()) events.add(message);
           else {
             CompletableFuture<String> f = pending.remove(Integer.parseInt(id.group(1)));
             if (f != null) f.complete(message);
@@ -200,12 +202,18 @@ public class PhoneClient {
       String said = c.call("chat.say", "{\"chat\":" + quote(chatId.group(1)) + ",\"text\":\"Hello from the phone\"}");
       check(said.contains("\"posted\":true"), "chat.say posts as the owner");
       boolean echoed = false;
+      StringBuilder seen = new StringBuilder();
       long chatUntil = System.currentTimeMillis() + 15_000;
+      java.util.List<String> other = new java.util.ArrayList<>();
       while (!echoed && System.currentTimeMillis() < chatUntil) {
         String e = c.events.poll(500, TimeUnit.MILLISECONDS);
-        if (e != null && e.contains("\"event\":\"chat\"") && e.contains("Hello from the phone") && e.contains("\"sender\":\"You\"")) echoed = true;
-        else if (e != null && !e.contains("\"event\":\"chat")) c.events.add(e);
+        if (e == null) continue;
+        if (e.contains("\"event\":\"chat\"") && e.contains("Hello from the phone") && e.contains("\"sender\":\"You\"")) echoed = true;
+        else if (e.contains("\"event\":\"chat")) seen.append("\n    ").append(e, 0, Math.min(220, e.length()));
+        else other.add(e);
       }
+      c.events.addAll(other);
+      if (!echoed) System.out.println("  chat events seen:" + seen);
       check(echoed, "the Mac sends the post back to the phone" + (echoed ? "" : " (said: " + said + ")"));
       String chat = quote(chatId.group(1));
       String members = c.call("chat.members", "{\"chat\":" + chat + "}");
@@ -251,8 +259,12 @@ public class PhoneClient {
     while (codexId == null && System.currentTimeMillis() < codexUntil) {
       String e = c.events.poll(1, TimeUnit.SECONDS);
       if (e == null || !e.contains("\"event\":\"requests\"") || !e.contains("\"app\":\"codex\"")) continue;
-      Matcher m = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(e);
-      if (m.find()) codexId = m.group(1);
+      // The list can still hold Claude's request too: take the id from Codex's own entry.
+      Matcher entry = Pattern.compile("\\{[^{}]*\"app\":\"codex\"[^{}]*\\}").matcher(e);
+      if (entry.find()) {
+        Matcher m = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(entry.group());
+        if (m.find()) codexId = m.group(1);
+      }
     }
     check(codexId != null, "a Codex request reaches the phone");
     if (codexId != null) {
