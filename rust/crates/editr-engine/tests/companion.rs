@@ -107,3 +107,45 @@ fn phone_atlas_hides_links_and_sections_of_hidden_notes() {
             .contains("knowledge/diary.md")
     );
 }
+
+/// A phone's batched reads and one-run snapshot follow its access level like each command alone.
+#[test]
+fn batched_reads_and_snapshot_hide_what_the_phone_cant_see() {
+    let v = Vault::open("search", "direct");
+    v.write(
+        "knowledge/diary.md",
+        "---\ntitle: Diary\nsensitivity: private\n---\n# Diary\n\n## Thoughts\n\n- A private thought. _(user)_\n\nSee [[health]].\n",
+    );
+    call("sync", json!({}));
+    call(
+        "access set",
+        json!({"client": "device:test-phone", "level": "personal"}),
+    );
+    let many = call(
+        "notes read-many",
+        json!({"paths": r#"["knowledge/health.md", "knowledge/diary.md", "knowledge/missing.md"]"#,
+               "_client": "device:test-phone"}),
+    );
+    let read = many.as_array().expect("a list of notes");
+    assert_eq!(read.len(), 1, "{many}");
+    assert_eq!(read[0]["path"], "knowledge/health.md");
+    assert_eq!(
+        read[0]["raw"],
+        call(
+            "notes read",
+            json!({"path": "knowledge/health.md", "_client": "device:test-phone"})
+        )["raw"]
+    );
+    let snapshot = call("snapshot", json!({"_client": "device:test-phone"}));
+    for part in ["notes", "map", "links", "sections"] {
+        assert!(snapshot.get(part).is_some(), "{part} missing: {snapshot}");
+    }
+    assert!(!snapshot.to_string().contains("diary"), "{snapshot}");
+    assert!(
+        snapshot["notes"]
+            .to_string()
+            .contains("knowledge/health.md")
+    );
+    let owner = call("snapshot", json!({}));
+    assert!(owner["links"].to_string().contains("knowledge/diary.md"));
+}

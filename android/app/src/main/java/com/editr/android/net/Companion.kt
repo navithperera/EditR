@@ -139,6 +139,8 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem
     @Volatile private var channel: Channel? = null
+    /** The address the last connection used. */
+    @Volatile private var lastGood: Pair<String, Int>? = null
     private var loop: Job? = null
     private val found = ConcurrentHashMap<String, FoundMac>()
     private var discovery: NsdManager.DiscoveryListener? = null
@@ -202,12 +204,21 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
             _problem.value = "Looking for your Mac on this network…"
             return null
         }
+        // The address that worked last time goes first; the others start a moment later, so a
+        // reconnect usually opens one connection instead of one per address.
+        val last = lastGood
+        val ordered = candidates.sortedBy { if (it == last) 0 else 1 }
         val winner = CompletableDeferred<Channel?>()
         val lock = Any()
-        var left = candidates.size
+        var left = ordered.size
         var impostor: String? = null
-        val attempts = candidates.map { (host, port) ->
+        val attempts = ordered.mapIndexed { i, (host, port) ->
             scope.launch {
+                if (i > 0 && ordered[0] == last) delay(500)
+                if (winner.isCompleted) {
+                    synchronized(lock) { left -= 1 }
+                    return@launch
+                }
                 val trust = MacTrust(mac.fingerprint)
                 val ch = Channel()
                 val socket = client(trust).newWebSocket(Request.Builder().url("wss://${hostForUrl(host)}:$port/").build(), ch)
@@ -217,6 +228,7 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
                     if (ok && !winner.isCompleted) {
                         ch.onEvent = { name, data -> _events.tryEmit(name to data) }
                         ch.onClosed = onClosed
+                        lastGood = host to port
                         winner.complete(ch)
                         return@launch
                     }

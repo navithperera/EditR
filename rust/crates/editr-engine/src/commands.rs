@@ -219,6 +219,78 @@ fn section_text(raw: &str, name: &str) -> Result<String> {
     ensure!(!out.is_empty(), "No section named {name}");
     Ok(out)
 }
+/// Links between notes, without those touching a note the client can't see: such a link would
+/// reveal that the note exists.
+fn visible_links(s: &Store, access: &crate::access::Access) -> Result<Value> {
+    let mut links = crate::atlas::links(s)?;
+    if access.restricted()
+        && let Value::Array(pairs) = &mut links
+    {
+        pairs.retain(|pair| {
+            pair.as_array().is_some_and(|ends| {
+                ends.iter()
+                    .all(|end| end.as_str().is_some_and(|p| access.sees(p)))
+            })
+        });
+    }
+    Ok(links)
+}
+
+/// A note as a client may read it: filtered to its access level and shaped by its detail level.
+fn read_note(
+    s: &Store,
+    access: &crate::access::Access,
+    p: &str,
+    section_name: Option<&str>,
+    client: Option<&str>,
+) -> Result<Value> {
+    s.note_path(p)?;
+    let raw = s.raw(p)?.context("Note missing")?;
+    let raw = access.filter(p, &raw).context("Note missing")?;
+    let detail = crate::detail::level(&s.config, client);
+    // The source passages behind the statements this client can see, for full detail.
+    let sources = || -> Result<Value> {
+        let keys: BTreeSet<String> = raw.lines().map(editr_core::provenance::key).collect();
+        let mut records = s.provenance(p)?;
+        records.retain(|r| keys.contains(&r.key));
+        Ok(json!(records))
+    };
+    if let Some(name) = section_name {
+        let text = section_text(&raw, name)?;
+        return Ok(match detail {
+            "brief" => json!({"path": p, "section": name, "detail": detail,
+                "text": crate::detail::brief(&text)}),
+            "full" => json!({"path": p, "section": name, "detail": detail, "text": text,
+                "sources": sources()?}),
+            _ => json!({"path": p, "section": name, "text": text}),
+        });
+    }
+    if detail == "brief" {
+        return Ok(json!({"path": p, "detail": detail, "text": crate::detail::brief(&raw)}));
+    }
+    let (m, b) = parse(&raw)?;
+    let stem = Path::new(p)
+        .file_stem()
+        .and_then(|x| x.to_str())
+        .unwrap_or(p);
+    let full = p.trim_end_matches(".md");
+    let db = s.db()?;
+    let mut query = db.prepare(
+        "SELECT path,title,note_type,updated,summary,tags FROM notes
+        WHERE path != ?1 AND path IN (SELECT source FROM note_links WHERE target IN (?2, ?3))
+        ORDER BY updated DESC,path",
+    )?;
+    let backlinks = query
+        .query_map([p, stem, full], note_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut note = json!({"path":p,"raw":raw,"body":b,"frontmatter":m,"backlinks":backlinks});
+    if detail == "full" {
+        note["detail"] = json!(detail);
+        note["sources"] = sources()?;
+    }
+    Ok(note)
+}
+
 pub fn run(cmd: &str, a: &Value) -> Result<Value> {
     let mut s = Store::open(crate::support_directory()?)?;
     let opt = |k: &str| a.get(k).and_then(Value::as_str);
@@ -384,21 +456,15 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             "sections": if opt("include_links") == Some("true") { Some(crate::atlas::sections(&s)?) } else { None },
             "proposals":proposals(&s)?, "conflicts":s.conflicts()?, "revisions":timeline(&s,None,100)?,
             "dumps":crate::organize::dumps(&s)?})),
-        "atlas links" => {
-            // A link to or from a note a client can't see would reveal that the note exists.
-            let mut links = crate::atlas::links(&s)?;
-            if access.restricted()
-                && let Value::Array(pairs) = &mut links
-            {
-                pairs.retain(|pair| {
-                    pair.as_array().is_some_and(|ends| {
-                        ends.iter()
-                            .all(|end| end.as_str().is_some_and(|p| access.sees(p)))
-                    })
-                });
-            }
-            Ok(links)
-        }
+        "atlas links" => visible_links(&s, &access),
+        // Everything a phone's Home and Atlas show, in one run: the notes, the map, the links
+        // between notes and their topic sections, filtered like each command alone.
+        "snapshot" => Ok(json!({
+            "notes": listing(&s, None)?,
+            "map": crate::outline::map_read(&s)?,
+            "links": visible_links(&s, &access)?,
+            "sections": crate::atlas::sections(&s)?,
+        })),
         "atlas sections" => crate::atlas::sections(&s),
         "atlas create" => {
             crate::atlas::create(&s, path()?, req("title")?, req("content")?, opt("parent"))
@@ -471,54 +537,21 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             }
             Ok(json!({"raw":render(&meta,body)?}))
         }
-        "notes read" => {
-            let p = path()?;
-            s.note_path(p)?;
-            let raw = s.raw(p)?.context("Note missing")?;
-            let raw = access.filter(p, &raw).context("Note missing")?;
-            let detail = crate::detail::level(&s.config, opt("_client"));
-            // The source passages behind the statements this client can see, for full detail.
-            let sources = || -> Result<Value> {
-                let keys: BTreeSet<String> = raw.lines().map(editr_core::provenance::key).collect();
-                let mut records = s.provenance(p)?;
-                records.retain(|r| keys.contains(&r.key));
-                Ok(json!(records))
+        "notes read" => read_note(&s, &access, path()?, opt("section"), opt("_client")),
+        // Many notes in one run, for a phone's offline copy. Notes the client can't see, or that
+        // are gone, are left out rather than failing the batch.
+        "notes read-many" => {
+            let paths: Vec<String> = match a["paths"].as_str() {
+                Some(text) => serde_json::from_str(text)?,
+                None => serde_json::from_value(a["paths"].clone())?,
             };
-            if let Some(name) = opt("section") {
-                let text = section_text(&raw, name)?;
-                return Ok(match detail {
-                    "brief" => json!({"path": p, "section": name, "detail": detail,
-                        "text": crate::detail::brief(&text)}),
-                    "full" => json!({"path": p, "section": name, "detail": detail, "text": text,
-                        "sources": sources()?}),
-                    _ => json!({"path": p, "section": name, "text": text}),
-                });
-            }
-            if detail == "brief" {
-                return Ok(
-                    json!({"path": p, "detail": detail, "text": crate::detail::brief(&raw)}),
-                );
-            }
-            let (m, b) = parse(&raw)?;
-            let stem = Path::new(p)
-                .file_stem()
-                .and_then(|x| x.to_str())
-                .unwrap_or(p);
-            let full = p.trim_end_matches(".md");
-            let db = s.db()?;
-            let mut query = db.prepare("SELECT path,title,note_type,updated,summary,tags FROM notes
-                WHERE path != ?1 AND path IN (SELECT source FROM note_links WHERE target IN (?2, ?3))
-                ORDER BY updated DESC,path")?;
-            let backlinks = query
-                .query_map([p, stem, full], note_row)?
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut note =
-                json!({"path":p,"raw":raw,"body":b,"frontmatter":m,"backlinks":backlinks});
-            if detail == "full" {
-                note["detail"] = json!(detail);
-                note["sources"] = sources()?;
-            }
-            Ok(note)
+            ensure!(paths.len() <= 200, "Read at most 200 notes at a time");
+            Ok(json!(
+                paths
+                    .iter()
+                    .filter_map(|p| read_note(&s, &access, p, None, opt("_client")).ok())
+                    .collect::<Vec<_>>()
+            ))
         }
         "notes write" => s.user_write(
             path()?,

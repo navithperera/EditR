@@ -72,6 +72,7 @@ class AppModel(val app: Application) {
     private val read = mutableMapOf<String, Note>()
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val notices: SharedFlow<String> = _notices
+    private var vaultRefresh: kotlinx.coroutines.Job? = null
     /** Whether a screen of the app is showing; notifications only appear while it isn't. */
     @Volatile var foreground = false
 
@@ -124,7 +125,13 @@ class AppModel(val app: Application) {
             }
             "vault" -> {
                 read.clear()
-                launch { refreshMemories() }
+                // Changes often come several at a time, as when a note and its links are saved
+                // together: wait a moment and refresh once.
+                vaultRefresh?.cancel()
+                vaultRefresh = launch {
+                    kotlinx.coroutines.delay(400)
+                    refreshMemories()
+                }
             }
             "proposals" -> launch {
                 val before = proposals.value.map { it.id }.toSet()
@@ -170,6 +177,35 @@ class AppModel(val app: Application) {
     }
 
     suspend fun refreshMemories() {
+        // One request for Home and Atlas: the Mac runs its engine once for all of it.
+        val snap = try {
+            companion.call("snapshot") as JSONObject
+        } catch (e: RemoteError) {
+            if (e.message?.contains("doesn't know") != true) throw e
+            null
+        }
+        if (snap == null) return refreshOneByOne()
+        val list = snap.optJSONArray("notes") ?: JSONArray()
+        val rows = list.objects().map(NoteRow::from)
+        val h = JSONObject()
+            .put("notes", JSONObject(rows.groupingBy { it.type }.eachCount()))
+            .put("proposals", snap.optInt("proposals")).put("conflicts", snap.optInt("conflicts"))
+            .put("requests", snap.optInt("requests")).put("chats", snap.optInt("chats")).put("vault", snap.optString("vault"))
+        home.value = Home.from(h)
+        notes.value = rows
+        val tree = snap.optJSONArray("map") ?: JSONArray()
+        map.value = tree.objects().map(MapNode::from)
+        val links = JSONObject().put("links", snap.optJSONArray("links") ?: JSONArray()).put("sections", snap.optJSONArray("sections") ?: JSONArray())
+        atlas.value = AtlasData.from(links)
+        store.cache("home", h.toString())
+        store.cache("notes", list.toString())
+        store.cache("map", tree.toString())
+        store.cache("atlas", links.toString())
+        syncCopy(rows)
+    }
+
+    /** The same, one request per part, for a Mac running an older EditR. */
+    private suspend fun refreshOneByOne() {
         val h = companion.call("home") as JSONObject
         home.value = Home.from(h)
         store.cache("home", h.toString())
@@ -187,20 +223,31 @@ class AppModel(val app: Application) {
 
     /**
      * Bring the offline copy up to date with the Mac, which is always the original: fetch notes
-     * whose last-changed time differs from the copy's, and drop notes the Mac no longer has or
-     * no longer lets this phone see.
+     * whose last-changed time differs from the copy's, 50 to a request, and drop notes the Mac no
+     * longer has or no longer lets this phone see.
      */
     private suspend fun syncCopy(list: List<NoteRow>) {
         if (!store.settings.value.offline) return
         val index = store.copyIndex()
         val changed = list.filter { index[it.path] != it.updated }
         syncing.value = changed.size
-        for (row in changed) {
-            val o = companion.call("notes.read", JSONObject().put("path", row.path)) as JSONObject
-            store.cache("note:${row.path}", o.toString())
-            read[row.path] = Note.from(o)
-            index[row.path] = row.updated
-            syncing.value = syncing.value - 1
+        val updated = changed.associate { it.path to it.updated }
+        for (chunk in changed.chunked(50)) {
+            val batch = try {
+                (companion.call("notes.batch", JSONObject().put("paths", JSONArray(chunk.map { it.path })), 60_000) as? JSONArray).objects()
+            } catch (e: RemoteError) {
+                if (e.message?.contains("doesn't know") != true) throw e
+                chunk.map { companion.call("notes.read", JSONObject().put("path", it.path)) as JSONObject }
+            }
+            for (o in batch) {
+                val path = o.optString("path")
+                store.cache("note:$path", o.toString())
+                read[path] = Note.from(o)
+                updated[path]?.let { index[path] = it }
+            }
+            // Save as it goes, so a dropped connection doesn't fetch the same notes again.
+            store.saveCopyIndex(index)
+            syncing.value = (syncing.value - chunk.size).coerceAtLeast(0)
         }
         val present = list.map { it.path }.toSet()
         for (gone in index.keys - present) {

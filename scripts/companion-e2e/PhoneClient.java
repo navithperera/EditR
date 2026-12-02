@@ -158,6 +158,12 @@ public class PhoneClient {
     check(!notes.contains("knowledge/diary.md"), "a private note is hidden from a phone that sees personal memories");
     String read = c.call("notes.read", "{\"path\":\"knowledge/diary.md\"}");
     check(read.contains("\"error\""), "reading a private note is refused");
+    String snapshot = c.call("snapshot", "{}");
+    check(snapshot.contains("\"notes\"") && snapshot.contains("\"map\"") && snapshot.contains("\"links\"") && snapshot.contains("knowledge/health.md") && !snapshot.contains("diary"),
+      "snapshot returns notes, map and links in one request, without the private note");
+    String batch = c.call("notes.batch", "{\"paths\":[\"knowledge/health.md\",\"knowledge/diary.md\",\"profile/core.md\"]}");
+    check(batch.contains("knowledge/health.md") && batch.contains("profile/core.md") && !batch.contains("diary"),
+      "notes.batch reads several notes at once and leaves out the private one");
     String atlas = c.call("atlas", "{}");
     check(atlas.contains("\"links\"") && !atlas.contains("diary"), "atlas links and sections leave out the private note");
     String search = c.call("search", "{\"query\":\"private thought\"}");

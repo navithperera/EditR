@@ -395,6 +395,22 @@ import Security
         "conflicts": JSON(brain.conflicts.count), "requests": JSON(device.requests == "off" ? 0 : brain.permissions.pending.count),
         "chats": JSON(brain.chat.items.count), "vault": JSON(brain.vault?.name),
       ]
+    case "snapshot":
+      // Home and Atlas in one engine run: notes, map, links and sections, plus the Mac's counts.
+      var snap = try await engine(["snapshot"], device)
+      if case .object(var o) = snap {
+        o["proposals"] = JSON(brain.proposals.count)
+        o["conflicts"] = JSON(brain.conflicts.count)
+        o["requests"] = JSON(device.requests == "off" ? 0 : brain.permissions.pending.count)
+        o["chats"] = JSON(brain.chat.items.count)
+        o["vault"] = JSON(brain.vault?.name)
+        snap = .object(o)
+      }
+      return snap
+    case "notes.batch":
+      guard let paths = p["paths"]?.array?.compactMap(\.string), !paths.isEmpty else { return [] }
+      let list = String(decoding: JSON.array(paths.prefix(200).map(JSON.string)).data(), as: UTF8.self)
+      return try await engine(["notes", "read-many", "--paths", list], device)
     case "notes.list":
       return try await engine(["notes", "list"] + (p["type"]?.string.map { ["--type", $0] } ?? []), device)
     case "notes.read":
