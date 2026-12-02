@@ -189,7 +189,7 @@ fun RequestCard(r: PermissionRequest, compact: Boolean = false, more: Int = 0) {
                 )
             }
         } else {
-            T("Answer on your Mac. Answering from this phone is off in Settings › Phones.", TextKind.Footnote, color = theme.secondaryText)
+            T("Answer on your Mac. Answering from this phone is off in Settings › Devices.", TextKind.Footnote, color = theme.secondaryText)
             if (!compact && r.explanation == null && !r.explaining && device.requests != "off") {
                 EButton("Explain", { model.launch { model.explain(r.id) } }, kind = ButtonKind.Plain, icon = Icons.Rounded.Lightbulb)
             }

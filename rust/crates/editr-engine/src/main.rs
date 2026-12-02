@@ -1,3 +1,4 @@
+mod linked;
 mod mcp;
 mod permission_hook;
 mod wavr;

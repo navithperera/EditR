@@ -243,7 +243,7 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         attempts.forEach { it.cancel() }
         if (chosen == null) {
             _problem.value = impostor?.let { "Something at $it answered with a different key than your Mac. EditR didn't connect." }
-                ?: "Can't reach ${mac.name}. Is EditR open on your Mac, with phones turned on in Settings › Phones? Away from home, both need Tailscale on."
+                ?: "Can't reach ${mac.name}. Is EditR open on your Mac, with phones turned on in Settings › Devices? Away from home, both need Tailscale on."
         }
         return chosen
     }

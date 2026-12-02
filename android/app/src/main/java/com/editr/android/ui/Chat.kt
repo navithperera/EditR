@@ -64,7 +64,7 @@ fun ChatList() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (device.chat == "off") {
-            item { Empty("Chats are off for this phone", "Turn them on for this phone on your Mac in Settings › Phones.") }
+            item { Empty("Chats are off for this phone", "Turn them on for this phone on your Mac in Settings › Devices.") }
             return@LazyColumn
         }
         item {

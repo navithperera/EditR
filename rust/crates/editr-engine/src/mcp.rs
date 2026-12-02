@@ -22,6 +22,9 @@ struct Read {
     path: String,
     /// Return only this `## ` section, such as Academics or Relationships in profile/core.md.
     section: Option<String>,
+    /// Read the note from another Mac the owner has open in EditR, by the name
+    /// get_brain_overview gives under devices. Leave out for this Mac.
+    device: Option<String>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 struct Upsert {
@@ -207,6 +210,51 @@ async fn call(cmd: &'static str, mut args: Value, peer: &Peer<RoleServer>) -> Ca
         Err(e) => CallToolResult::error(vec![Content::text(e.to_string())]),
     }
 }
+/// This client's access level here, which the other Mac also applies (or lower).
+fn level_of(client: &str) -> String {
+    let level =
+        editr_core::storage::Store::open(editr_engine::support_directory().unwrap_or_default())
+            .and_then(|mut s| editr_engine::access::Access::client(&mut s, client))
+            .map(|a| a.level)
+            .unwrap_or(0);
+    editr_core::statement::LEVELS[level.min(2)].to_owned()
+}
+/// A tool's local result, joined with the other Mac's answer when the owner shares one.
+async fn with_linked(
+    cmd: &'static str,
+    args: Value,
+    peer: &Peer<RoleServer>,
+    method: &'static str,
+    params: Value,
+    join: fn(Value, &crate::linked::Answer) -> Value,
+) -> CallToolResult {
+    let local = call(cmd, args, peer).await;
+    if local.is_error == Some(true) {
+        return local;
+    }
+    let who = client(peer);
+    let answer = tokio::task::spawn_blocking(move || {
+        crate::linked::ask(
+            crate::linked::PORT,
+            method,
+            params,
+            &level_of(&who),
+            std::time::Duration::from_secs(25),
+        )
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(answer) = answer else { return local };
+    let text = local
+        .content
+        .first()
+        .and_then(|c| c.as_text())
+        .map(|t| t.text.clone())
+        .unwrap_or_default();
+    let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    CallToolResult::success(vec![Content::text(join(value, &answer).to_string())])
+}
 #[tool_router]
 impl Brain {
     #[tool(
@@ -239,7 +287,15 @@ impl Brain {
         description = "Call first in every conversation. Returns a short protocol, the owner's preferences and standing instructions to follow, and the memory map of every note and profile section. Read notes and sections on demand with read_note."
     )]
     async fn get_brain_overview(&self, peer: Peer<RoleServer>) -> CallToolResult {
-        call("overview", json!({}), &peer).await
+        with_linked(
+            "overview",
+            json!({}),
+            &peer,
+            "map",
+            json!({}),
+            crate::linked::overview,
+        )
+        .await
     }
     #[tool(
         description = "Search memories in profile/, projects/, knowledge/ and journal/. Returns matching statements, best first, each with its note path, section heading and line. Matches words, and meaning too when the owner has turned semantic search on. Optionally filter by note type (profile, project, knowledge, journal) and limit."
@@ -249,7 +305,16 @@ impl Brain {
         Parameters(a): Parameters<Search>,
         peer: Peer<RoleServer>,
     ) -> CallToolResult {
-        call("search", json!(a), &peer).await
+        let params = json!({"query": a.query, "note_type": a.note_type, "limit": a.limit});
+        with_linked(
+            "search",
+            json!(a),
+            &peer,
+            "search",
+            params,
+            crate::linked::search,
+        )
+        .await
     }
     #[tool(
         description = "Read a memory note by vault-relative path (for example knowledge/topic.md), including metadata and backlinks, or only one of its sections, such as section Academics of profile/core.md. The owner sets how much detail you get: brief (statements only), standard (the note as saved) or full (also each statement's source passages). Only profile/, projects/, knowledge/ and journal/ notes are readable."
@@ -259,7 +324,52 @@ impl Brain {
         Parameters(a): Parameters<Read>,
         peer: Peer<RoleServer>,
     ) -> CallToolResult {
-        call("notes read", json!(a), &peer).await
+        let Some(device) = a.device.clone().filter(|d| !d.trim().is_empty()) else {
+            return call(
+                "notes read",
+                json!({"path": a.path, "section": a.section}),
+                &peer,
+            )
+            .await;
+        };
+        let who = client(&peer);
+        let params = json!({"path": a.path, "section": a.section});
+        let answer = tokio::task::spawn_blocking(move || {
+            crate::linked::ask(
+                crate::linked::PORT,
+                "notes.read",
+                params,
+                &level_of(&who),
+                std::time::Duration::from_secs(25),
+            )
+        })
+        .await
+        .ok()
+        .flatten();
+        match answer {
+            // This Mac's own name reads here.
+            Some(answer) if answer.this.eq_ignore_ascii_case(device.trim()) => {
+                call(
+                    "notes read",
+                    json!({"path": a.path, "section": a.section}),
+                    &peer,
+                )
+                .await
+            }
+            Some(answer) if !answer.device.eq_ignore_ascii_case(device.trim()) => {
+                CallToolResult::error(vec![Content::text(format!(
+                    "The other Mac open now is {}. Leave device out to read this Mac's notes.",
+                    answer.device
+                ))])
+            }
+            Some(answer) => match crate::linked::note(answer) {
+                Ok(v) => CallToolResult::success(vec![Content::text(v.to_string())]),
+                Err(e) => CallToolResult::error(vec![Content::text(format!("{e:#}"))]),
+            },
+            None => CallToolResult::error(vec![Content::text(format!(
+                "{device} isn't open in EditR now, so only this Mac's notes can be read. Leave device out."
+            ))]),
+        }
     }
     #[tool(
         description = "Create or update a memory note or one of its sections. Approval Queue mode stages the change in _inbox/proposals/ for review. Leave base_sha256 out: the server checks the version itself."

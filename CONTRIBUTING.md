@@ -37,6 +37,7 @@ make verify
 | Android unit tests and debug APK | `make android` |
 | Install the Android app on a phone connected by USB | `make android-install` |
 | Phone connection end to end, without a phone (quit EditR first) | `scripts/companion-e2e.sh` |
+| Linked Macs and AIs reading both, with one Mac (quit EditR first) | `scripts/mac-link-e2e.sh` |
 | Redraw the Mac and Android icons from the logo's shapes | `swift scripts/make-icons.swift` |
 
 Open `macos/EditR.xcodeproj` and run the EditR scheme to debug the app.

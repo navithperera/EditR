@@ -128,7 +128,7 @@ data class SavedChat(val id: String, val title: String, val project: String, val
     }
 }
 
-/** What the owner lets this phone do, set on the Mac in Settings › Phones. */
+/** What the owner lets this phone do, set on the Mac in Settings › Devices. */
 data class DeviceSettings(
     val name: String = "",
     val changes: String = "suggest",

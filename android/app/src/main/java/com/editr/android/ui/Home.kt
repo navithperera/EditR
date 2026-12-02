@@ -142,7 +142,7 @@ fun HomeScreen() {
             T(
                 when (device.changes) {
                     "full" -> "This phone has full access: what you add or edit here is saved at once."
-                    "read" -> "This phone can read your memories. Change what it may do on your Mac in Settings › Phones."
+                    "read" -> "This phone can read your memories. Change what it may do on your Mac in Settings › Devices."
                     else -> "What you add or edit here waits for your approval on your Mac."
                 },
                 TextKind.Footnote, Modifier.padding(horizontal = 4.dp), color = theme.secondaryText,

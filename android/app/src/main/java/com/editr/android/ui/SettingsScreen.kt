@@ -139,7 +139,7 @@ fun SettingsScreen() {
         }
         ESection(
             "Your Mac",
-            "What this phone may do is set on your Mac, in Settings › Phones.",
+            "What this phone may do is set on your Mac, in Settings › Devices.",
         ) {
             ERow(macName.ifBlank { "Mac" }, if (link == Link.Online) "Connected" else "Not connected")
             Divider()
@@ -169,7 +169,7 @@ fun SettingsScreen() {
             title = { Text("Forget ${macName.ifBlank { "this Mac" }}?", style = theme.font(TextKind.Title3)) },
             text = {
                 Text(
-                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your Mac too, in Settings › Phones.",
+                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your Mac too, in Settings › Devices.",
                     style = theme.font(TextKind.Callout),
                 )
             },

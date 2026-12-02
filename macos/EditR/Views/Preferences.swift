@@ -12,7 +12,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "AI Changes"
     case .search: "Search"
     case .ais: "Connected AIs"
-    case .phones: "Phones"
+    case .phones: "Devices"
     case .dreamr: "DreamR"
     case .atlas: "Atlas"
     }
@@ -25,7 +25,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "checkmark.shield"
     case .search: "magnifyingglass"
     case .ais: "point.3.connected.trianglepath.dotted"
-    case .phones: "smartphone"
+    case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
     case .atlas: "globe"
     }

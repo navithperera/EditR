@@ -53,6 +53,13 @@ struct EditRApp: App {
       // Declared with SwiftUI so the menu survives SwiftUI rebuilding the menu bar.
       .commands { MemoryCommands() }
     Settings { AnyView(Preferences().environmentObject(Brain.shared).modifier(WindowTheme())) }
+    // Another Mac's memories, read live and never saved here.
+    WindowGroup("Other Mac", id: "otherMac", for: String.self) { $link in
+      if let link {
+        AnyView(OtherMacView(linkID: link).environmentObject(Brain.shared).modifier(WindowTheme()))
+      }
+    }
+    .defaultSize(width: 900, height: 600)
     MenuBarExtra(
       isInserted: Binding(
         get: { brain.showMenu },

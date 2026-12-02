@@ -23,6 +23,14 @@ pub fn request(room: &str, payload: Value) -> Result<Value> {
 /// Send one request to a port the EditR app opened, and return its JSON reply.
 #[cfg(target_os = "macos")]
 pub fn send(name: &str, payload: Value, wait: f64) -> Result<Value> {
+    match send_open(name, payload, wait)? {
+        Some(reply) => Ok(reply),
+        None => anyhow::bail!("{}", unreachable(name)),
+    }
+}
+/// Like `send`, but `None` when no app has that port open.
+#[cfg(target_os = "macos")]
+pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>> {
     use core_foundation_sys::{
         base::{CFRelease, CFTypeRef},
         data::{CFDataCreate, CFDataGetBytePtr, CFDataGetLength},
@@ -62,7 +70,7 @@ pub fn send(name: &str, payload: Value, wait: f64) -> Result<Value> {
         )?;
         let remote: CFTypeRef = CFMessagePortCreateRemote(null(), label.0.cast()).cast();
         if remote.is_null() {
-            anyhow::bail!("{}", unreachable(name));
+            return Ok(None);
         }
         let port = Owned(remote);
         let data = owned(CFDataCreate(null(), bytes.as_ptr(), bytes.len() as _).cast())?;
@@ -90,7 +98,7 @@ pub fn send(name: &str, payload: Value, wait: f64) -> Result<Value> {
             "{}",
             result["error"].as_str().unwrap_or("WavR unavailable")
         );
-        Ok(result)
+        Ok(Some(result))
     }
 }
 /// Why a room's port could not be opened. A sandboxed client is refused the lookup even when
@@ -133,6 +141,10 @@ pub fn request(_: &str, _: Value) -> Result<Value> {
 #[cfg(not(target_os = "macos"))]
 pub fn send(_: &str, _: Value, _: f64) -> Result<Value> {
     anyhow::bail!("EditR's app channel needs macOS")
+}
+#[cfg(not(target_os = "macos"))]
+pub fn send_open(_: &str, _: Value, _: f64) -> Result<Option<Value>> {
+    Ok(None)
 }
 
 #[cfg(all(test, target_os = "macos"))]

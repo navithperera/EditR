@@ -171,7 +171,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                 ECard(Modifier.fillMaxWidth()) {
                     T("On your Mac", TextKind.Headline)
                     Spacer(Modifier.height(6.dp))
-                    T("Open EditR, then Settings › Phones › Pair a Phone. A QR code and an eight-digit code appear.", TextKind.Callout, color = theme.secondaryText)
+                    T("Open EditR, then Settings › Devices › Pair a Phone or Mac. A QR code and an eight-digit code appear.", TextKind.Callout, color = theme.secondaryText)
                 }
                 Spacer(Modifier.height(24.dp))
                 EButton("Scan the QR code", { step = Step.Scan }, Modifier.fillMaxWidth(), ButtonKind.Primary, Icons.Rounded.QrCodeScanner)
@@ -234,7 +234,7 @@ private fun CodeEntry(start: (String, Int, String, String) -> Unit, cancel: () -
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         T("Enter the code", TextKind.Title)
-        T("Choose your Mac, then type the eight-digit code from Settings › Phones.", TextKind.Callout, color = theme.secondaryText)
+        T("Choose your Mac, then type the eight-digit code from Settings › Devices.", TextKind.Callout, color = theme.secondaryText)
         ESection("Macs on this network") {
             if (nearby.isEmpty()) {
                 ERow("Looking for EditR…", "Your Mac must be on the same Wi-Fi, with EditR open and Pair a Phone showing.")
@@ -267,7 +267,7 @@ private fun Scanner(found: (String) -> Unit, cancel: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         T("Scan the QR code", TextKind.Title)
         Spacer(Modifier.height(8.dp))
-        T("Point the camera at the code in Settings › Phones on your Mac.", TextKind.Callout, color = theme.secondaryText)
+        T("Point the camera at the code in Settings › Devices on your Mac.", TextKind.Callout, color = theme.secondaryText)
         Spacer(Modifier.height(20.dp))
         if (allowed) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(theme.cardRadius))) { CameraPreview(found) }

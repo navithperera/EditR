@@ -1,7 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Phones: pair Android phones and choose what each one may do.
+/// Settings › Devices: pair Android phones and choose what each one may do.
 struct PhoneSettings: View {
   @EnvironmentObject var brain: Brain
   @ObservedObject var server: CompanionServer
@@ -19,16 +19,17 @@ struct PhoneSettings: View {
         if !server.issue.isEmpty {
           Label(server.issue, systemImage: "exclamationmark.triangle").editrFont(.callout).foregroundStyle(.orange)
         }
-        Button("Pair a Phone…", systemImage: "qrcode") {
+        Button("Pair a Phone or Mac…", systemImage: "qrcode") {
           server.beginPairing()
           pairing = true
         }
       } footer: {
         Text(
-          "Install EditR on your Android phone, then pair it here. Phones connect to this Mac directly over your network, with keys only your Mac and phone know, and only while EditR is open. Turn on Show EditR in Menu Bar in General to keep your phone connected after closing the window."
+          "Install EditR on your Android phone, or open EditR on another Mac, then pair it here. Phones connect to this Mac directly over your network, with keys only your Mac and phone know, and only while EditR is open. Turn on Show EditR in Menu Bar in General to keep your phone connected after closing the window."
         )
       }
       AwayFromHome(server: server)
+      OtherMacsSection(links: brain.macLinks)
       ForEach(server.devices) { device in
         PhoneRow(server: server, device: device, online: server.connected.contains(device.id), level: level(device)) {
           removing = device
@@ -71,6 +72,17 @@ private struct PhoneRow: View {
   let remove: () -> Void
   var body: some View {
     Section {
+      if device.isMac {
+        Picker("Can see", selection: Binding(get: { level }, set: { new in Task { await server.setLevel(device, new) } })) {
+          Text("Normal memories").tag("normal")
+          Text("Normal and personal").tag("personal")
+          Text("Everything, including private").tag("private")
+        }
+        HStack {
+          Spacer()
+          Button("Remove Mac…", systemImage: "trash", role: .destructive, action: remove)
+        }
+      } else {
       Picker("Memory changes", selection: binding(\.changes)) {
         Text("Read only").tag("read")
         Text("Suggest, for my review").tag("suggest")
@@ -96,9 +108,11 @@ private struct PhoneRow: View {
         Spacer()
         Button("Remove Phone…", systemImage: "trash", role: .destructive, action: remove)
       }
+      }
     } header: {
       HStack(spacing: 8) {
         Circle().fill(online ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
+        Image(systemName: device.isMac ? "laptopcomputer" : "smartphone").foregroundStyle(.secondary)
         Text(device.name)
         if !device.model.isEmpty && device.model != device.name {
           Text(device.model).foregroundStyle(.secondary)
@@ -112,6 +126,9 @@ private struct PhoneRow: View {
     }
   }
   private var footer: String {
+    if device.isMac {
+      return "\(device.name) can see and copy this Mac's memories up to this level. It can't change anything here. To let it replace its memories with this Mac's, choose Everything, including private."
+    }
     var parts: [String] = []
     switch device.changes {
     case "read": parts.append("Memories added or edited on this phone are refused.")
@@ -160,14 +177,15 @@ private struct PairingSheet: View {
           }.keyboardShortcut(.defaultAction).disabled(confirming)
         }
       } else if let pairing = server.pairing, let link = server.pairingLink {
-        Text("Pair a Phone").editrFont(.title2)
-        Text("In EditR on your phone, choose Pair with Mac and scan this code.").foregroundStyle(.secondary)
+        Text("Pair a Phone or Mac").editrFont(.title2)
+        Text("In EditR on your phone, scan this code. On another Mac, choose Connect to Another Mac in Settings › Devices and enter the code below.")
+          .foregroundStyle(.secondary).multilineTextAlignment(.center)
         if let image = Self.qr(link) {
           Image(nsImage: image).interpolation(.none).resizable().frame(width: 220, height: 220)
             .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 12))
         }
         VStack(spacing: 4) {
-          Text("Or enter this code on the phone").editrFont(.caption).foregroundStyle(.secondary)
+          Text("Or enter this code").editrFont(.caption).foregroundStyle(.secondary)
           Text(pairing.code.prefix(4) + " " + pairing.code.suffix(4))
             .font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
         }
@@ -180,7 +198,7 @@ private struct PairingSheet: View {
       } else if server.pairing == nil && !confirming {
         Image(systemName: "xmark.shield").font(.system(size: 36)).foregroundStyle(.secondary)
         Text("Pairing closed").editrFont(.title2)
-        Text("Too many wrong codes were tried. Choose Pair a Phone again for a new code.")
+        Text("Too many wrong codes were tried. Choose Pair a Phone or Mac again for a new code.")
           .foregroundStyle(.secondary).multilineTextAlignment(.center)
         Button("Close") { done() }.keyboardShortcut(.defaultAction)
       } else {

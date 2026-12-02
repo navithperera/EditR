@@ -9,7 +9,7 @@ import Security
 /// answer AI apps' permission requests through this Mac.
 ///
 /// Phones connect over TLS 1.3 with a WebSocket on top. Both sides pin each other's key: the
-/// Mac accepts only phones paired in Settings › Phones, and a phone trusts only the Mac key it
+/// Mac accepts only phones paired in Settings › Devices, and a phone trusts only the Mac key it
 /// saw when pairing. The Mac's identity and the list of phones live in Application Support,
 /// never in the memory folder. Everything a phone reads goes through the engine as the client
 /// `device:<id>`, so the access level the owner set filters it like any connected AI.
@@ -33,6 +33,9 @@ import Security
     var chat = "post"
     /// off, see or answer.
     var requests = "answer"
+    /// "mac" for another Mac connected to this one; nil for a phone (devices paired before Macs could).
+    var kind: String? = nil
+    var isMac: Bool { kind == "mac" }
     var client: String { "device:\(id)" }
   }
   struct Pairing: Equatable {
@@ -46,6 +49,7 @@ import Security
       let session: ObjectIdentifier
       let request: JSON
       let name, model, fingerprint, answerKey, number: String
+      var isMac = false
     }
   }
 
@@ -162,7 +166,7 @@ import Security
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12.path)
   }
 
-  static func fingerprint(_ cert: SecCertificate) -> String {
+  nonisolated static func fingerprint(_ cert: SecCertificate) -> String {
     SHA256.hash(data: SecCertificateCopyData(cert) as Data).map { String(format: "%02x", $0) }.joined()
   }
   /// The number both screens show while pairing. A phone talking to an impostor, or an impostor
@@ -198,6 +202,19 @@ import Security
       }
     }
   }
+  /// This Mac's identity and its fingerprint, loaded (or made) without starting the listener:
+  /// used to connect to another Mac.
+  func ownIdentity() async throws -> (SecIdentity, String) {
+    if identity == nil {
+      let id = try await Self.loadIdentity()
+      identity = id
+      var cert: SecCertificate?
+      SecIdentityCopyCertificate(id, &cert)
+      macFingerprint = cert.map(Self.fingerprint) ?? ""
+    }
+    return (identity!, macFingerprint)
+  }
+
   private func stop() {
     listener?.cancel()
     listener = nil
@@ -349,14 +366,20 @@ import Security
       if method == "pair" { pair(request, params, session) } else { fail(request, "This phone isn't paired with this Mac.", to: connection) }
       return
     }
+    let cap = params["cap"]?.string.flatMap { ["normal", "personal", "private"].contains($0) ? $0 : nil }
     Task {
       do {
-        reply(request, try await answer(method, params, device, session), to: connection)
+        let result = try await Self.$cap.withValue(cap) { try await answer(method, params, device, session) }
+        reply(request, result, to: connection)
       } catch {
         fail(request, error.localizedDescription, to: connection)
       }
     }
   }
+
+  /// The access level another Mac asked for on behalf of one of its AIs: lowers what this
+  /// request sees, never raises it (the engine's `_cap`).
+  @TaskLocal static var cap: String?
 
   private struct Refused: LocalizedError {
     let errorDescription: String?
@@ -365,7 +388,8 @@ import Security
 
   private func engine(_ args: [String], _ device: Device, input: String? = nil) async throws -> JSON {
     let brain = Brain.shared
-    return try await brain.engine.run(args + ["--_client", device.client] + brain.guardArgs, input: input, as: JSON.self)
+    let cap = Self.cap.map { ["--_cap", $0] } ?? []
+    return try await brain.engine.run(args + ["--_client", device.client] + cap + brain.guardArgs, input: input, as: JSON.self)
   }
 
   private func answer(_ method: String, _ p: JSON, _ device: Device, _ session: Session) async throws -> JSON {
@@ -415,10 +439,12 @@ import Security
       return try await engine(["notes", "list"] + (p["type"]?.string.map { ["--type", $0] } ?? []), device)
     case "notes.read":
       guard let path = p["path"]?.string else { throw Refused("Choose a note.") }
-      return try await engine(["notes", "read", "--path", path], device)
+      return try await engine(["notes", "read", "--path", path] + (p["section"]?.string.map { ["--section", $0] } ?? []), device)
     case "search":
       guard let query = p["query"]?.string, !query.isEmpty else { return [] }
-      return try await engine(["search", "--query", query, "--limit", "30"], device)
+      let limit = min(max(p["limit"]?.int ?? 30, 1), 30)
+      return try await engine(
+        ["search", "--query", query, "--limit", String(limit)] + (p["note_type"]?.string.map { ["--note_type", $0] } ?? []), device)
     case "map":
       return try await engine(["map", "read"], device)
     case "atlas":
@@ -428,7 +454,7 @@ import Security
         "sections": try await engine(["atlas", "sections"], device),
       ]
     case "memory.add":
-      guard device.changes != "read" else { throw Refused("This phone can read memories only. Change that on your Mac in Settings › Phones.") }
+      guard device.changes != "read" else { throw Refused("This phone can read memories only. Change that on your Mac in Settings › Devices.") }
       guard let claim = p["claim"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
         throw Refused("Write the memory first.")
       }
@@ -448,7 +474,7 @@ import Security
       let shown = device.approve ? all : all.filter { $0["source_ai"]?.string == "phone" }
       return .array(shown)
     case "proposals.review":
-      guard device.approve else { throw Refused("Approving from this phone is off. Turn it on in Settings › Phones on your Mac.") }
+      guard device.approve else { throw Refused("Approving from this phone is off. Turn it on in Settings › Devices on your Mac.") }
       guard let id = p["id"]?.string, let approve = p["approve"]?.bool else { throw Refused("Choose a change.") }
       let result = try await brain.engine.run(["proposals", approve ? "approve" : "reject", "--id", id] + brain.guardArgs, as: JSON.self)
       await brain.refresh()
@@ -456,7 +482,7 @@ import Security
     case "requests.list":
       return requests(for: device)
     case "requests.answer":
-      guard device.requests == "answer" else { throw Refused("Answering from this phone is off. Turn it on in Settings › Phones on your Mac.") }
+      guard device.requests == "answer" else { throw Refused("Answering from this phone is off. Turn it on in Settings › Devices on your Mac.") }
       guard let id = p["id"]?.string, let allow = p["allow"]?.bool, let signature = p["signature"]?.string,
         brain.permissions.pending.contains(where: { $0.id == id })
       else { throw Refused("This request was already answered or has expired.") }
@@ -486,7 +512,7 @@ import Security
       session.sent[item.id] = item.room.posts.last?.id ?? 0
       return ["chat": chatSummary(item), "posts": .array(posts.map(Self.post))]
     case "chat.say":
-      guard device.chat == "post" else { throw Refused("This phone can read chats but not post. Change that on your Mac in Settings › Phones.") }
+      guard device.chat == "post" else { throw Refused("This phone can read chats but not post. Change that on your Mac in Settings › Devices.") }
       guard let item = chatItem(p["chat"]?.string), let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
         !text.isEmpty
       else { throw Refused("Write a message first.") }
@@ -513,7 +539,7 @@ import Security
       guard device.chat != "off", let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
       return await members(item)
     case "chat.count", "chat.add", "chat.remove", "chat.allow", "chat.member", "chat.lead", "chat.onair", "chat.close":
-      guard device.chat == "post" else { throw Refused("This phone can read chats but not change them. Change that on your Mac in Settings › Phones.") }
+      guard device.chat == "post" else { throw Refused("This phone can read chats but not change them. Change that on your Mac in Settings › Devices.") }
       guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
       let room = item.room
       if !room.live && method != "chat.close" { room.start(onAir: WavRRoom.startsOnAir) }
@@ -785,7 +811,7 @@ import Security
   }
   /// This Mac's Tailscale name (MagicDNS), such as "studio.tail1234.ts.net", once looked up.
   @Published private(set) var tailscaleName: String?
-  /// Away-from-home addresses, refreshed when Settings › Phones opens and when a phone connects.
+  /// Away-from-home addresses, refreshed when Settings › Devices opens and when a phone connects.
   @Published private(set) var remote: [RemoteAddress] = []
   static var tailscaleName: String? { MainActor.assumeIsolated { Brain.shared.companion.tailscaleName } }
 
@@ -820,7 +846,7 @@ import Security
 
   private func pair(_ request: JSON, _ p: JSON, _ session: Session) {
     guard var pairing, pairing.expires > .now else {
-      return fail(request, "Pairing isn't open. On your Mac, open Settings › Phones and choose Pair a Phone.", to: session.connection)
+      return fail(request, "Pairing isn't open. On the Mac you're connecting to, open Settings › Devices and choose Pair a Phone or Mac.", to: session.connection)
     }
     guard p["code"]?.string?.filter(\.isNumber) == pairing.code else {
       pairing.misses += 1
@@ -828,32 +854,42 @@ import Security
       return fail(
         request,
         pairing.misses >= 10
-          ? "Too many wrong codes. On your Mac, choose Pair a Phone again."
+          ? "Too many wrong codes. On the Mac, choose Pair a Phone or Mac again."
           : "That code doesn't match the one on your Mac.",
         to: session.connection)
     }
     guard let answerKey = p["answerKey"]?.string, Data(base64Encoded: answerKey)?.count == 65 else {
-      return fail(request, "This phone didn't send an answer key.", to: session.connection)
+      return fail(request, "This device didn't send an answer key.", to: session.connection)
     }
-    guard pairing.waiting == nil else { return fail(request, "Another phone is pairing. Try again in a moment.", to: session.connection) }
-    let name = String((p["name"]?.string ?? "Android phone").prefix(60))
+    guard pairing.waiting == nil else { return fail(request, "Another device is pairing. Try again in a moment.", to: session.connection) }
+    let isMac = p["kind"]?.string == "mac"
+    let name = String((p["name"]?.string ?? (isMac ? "Mac" : "Android phone")).prefix(60))
     pairing.waiting = .init(
       session: ObjectIdentifier(session.connection), request: request, name: name,
       model: String((p["model"]?.string ?? "").prefix(60)), fingerprint: session.fingerprint, answerKey: answerKey,
-      number: Self.pairingNumber(mac: macFingerprint, phone: session.fingerprint))
+      number: Self.pairingNumber(mac: macFingerprint, phone: session.fingerprint), isMac: isMac)
     self.pairing = pairing
   }
   /// The owner checked the number on both screens and chose Pair.
   func confirmPairing() async {
     guard let waiting = pairing?.waiting, let session = sessions[waiting.session] else { return }
     devices.removeAll { $0.fingerprint == waiting.fingerprint }
-    let device = Device(
+    var device = Device(
       id: UUID().uuidString.lowercased(), name: waiting.name, model: waiting.model, fingerprint: waiting.fingerprint,
       answerKey: waiting.answerKey, paired: .now, lastSeen: .now)
+    if waiting.isMac {
+      // Another Mac reads and takes copies; it changes nothing here, chats or answers requests.
+      device.kind = "mac"
+      device.changes = "read"
+      device.chat = "off"
+      device.requests = "off"
+    }
     devices.append(device)
     saveDevices()
-    // A new phone sees normal and personal memories until the owner says otherwise.
+    // A new device sees normal and personal memories until the owner says otherwise, and gets
+    // notes as saved, whatever detail level AIs get.
     await setLevel(device, "personal")
+    _ = try? await Brain.shared.engine.execute(["detail", "set", "--client", device.client, "--level", "standard"])
     session.deviceID = device.id
     connected.insert(device.id)
     pairing = nil

@@ -94,7 +94,11 @@ The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs it
 
 ## EditR for Android
 
-The Android app in `android/` connects to EditR on your Mac over your network. On the Mac, open Settings › Phones and choose **Pair a Phone**; on the phone, scan the QR code (or type the code) and check that both screens show the same number. Settings › Phones sets what each phone may do: read only, suggest changes for your review, or full access; which memories it sees; chats; and whether it may answer AI apps' permission requests. Allow and Deny on the phone need its fingerprint, face or screen lock. The phone reaches the Mac only while EditR is open; turn on Show EditR in Menu Bar to keep it reachable with the window closed.
+The Android app in `android/` connects to EditR on your Mac over your network. On the Mac, open Settings › Devices and choose **Pair a Phone**; on the phone, scan the QR code (or type the code) and check that both screens show the same number. Settings › Devices sets what each phone may do: read only, suggest changes for your review, or full access; which memories it sees; chats; and whether it may answer AI apps' permission requests. Allow and Deny on the phone need its fingerprint, face or screen lock. The phone reaches the Mac only while EditR is open; turn on Show EditR in Menu Bar to keep it reachable with the window closed.
+
+### Another Mac
+
+Settings › Devices also links two Macs. On one, choose **Pair a Phone or Mac**; on the other, choose **Connect to Another Mac**, type the code and compare the number. Open the linked Mac to browse and search its memories without copying them, and to let AIs on this Mac read them too, labelled by Mac. **Add to This Mac** brings over what this Mac lacks, after a preview, through the Review Queue by default. **Replace This Mac's Memories** is for moving to a new Mac: it asks you to type the other Mac's name and keeps a backup for 30 days.
 
 Build it with `make android`, or install it on a phone connected by USB with `make android-install` (turn on USB debugging in the phone's developer options first).
 
