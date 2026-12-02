@@ -1,9 +1,20 @@
 import Foundation
 import Combine
+import CryptoKit
 import SwiftUI
 
 @main struct SwiftRegressions {
   @MainActor static func main() async throws {
+    // Phones: the Mac shows the same pairing number as EditR for Android, and an answer from a
+    // phone counts only when its answer key signed exactly that answer.
+    precondition(CompanionServer.pairingNumber(mac: String(repeating: "aa", count: 32), phone: String(repeating: "bb", count: 32)) == "134459")
+    let answerKey = P256.Signing.PrivateKey()
+    let allowed = "editr-answer|r1|allow|"
+    let signature = try answerKey.signature(for: Data(allowed.utf8)).derRepresentation.base64EncodedString()
+    let phoneKey = answerKey.publicKey.x963Representation.base64EncodedString()
+    precondition(CompanionServer.verify(allowed, signature: signature, key: phoneKey))
+    precondition(!CompanionServer.verify("editr-answer|r1|deny|", signature: signature, key: phoneKey))
+    precondition(!CompanionServer.verify(allowed, signature: signature, key: P256.Signing.PrivateKey().publicKey.x963Representation.base64EncodedString()))
     typealias Organizer = MemoryOrganizerService
     precondition(Organizer.sentences("Captained Team 7 in March. We built a model and placed second.") == 2)
     precondition(Organizer.sentences("Uses Vim. Yes.") == 0)

@@ -384,7 +384,22 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             "sections": if opt("include_links") == Some("true") { Some(crate::atlas::sections(&s)?) } else { None },
             "proposals":proposals(&s)?, "conflicts":s.conflicts()?, "revisions":timeline(&s,None,100)?,
             "dumps":crate::organize::dumps(&s)?})),
-        "atlas links" => crate::atlas::links(&s),
+        "atlas links" => {
+            // A link to or from a note a client can't see would reveal that the note exists.
+            let mut links = crate::atlas::links(&s)?;
+            if access.restricted()
+                && let Value::Array(pairs) = &mut links
+            {
+                pairs.retain(|pair| {
+                    pair.as_array().is_some_and(|ends| {
+                        ends.iter()
+                            .all(|end| end.as_str().is_some_and(|p| access.sees(p)))
+                    })
+                });
+            }
+            Ok(links)
+        }
+        "atlas sections" => crate::atlas::sections(&s),
         "atlas create" => {
             crate::atlas::create(&s, path()?, req("title")?, req("content")?, opt("parent"))
         }
@@ -550,13 +565,24 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             if let Some(old) = opt("supersedes") {
                 s.replaceable(old.parse()?, source)?;
             }
-            let outcome = s.mutate(
-                p,
-                content.as_deref(),
-                source,
-                req("reason")?,
-                opt("base_sha256"),
-            )?;
+            // A paired phone's suggestions always wait for review, whatever the write mode.
+            let outcome = if opt("review") == Some("true") {
+                s.propose(
+                    p,
+                    content.as_deref(),
+                    source,
+                    req("reason")?,
+                    opt("base_sha256"),
+                )?
+            } else {
+                s.mutate(
+                    p,
+                    content.as_deref(),
+                    source,
+                    req("reason")?,
+                    opt("base_sha256"),
+                )?
+            };
             if let Some(old) = opt("supersedes") {
                 let new = outcome["proposal_id"]
                     .as_str()
@@ -781,10 +807,19 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             s.sync("user: change exclusions")
         }
         "reconcile" => {
-            let mut facts: Vec<crate::organize::Fact> = serde_json::from_value(a["facts"].clone())
+            // The command line passes facts as JSON text; MCP passes them as a list.
+            let facts = match a["facts"].as_str() {
+                Some(text) => serde_json::from_str(text)?,
+                None => a["facts"].clone(),
+            };
+            let mut facts: Vec<crate::organize::Fact> = serde_json::from_value(facts)
                 .context("facts must be a list of {topic or subject, claim} objects")?;
             crate::organize::conversation(&mut facts, opt("conversation"));
-            crate::organize::apply(&s, req("source_ai")?, facts)
+            if opt("review") == Some("true") {
+                crate::organize::apply_for_review(&s, req("source_ai")?, facts)
+            } else {
+                crate::organize::apply(&s, req("source_ai")?, facts)
+            }
         }
         "provenance" => {
             let p = path()?;

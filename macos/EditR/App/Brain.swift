@@ -127,6 +127,8 @@ enum Sheet: String, Identifiable {
   let chats = WavRLibrary()
   /// Permission requests from AI coding apps, answered in EditR.
   let permissions = PermissionCenter()
+  /// Paired Android phones, connected through this Mac.
+  let companion = CompanionServer()
   @Published var config: EditrEngineClient.Config?
   @Published var notes: [NoteRow] = []
   @Published var atlasLinks: [[String]] = []

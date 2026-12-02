@@ -5,9 +5,11 @@ export CARGO_HOME ?= $(CURDIR)/rust/.cargo-cache
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 CARGO := cd rust && cargo
 ENGINE := rust/target/aarch64-apple-darwin/release/editr-engine
+ANDROID_SDK ?= $(HOME)/Library/Android/sdk
+ANDROID_JAVA ?= $(shell /usr/libexec/java_home -F -v 17+ 2>/dev/null || echo /opt/homebrew/opt/openjdk@21)
 
 .DEFAULT_GOAL := help
-.PHONY: help fetch test lint fmt engine smoke app verify eval install open clean
+.PHONY: help fetch test lint fmt engine smoke app verify eval install open clean android android-install
 
 help: ## List tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -47,6 +49,13 @@ install: ## Install the verified Release build to /Applications
 
 open: ## Open the installed app
 	open /Applications/EditR.app
+
+android: ## Android unit tests and debug APK (needs JDK 17+ and the Android SDK)
+	test -f android/local.properties || echo "sdk.dir=$(ANDROID_SDK)" > android/local.properties
+	cd android && JAVA_HOME="$(ANDROID_JAVA)" ./gradlew --console=plain :app:testDebugUnitTest :app:assembleDebug
+
+android-install: android ## Install the debug APK on a phone connected by USB, with USB debugging on
+	"$(ANDROID_SDK)/platform-tools/adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 clean: ## Remove build outputs (keeps the Cargo download cache and app backups)
 	rm -rf build/Xcode build/Helpers rust/target

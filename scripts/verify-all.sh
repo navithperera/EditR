@@ -37,3 +37,10 @@ cmp "$tested" "$engine" || {
 EDITR_SUPPORT_DIR="$work/support" "$engine" config get --json | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["ok"] and x["data"]["write_mode"]=="approval" and not x["data"]["enable_menu_bar_utility"]'
 /usr/bin/codesign --verify --deep --strict "$app"
 printf 'Verified %s\n' "$app"
+
+# EditR for Android, when the Android SDK is installed.
+if [ -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platforms" ]; then
+  make -C "$root" android
+else
+  echo "Android SDK not found: skipping EditR for Android."
+fi

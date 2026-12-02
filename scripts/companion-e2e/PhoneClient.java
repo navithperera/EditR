@@ -1,0 +1,274 @@
+// A stand-in for EditR for Android, for scripts/companion-e2e.sh. It uses the same JSSE pieces
+// as the app: a client key, a trust manager that accepts only the Mac's pinned key, and answers
+// signed with SHA256withECDSA by the phone's answer key.
+//
+//   java PhoneClient.java <keys folder> <mac fingerprint> <port> <hook command file>
+import java.io.FileInputStream;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.Base64;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedTrustManager;
+
+public class PhoneClient {
+  static int failures = 0;
+
+  static void check(boolean ok, String what) {
+    System.out.println((ok ? "  ok   " : "  FAIL ") + what);
+    if (!ok) failures++;
+  }
+
+  static String fingerprint(X509Certificate cert) throws Exception {
+    StringBuilder hex = new StringBuilder();
+    for (byte b : MessageDigest.getInstance("SHA-256").digest(cert.getEncoded())) hex.append(String.format("%02x", b));
+    return hex.toString();
+  }
+
+  static final class Pinned extends X509ExtendedTrustManager {
+    final String pin;
+    Pinned(String pin) { this.pin = pin; }
+    void check(X509Certificate[] chain) throws CertificateException {
+      try {
+        if (!fingerprint(chain[0]).equals(pin)) throw new CertificateException("Not the paired Mac");
+      } catch (CertificateException e) { throw e; } catch (Exception e) { throw new CertificateException(e); }
+    }
+    public void checkServerTrusted(X509Certificate[] c, String a) throws CertificateException { check(c); }
+    public void checkServerTrusted(X509Certificate[] c, String a, Socket s) throws CertificateException { check(c); }
+    public void checkServerTrusted(X509Certificate[] c, String a, SSLEngine e) throws CertificateException { check(c); }
+    public void checkClientTrusted(X509Certificate[] c, String a) throws CertificateException { throw new CertificateException(); }
+    public void checkClientTrusted(X509Certificate[] c, String a, Socket s) throws CertificateException { throw new CertificateException(); }
+    public void checkClientTrusted(X509Certificate[] c, String a, SSLEngine e) throws CertificateException { throw new CertificateException(); }
+    public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+  }
+
+  final WebSocket socket;
+  final ConcurrentHashMap<Integer, CompletableFuture<String>> pending = new ConcurrentHashMap<>();
+  final BlockingQueue<String> events = new LinkedBlockingQueue<>();
+  final AtomicInteger next = new AtomicInteger(1);
+
+  PhoneClient(SSLContext tls, String url) throws Exception {
+    HttpClient http = HttpClient.newBuilder().sslContext(tls).build();
+    socket = http.newWebSocketBuilder().buildAsync(URI.create(url), new WebSocket.Listener() {
+      final StringBuilder text = new StringBuilder();
+      public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
+        text.append(data);
+        if (last) {
+          String message = text.toString();
+          text.setLength(0);
+          Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(message);
+          if (message.startsWith("{\"event\"") || !id.find()) events.add(message);
+          else {
+            CompletableFuture<String> f = pending.remove(Integer.parseInt(id.group(1)));
+            if (f != null) f.complete(message);
+          }
+        }
+        ws.request(1);
+        return null;
+      }
+    }).get(10, TimeUnit.SECONDS);
+  }
+
+  String call(String method, String params) throws Exception {
+    int id = next.getAndIncrement();
+    CompletableFuture<String> f = new CompletableFuture<>();
+    pending.put(id, f);
+    socket.sendText("{\"id\":" + id + ",\"method\":\"" + method + "\",\"params\":" + params + "}", true);
+    return f.get(30, TimeUnit.SECONDS);
+  }
+
+  static String sha256(String text) throws Exception {
+    StringBuilder hex = new StringBuilder();
+    for (byte b : MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8"))) hex.append(String.format("%02x", b));
+    return hex.toString();
+  }
+
+  /** Undo JSON string escapes, enough for note text. */
+  static String unescape(String s) {
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      if (ch != '\\' || i + 1 == s.length()) { out.append(ch); continue; }
+      char n = s.charAt(++i);
+      switch (n) {
+        case 'n': out.append('\n'); break;
+        case 't': out.append('\t'); break;
+        case 'r': out.append('\r'); break;
+        case 'u': out.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16)); i += 4; break;
+        default: out.append(n);
+      }
+    }
+    return out.toString();
+  }
+
+  static String quote(String s) {
+    return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t") + "\"";
+  }
+
+  public static void main(String[] args) throws Exception {
+    Path keys = Path.of(args[0]);
+    String macPin = args[1];
+    int port = Integer.parseInt(args[2]);
+    Path hookOut = Path.of(args[3]);
+    Path hook2Out = Path.of(args[4]);
+    char[] pass = "editr".toCharArray();
+
+    KeyStore phone = KeyStore.getInstance("PKCS12");
+    try (FileInputStream in = new FileInputStream(keys.resolve("phone.p12").toFile())) { phone.load(in, pass); }
+    KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+    kmf.init(phone, pass);
+    SSLContext tls = SSLContext.getInstance("TLSv1.3");
+    tls.init(kmf.getKeyManagers(), new TrustManager[] {new Pinned(macPin)}, null);
+
+    KeyStore answer = KeyStore.getInstance("PKCS12");
+    try (FileInputStream in = new FileInputStream(keys.resolve("answer.p12").toFile())) { answer.load(in, pass); }
+    PrivateKey answerKey = (PrivateKey) answer.getKey(answer.aliases().nextElement(), pass);
+
+    PhoneClient c = new PhoneClient(tls, "wss://localhost:" + port + "/");
+    System.out.println("Connected to the Mac with the pinned key.");
+
+    String hello = c.call("hello", "{}");
+    check(hello.contains("\"protocol\":1") && hello.contains("\"changes\":\"suggest\""), "hello returns protocol 1 and this phone's settings");
+    String home = c.call("home", "{}");
+    check(home.contains("\"notes\""), "home counts memories");
+    String notes = c.call("notes.list", "{}");
+    check(notes.contains("knowledge/health.md"), "notes.list lists the vault's notes");
+    check(!notes.contains("knowledge/diary.md"), "a private note is hidden from a phone that sees personal memories");
+    String read = c.call("notes.read", "{\"path\":\"knowledge/diary.md\"}");
+    check(read.contains("\"error\""), "reading a private note is refused");
+    String atlas = c.call("atlas", "{}");
+    check(atlas.contains("\"links\"") && !atlas.contains("diary"), "atlas links and sections leave out the private note");
+    String search = c.call("search", "{\"query\":\"private thought\"}");
+    check(!search.contains("private thought"), "search doesn't reveal private statements");
+
+    String added = c.call("memory.add", "{\"category\":\"knowledge\",\"topic\":\"Sourdough\",\"claim\":\"Feeds the starter every Sunday.\"}");
+    check(!added.contains("\"error\""), "memory.add is accepted: " + added.substring(0, Math.min(160, added.length())));
+    String mine = c.call("proposals.list", "{}");
+    check(mine.contains("knowledge/sourdough.md"), "the phone's memory waits in the Review Queue");
+    check(!Files.exists(keys.resolve("../vault/knowledge/sourdough.md")), "and isn't written before review");
+    String refused = c.call("proposals.review", "{\"id\":\"x\",\"approve\":true}");
+    check(refused.contains("Approving from this phone is off"), "approving from the phone is refused while it's off");
+
+    // Suggesting an edit: staged against the note as the phone read it.
+    String health = c.call("notes.read", "{\"path\":\"knowledge/health.md\"}");
+    Matcher raw = Pattern.compile("\"raw\":\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(health);
+    check(raw.find(), "notes.read returns the note's text");
+    if (raw.find(0)) {
+      String text = unescape(raw.group(1));
+      String base = sha256(text);
+      String edited = text + "- Walks every morning. _(user)_\n";
+      String edit = c.call("note.edit", "{\"path\":\"knowledge/health.md\",\"content\":" + quote(edited) + ",\"base\":" + quote(base) + "}");
+      check(!edit.contains("\"error\""), "note.edit is accepted");
+      check(c.call("proposals.list", "{}").contains("knowledge/health.md"), "the edit waits in the Review Queue");
+      String stale = c.call("note.edit", "{\"path\":\"knowledge/health.md\",\"content\":" + quote(edited) + ",\"base\":\"0000\"}");
+      check(stale.contains("\"error\""), "an edit based on an older copy of the note is refused");
+    }
+
+    // Chats: start one, post in it, and get the post back as an event.
+    String opened = c.call("chat.new", "{}");
+    Matcher chatId = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(opened);
+    check(chatId.find(), "chat.new opens a chat on the Mac");
+    if (chatId.find(0)) {
+      String said = c.call("chat.say", "{\"chat\":" + quote(chatId.group(1)) + ",\"text\":\"Hello from the phone\"}");
+      check(said.contains("\"posted\":true"), "chat.say posts as the owner");
+      boolean echoed = false;
+      long chatUntil = System.currentTimeMillis() + 15_000;
+      while (!echoed && System.currentTimeMillis() < chatUntil) {
+        String e = c.events.poll(500, TimeUnit.MILLISECONDS);
+        if (e != null && e.contains("\"event\":\"chat\"") && e.contains("Hello from the phone") && e.contains("\"sender\":\"You\"")) echoed = true;
+        else if (e != null && !e.contains("\"event\":\"chat")) c.events.add(e);
+      }
+      check(echoed, "the Mac sends the post back to the phone");
+      String chat = quote(chatId.group(1));
+      String members = c.call("chat.members", "{\"chat\":" + chat + "}");
+      check(members.contains("\"kinds\"") && members.contains("\"people\""), "chat.members lists who is in the chat and which AIs can join");
+      String onAir = c.call("chat.onair", "{\"chat\":" + chat + ",\"on\":true}");
+      check(onAir.contains("\"onAir\":true") && onAir.contains("Room code"), "going on air from the phone gives an invite");
+      String offAir = c.call("chat.onair", "{\"chat\":" + chat + ",\"on\":false}");
+      check(offAir.contains("\"onAir\":false"), "and going off air takes it back");
+    }
+
+    // A permission request from Claude Code's hook, answered from the "phone".
+    System.out.println("Waiting for the permission request from the hook…");
+    String requestId = null;
+    long until = System.currentTimeMillis() + 20_000;
+    while (requestId == null && System.currentTimeMillis() < until) {
+      String e = c.events.poll(1, TimeUnit.SECONDS);
+      if (e == null || !e.startsWith("{\"event\":\"requests\"") && !e.contains("\"event\":\"requests\"")) continue;
+      Matcher m = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(e);
+      if (m.find()) requestId = m.group(1);
+    }
+    check(requestId != null, "the request reaches the phone as an event");
+    if (requestId != null) {
+      String unsigned = c.call("requests.answer", "{\"id\":" + quote(requestId) + ",\"allow\":true,\"note\":\"\",\"signature\":\"AAAA\"}");
+      check(unsigned.contains("wasn't confirmed"), "an answer without the answer key's signature is refused");
+      Signature s = Signature.getInstance("SHA256withECDSA");
+      s.initSign(answerKey);
+      s.update(("editr-answer|" + requestId + "|allow|").getBytes());
+      String signature = Base64.getEncoder().encodeToString(s.sign());
+      String answered = c.call("requests.answer", "{\"id\":" + quote(requestId) + ",\"allow\":true,\"note\":\"\",\"signature\":" + quote(signature) + "}");
+      check(answered.contains("\"answered\":true"), "a signed Allow is accepted");
+      long wait = System.currentTimeMillis() + 10_000;
+      String out = "";
+      while (System.currentTimeMillis() < wait) {
+        if (Files.exists(hookOut)) out = Files.readString(hookOut);
+        if (out.contains("behavior")) break;
+        Thread.sleep(300);
+      }
+      check(out.contains("\"behavior\":\"allow\""), "Claude Code's hook prints allow: " + out.trim());
+    }
+    // Codex asks next; the phone denies it with a note for the AI.
+    String codexId = null;
+    long codexUntil = System.currentTimeMillis() + 20_000;
+    while (codexId == null && System.currentTimeMillis() < codexUntil) {
+      String e = c.events.poll(1, TimeUnit.SECONDS);
+      if (e == null || !e.contains("\"event\":\"requests\"") || !e.contains("\"app\":\"codex\"")) continue;
+      Matcher m = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(e);
+      if (m.find()) codexId = m.group(1);
+    }
+    check(codexId != null, "a Codex request reaches the phone");
+    if (codexId != null) {
+      String note = "Use the package manager instead";
+      Signature s = Signature.getInstance("SHA256withECDSA");
+      s.initSign(answerKey);
+      s.update(("editr-answer|" + codexId + "|deny|" + note).getBytes());
+      String sig = Base64.getEncoder().encodeToString(s.sign());
+      String forged = c.call("requests.answer", "{\"id\":" + quote(codexId) + ",\"allow\":true,\"note\":" + quote(note) + ",\"signature\":" + quote(sig) + "}");
+      check(forged.contains("wasn't confirmed"), "a Deny signature can't be replayed as an Allow");
+      String denied = c.call("requests.answer", "{\"id\":" + quote(codexId) + ",\"allow\":false,\"note\":" + quote(note) + ",\"signature\":" + quote(sig) + "}");
+      check(denied.contains("\"answered\":true"), "a signed Deny with a note is accepted");
+      String out = "";
+      long wait = System.currentTimeMillis() + 10_000;
+      while (System.currentTimeMillis() < wait) {
+        if (Files.exists(hook2Out)) out = Files.readString(hook2Out);
+        if (out.contains("behavior")) break;
+        Thread.sleep(300);
+      }
+      check(out.contains("\"behavior\":\"deny\"") && out.contains(note), "Codex's hook prints deny with the note: " + out.trim());
+    }
+    c.socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
+    System.out.println(failures == 0 ? "All checks passed." : failures + " check(s) failed.");
+    System.exit(failures == 0 ? 0 : 1);
+  }
+}

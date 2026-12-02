@@ -92,6 +92,12 @@ Chats save as they go, including what invited AIs say; turn off **Save History**
 
 The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
 
+## EditR for Android
+
+The Android app in `android/` connects to EditR on your Mac over your network. On the Mac, open Settings › Phones and choose **Pair a Phone**; on the phone, scan the QR code (or type the code) and check that both screens show the same number. Settings › Phones sets what each phone may do: read only, suggest changes for your review, or full access; which memories it sees; chats; and whether it may answer AI apps' permission requests. Allow and Deny on the phone need its fingerprint, face or screen lock. The phone reaches the Mac only while EditR is open; turn on Show EditR in Menu Bar to keep it reachable with the window closed.
+
+Build it with `make android`, or install it on a phone connected by USB with `make android-install` (turn on USB debugging in the phone's developer options first).
+
 ## Build and verify
 
 Use full Xcode with the macOS 26 or newer SDK, Apple Silicon, and Rust 1.88 or newer. The first dependency fetch needs network access.

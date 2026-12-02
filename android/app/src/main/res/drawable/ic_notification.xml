@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo for notifications. Made by scripts/make-icons.swift; edit the shapes there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M5.52,2.50L7.43,2.50L18.25,21.50L16.34,21.50ZM14.47,2.50L21.30,2.50L21.30,9.47L19.59,9.47L19.59,4.21L14.47,4.21ZM2.70,14.56L4.41,14.56L4.41,19.79L9.44,19.79L9.44,21.50L2.70,21.50Z" />
+</vector>

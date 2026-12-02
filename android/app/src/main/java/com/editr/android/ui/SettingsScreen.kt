@@ -1,0 +1,177 @@
+package com.editr.android.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.editr.android.LinkService
+import com.editr.android.data.Settings
+import com.editr.android.net.Link
+
+@Composable
+fun SettingsScreen() {
+    val theme = LocalTheme.current
+    val model = LocalModel.current
+    val insets = LocalInsets.current
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val settings by model.store.settings.collectAsState()
+    val mac by model.macStyle.collectAsState()
+    val device by model.device.collectAsState()
+    val link by model.link.collectAsState()
+    val macName by model.macName.collectAsState()
+    var forgetting by remember { mutableStateOf(false) }
+    var pendingNotify by remember { mutableStateOf<((Settings) -> Settings)?>(null) }
+
+    fun update(change: (Settings) -> Settings) {
+        model.store.update(change)
+        val s = model.store.settings.value
+        LinkService.sync(context, s.background)
+    }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val change = pendingNotify
+        pendingNotify = null
+        if (granted && change != null) update(change)
+        if (!granted) model.notice("Notifications are off for EditR in Android's settings.")
+    }
+    /** Turning on a notification also keeps EditR connected, or nothing could arrive. */
+    fun notify(change: (Settings) -> Settings, on: Boolean) {
+        val withLink: (Settings) -> Settings = { s -> change(s).let { if (on) it.copy(background = true) else it } }
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (on && !granted) {
+            pendingNotify = withLink
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            update(withLink)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets.padding(12)),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        ESection("Design", "Match my Mac uses the style you chose in EditR on your Mac (now ${mac.style.replaceFirstChar { it.uppercase() }}).") {
+            EChoice(
+                listOf(
+                    Triple("mac", "Match my Mac", null),
+                    Triple("native", Style.Native.title, Style.Native.summary),
+                    Triple("folio", Style.Folio.title, Style.Folio.summary),
+                    Triple("bloom", Style.Bloom.title, Style.Bloom.summary),
+                ),
+                settings.design,
+            ) { v -> update { it.copy(design = v) } }
+        }
+        ESection("Appearance") {
+            EChoice(
+                listOf(
+                    Triple("mac", "Match my Mac", null), Triple("System", "System", "Follows this phone's dark theme"),
+                    Triple("Daylight", "Daylight", null), Triple("Midnight", "Midnight", null),
+                ),
+                settings.appearance,
+            ) { v -> update { it.copy(appearance = v) } }
+        }
+        ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Wallpaper colours are for Bloom on Android 12 and later.") {
+            EToggle("Easy reach", "The controls you use most, near your thumb", settings.easyReach) { on -> update { it.copy(easyReach = on) } }
+            Divider()
+            EToggle("Wallpaper colours in Bloom", null, settings.wallpaperColors) { on -> update { it.copy(wallpaperColors = on) } }
+            Divider()
+            EToggle("Reduce transparency", null, settings.reduceTransparency) { on -> update { it.copy(reduceTransparency = on) } }
+        }
+        ESection("Atlas", "Natural turning moves the globe with your finger, as if you were spinning it. Momentum keeps it turning after a flick.") {
+            EChoice(
+                listOf(Triple(false, "Follows your finger", "Natural"), Triple(true, "Moves the other way", "Like scrolling a page")),
+                settings.orbitReversed,
+            ) { v -> update { it.copy(orbitReversed = v) } }
+        }
+        ESection("Orbit momentum") {
+            EChoice(
+                listOf(Triple("off", "Off", null), Triple("light", "Light", null), Triple("medium", "Medium", null), Triple("heavy", "Heavy", null)),
+                settings.momentum,
+            ) { v -> update { it.copy(momentum = v) } }
+        }
+        ESection(
+            "Notifications",
+            "Each kind is off until you turn it on. Notifications need EditR to stay connected in the background, which shows a small ongoing notification. Lock screens show only who is asking, never the command or the memory.",
+        ) {
+            EToggle("AI permission requests", "When Claude Code, Codex or Antigravity asks", settings.notifyRequests) { on -> notify({ it.copy(notifyRequests = on) }, on) }
+            Divider()
+            EToggle("Chat messages", "New messages from AIs in your chats", settings.notifyChat) { on -> notify({ it.copy(notifyChat = on) }, on) }
+            Divider()
+            EToggle("Changes to review", "When a change waits in the Review Queue", settings.notifyReview) { on -> notify({ it.copy(notifyReview = on) }, on) }
+            Divider()
+            EToggle("Stay connected in the background", null, settings.background) { on -> update { it.copy(background = on) } }
+        }
+        ESection("Privacy") {
+            EToggle(
+                "Lock EditR", if (activity.canAuthenticate()) "Fingerprint, face or screen lock after a minute away" else "Set up a screen lock on this phone first",
+                settings.lock && activity.canAuthenticate(),
+            ) { on -> update { it.copy(lock = on) } }
+            Divider()
+            EToggle("Hide from screenshots and recent apps", null, settings.hideScreen) { on -> update { it.copy(hideScreen = on) } }
+            Divider()
+            EToggle("Keep a copy for offline reading", "Encrypted with a key that stays in this phone", settings.offline) { on -> update { it.copy(offline = on) } }
+        }
+        ESection(
+            "Your Mac",
+            "What this phone may do is set on your Mac, in Settings › Phones.",
+        ) {
+            ERow(macName.ifBlank { "Mac" }, if (link == Link.Online) "Connected" else "Not connected")
+            Divider()
+            ERow(
+                "Memory changes",
+                when (device.changes) { "read" -> "Read only"; "full" -> "Full access, no review"; else -> "Suggest, for your review" },
+            )
+            Divider()
+            ERow("Can see", when (device.level) { "normal" -> "Normal memories"; "private" -> "Everything, including private"; else -> "Normal and personal memories" })
+            Divider()
+            ERow("Chats", when (device.chat) { "off" -> "Off"; "read" -> "Read"; else -> "Read and post" })
+            Divider()
+            ERow("AI permission requests", when (device.requests) { "off" -> "Off"; "see" -> "See them"; else -> "See and answer" })
+            Divider()
+            ERow("Approve changes from this phone", if (device.approve) "On" else "Off")
+        }
+        EButton("Forget This Mac…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
+        T(
+            "EditR for Android ${com.editr.android.BuildConfigVersion.NAME} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
+            TextKind.Caption, color = theme.secondaryText,
+        )
+    }
+    if (forgetting) {
+        AlertDialog(
+            onDismissRequest = { forgetting = false },
+            title = { Text("Forget ${macName.ifBlank { "this Mac" }}?", style = theme.font(TextKind.Title3)) },
+            text = {
+                Text(
+                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your Mac too, in Settings › Phones.",
+                    style = theme.font(TextKind.Callout),
+                )
+            },
+            confirmButton = { EButton("Forget", { forgetting = false; LinkService.sync(context, false); model.forget() }, kind = ButtonKind.Danger) },
+            dismissButton = { EButton("Cancel", { forgetting = false }, kind = ButtonKind.Plain) },
+            containerColor = theme.surfaceHigh,
+        )
+    }
+}

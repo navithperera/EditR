@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- A new logo for EditR on the Mac and Android: a diagonal stroke between two corner brackets, white on near-black. It's the app icon on both, the Android notification icon, and the mark on the phone's pairing screen.
+- EditR for Android (`android/`): pair a phone in Settings › Phones by scanning a QR code or typing a code, then check that both screens show the same number. The phone reads and searches your memories, including offline from an encrypted copy, adds memories and suggests edits, opens the Mac's chats and posts in them in Group or Council mode, and allows or denies Claude Code, Codex and Antigravity permission requests with your fingerprint, face or screen lock, with Explain and Dismiss as on the Mac. Notifications for requests, chat messages and changes to review are each off until you turn them on.
+- Settings › Phones lists paired phones, whether each is connected, and what each may do: read only, suggest changes for your review (the default) or full access without review; which memories it sees (normal, personal or private, as for connected AIs); whether it may approve the Review Queue; chats off, read or read and post; and permission requests off, seen or answered. Remove Phone revokes it, and the phone deletes its offline copy.
+- Phones connect to this Mac directly over your network while EditR is open: TLS 1.3 with a key each side pinned when pairing, no accounts and no server in between. The Mac's key and the list of phones stay in Application Support, never in your memory folder, and every answer from a phone is signed with a key only its fingerprint, face or screen lock unlocks.
+- The phone's Atlas has the Mac's views: Orbit (turn the globe, flick it to spin, pinch to zoom), Canopy, Clusters, and Map as a radial mind map, all showing the links between memories, plus List with a page per kind of memory. Settings › Atlas sets whether the globe follows your finger or moves the other way, and Orbit's momentum.
+- The phone keeps a copy of every memory it may see. Whenever it connects or your memories change, it fetches only what changed on your Mac and drops what was removed or hidden; your Mac is always the original. Notes open from the copy instantly, online or off.
+- Chats on the phone work like the panel beside a chat on the Mac: add and remove AIs EditR runs with − and + for each, add one with a chosen model, change each one's model, effort and web search, choose who leads the council, go on air and share the invite, allow removed AIs back, end a chat, and continue a saved one.
+- Phone navigation: swipe between Home, Atlas and Chat, or slide along the bottom bar; back goes one screen back, then to Home, with Android's predictive back preview. Easy reach puts what you tap near the bottom of the screen. In Native, the top bar is a floating glass pill.
+- The phone app has the Mac's three styles, Native with Liquid Glass bars, Folio and Bloom with your wallpaper's Material You colours, and Match my Mac follows the style, appearance and accent chosen on the Mac.
+- `upsert` and `reconcile` take `review: true` to stage a change for review whatever the write mode, and `reconcile` takes facts as JSON text on the command line.
+
 ## 0.5.6
 
 - The Home, Atlas and Chat switch sits at the top centre of the window and stays there, whatever the sidebar or a side panel is doing. It looks as before.

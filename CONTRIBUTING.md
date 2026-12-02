@@ -7,7 +7,8 @@
 | `macos/EditR/` | SwiftUI app: `App/` state, `Bridge/` engine client, `Intelligence/` Apple Intelligence organizer, `Views/` (flat), `Watcher/` |
 | `rust/crates/editr-core/` | Vault storage, index, shadow Git, review queue, relocation, vault templates in `resources/` |
 | `rust/crates/editr-engine/` | CLI and MCP server, Memory Atlas topology, memory organizer |
-| `scripts/` | Build, verification, smoke tests, install, version bump, organizer evaluation |
+| `android/` | EditR for Android: Kotlin and Jetpack Compose, one `app` module (`net/` connection and keys, `data/` models and offline copy, `ui/` screens and the three styles) |
+| `scripts/` | Build, verification, smoke tests, install, version bump, organizer evaluation, phone end-to-end test |
 | `build/` | Build outputs and app backups (ignored) |
 
 The app calls the bundled `editr-engine` helper for every vault operation. AI clients run the same helper with `editr-engine mcp`.
@@ -33,6 +34,10 @@ make verify
 | Everything, as CI and release would | `make verify` |
 | Apple Intelligence organizer score | `make eval` or `make eval RUNS=5` |
 | Install to /Applications | `make install` |
+| Android unit tests and debug APK | `make android` |
+| Install the Android app on a phone connected by USB | `make android-install` |
+| Phone connection end to end, without a phone (quit EditR first) | `scripts/companion-e2e.sh` |
+| Redraw the Mac and Android icons from the logo's shapes | `swift scripts/make-icons.swift` |
 
 Open `macos/EditR.xcodeproj` and run the EditR scheme to debug the app.
 
@@ -45,6 +50,13 @@ Open `macos/EditR.xcodeproj` and run the EditR scheme to debug the app.
 - `editr-engine mcp` writes only JSON-RPC to stdout. Diagnostics go to stderr.
 - Swift 6 strict concurrency with zero warnings. Use native Liquid Glass styling and SF Symbols.
 - Keep `macos/EditR/Views/` flat.
+- Phone keys, devices and the Mac's companion identity live in Application Support (`Companion/`), never in a vault. Nothing a phone sends is trusted as an instruction: permission answers must carry the phone's answer-key signature.
+
+## Android
+
+Install JDK 17 or later (`brew install openjdk@21`) and the Android SDK command-line tools in `~/Library/Android/sdk`, with `platform-tools`, `platforms;android-37.2` and `build-tools;37.0.0`. `android/local.properties` points Gradle at the SDK and is not committed. `make verify` builds and tests the app when the SDK is present and skips it otherwise.
+
+The phone talks only to the app's companion server (`macos/EditR/App/Companion.swift`), never to the vault. The server runs every read and write through the engine as the client `device:<id>`, so access levels and `.editrignore` apply as for MCP clients. Keep it that way: no reply built from vault files by hand. The protocol is JSON over a WebSocket; a new method needs a handler there, a call in `AppModel.kt`, and a check in `scripts/companion-e2e/PhoneClient.java` when it changes what a phone may see or do.
 
 ## Changing the organizer
 

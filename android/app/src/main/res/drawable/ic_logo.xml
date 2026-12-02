@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo for screens inside the app. Made by scripts/make-icons.swift; edit the shapes there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFF" android:pathData="M24.10,12.00L31.72,12.00L74.98,88.00L67.36,88.00ZM59.86,12.00L87.21,12.00L87.21,39.88L80.37,39.88L80.37,18.84L59.86,18.84ZM12.79,60.26L19.63,60.26L19.63,81.16L39.74,81.16L39.74,88.00L12.79,88.00Z" />
+</vector>

@@ -5,6 +5,8 @@ import SwiftUI
   func applicationDidFinishLaunching(_ notification: Notification) {
     // AI apps can hand EditR their permission requests whenever it runs.
     Brain.shared.permissions.open()
+    // Paired phones can connect whenever EditR runs, if the owner turned that on.
+    Brain.shared.companion.open()
     // Scheduled DreamR dreams run while EditR is open, in a window or the menu bar.
     Brain.shared.dreamr.startSchedule(Brain.shared)
   }

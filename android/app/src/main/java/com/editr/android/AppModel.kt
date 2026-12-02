@@ -1,0 +1,374 @@
+package com.editr.android
+
+import android.app.Application
+import android.os.Build
+import com.editr.android.data.AtlasData
+import com.editr.android.data.ChatSummary
+import com.editr.android.data.DeviceSettings
+import com.editr.android.data.Hit
+import com.editr.android.data.Home
+import com.editr.android.data.MacStyle
+import com.editr.android.data.MapNode
+import com.editr.android.data.Note
+import com.editr.android.data.NoteRow
+import com.editr.android.data.PermissionRequest
+import com.editr.android.data.Post
+import com.editr.android.data.Proposal
+import com.editr.android.data.SavedChat
+import com.editr.android.data.Store
+import com.editr.android.data.objects
+import com.editr.android.net.Companion
+import com.editr.android.net.Keys
+import com.editr.android.net.Link
+import com.editr.android.net.PairedMac
+import com.editr.android.net.RemoteError
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.Signature
+import java.util.Base64
+
+class EditRApplication : Application() {
+    lateinit var model: AppModel
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        model = AppModel(this)
+        Notifications.channels(this)
+    }
+}
+
+/** Everything the screens show, kept up to date from the Mac's events. */
+class AppModel(val app: Application) {
+    val store = Store(app)
+    val companion = Companion(app) { store.mac.value }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val home = MutableStateFlow(Home())
+    val notes = MutableStateFlow<List<NoteRow>>(emptyList())
+    val map = MutableStateFlow<List<MapNode>>(emptyList())
+    val atlas = MutableStateFlow(AtlasData())
+    /** Notes still to fetch for the offline copy, or 0 when it matches the Mac. */
+    val syncing = MutableStateFlow(0)
+    val syncedAt = MutableStateFlow(store.syncedAt)
+    val requests = MutableStateFlow<List<PermissionRequest>>(emptyList())
+    val chats = MutableStateFlow<List<ChatSummary>>(emptyList())
+    val posts = MutableStateFlow<Map<String, List<Post>>>(emptyMap())
+    val saved = MutableStateFlow<List<SavedChat>>(emptyList())
+    val proposals = MutableStateFlow<List<Proposal>>(emptyList())
+    val device = MutableStateFlow(DeviceSettings())
+    val macStyle = MutableStateFlow(store.macStyle)
+    val macName = MutableStateFlow(store.mac.value?.name ?: "")
+    /** Notes read since the last vault change, so going back is instant. */
+    private val read = mutableMapOf<String, Note>()
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val notices: SharedFlow<String> = _notices
+    /** Whether a screen of the app is showing; notifications only appear while it isn't. */
+    @Volatile var foreground = false
+
+    val link: StateFlow<Link> get() = companion.link
+
+    init {
+        loadOffline()
+        scope.launch { companion.events.collect { (name, data) -> event(name, data) } }
+        if (store.mac.value != null) companion.start()
+    }
+
+    fun notice(text: String) {
+        _notices.tryEmit(text)
+    }
+
+    /** Run a call to the Mac, turning failures into a notice. */
+    fun launch(block: suspend () -> Unit) = scope.launch {
+        try {
+            block()
+        } catch (e: RemoteError) {
+            notice(e.message ?: "Something went wrong.")
+        } catch (e: Exception) {
+            notice(e.message ?: "Something went wrong.")
+        }
+    }
+
+    private fun loadOffline() {
+        store.cached("notes")?.let { text -> notes.value = JSONArray(text).objects().map(NoteRow::from) }
+        store.cached("map")?.let { text -> map.value = JSONArray(text).objects().map(MapNode::from) }
+        store.cached("home")?.let { text -> home.value = Home.from(JSONObject(text)) }
+        store.cached("atlas")?.let { text -> atlas.value = AtlasData.from(JSONObject(text)) }
+    }
+
+    private fun event(name: String, data: Any?) {
+        when (name) {
+            "connected" -> launch { hello() }
+            "requests" -> {
+                val list = (data as? JSONArray).objects().map(PermissionRequest::from)
+                val fresh = list.filter { r -> requests.value.none { it.id == r.id } }
+                requests.value = list
+                if (!foreground) fresh.forEach { Notifications.request(app, it, store.settings.value) }
+            }
+            "chats" -> chats.value = (data as? JSONArray).objects().map(ChatSummary::from)
+            "chat" -> (data as? JSONObject)?.let { o ->
+                val id = o.optString("chat")
+                val new = o.optJSONArray("posts").objects().map(Post::from)
+                val current = posts.value[id] ?: emptyList()
+                posts.value = posts.value + (id to (current + new.filter { p -> current.none { it.id == p.id } }))
+                if (!foreground) new.filter { !it.mine }.forEach { Notifications.chat(app, id, it, store.settings.value) }
+            }
+            "vault" -> {
+                read.clear()
+                launch { refreshMemories() }
+            }
+            "proposals" -> launch {
+                val before = proposals.value.map { it.id }.toSet()
+                loadProposals()
+                if (!foreground) {
+                    proposals.value.filter { it.id !in before }
+                        .forEach { Notifications.review(app, it, store.settings.value) }
+                }
+            }
+            "device" -> (data as? JSONObject)?.let { device.value = DeviceSettings.from(it) }
+            "revoked" -> {
+                notice("This phone was removed on your Mac. Pair again to reconnect.")
+                forget()
+            }
+        }
+    }
+
+    /** The name the owner gave this phone, such as "Galaxy S23", else its model. */
+    fun phoneName(): String =
+        android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL.ifBlank { "Android phone" }
+
+    private suspend fun hello() {
+        val o = companion.call("hello", JSONObject().put("name", phoneName())) as JSONObject
+        device.value = DeviceSettings.from(o.getJSONObject("device"))
+        val style = MacStyle.from(o.optJSONObject("style"))
+        macStyle.value = style
+        store.macStyle = style
+        macName.value = o.optString("mac")
+        refreshAll()
+    }
+
+    suspend fun refreshAll() {
+        refreshMemories()
+        requests.value = (companion.call("requests.list") as? JSONArray).objects().map(PermissionRequest::from)
+        refreshChats()
+        loadProposals()
+    }
+
+    suspend fun refreshMemories() {
+        val h = companion.call("home") as JSONObject
+        home.value = Home.from(h)
+        store.cache("home", h.toString())
+        val list = companion.call("notes.list") as JSONArray
+        notes.value = list.objects().map(NoteRow::from)
+        store.cache("notes", list.toString())
+        val tree = companion.call("map") as JSONArray
+        map.value = tree.objects().map(MapNode::from)
+        store.cache("map", tree.toString())
+        val links = companion.call("atlas") as JSONObject
+        atlas.value = AtlasData.from(links)
+        store.cache("atlas", links.toString())
+        syncCopy(notes.value)
+    }
+
+    /**
+     * Bring the offline copy up to date with the Mac, which is always the original: fetch notes
+     * whose last-changed time differs from the copy's, and drop notes the Mac no longer has or
+     * no longer lets this phone see.
+     */
+    private suspend fun syncCopy(list: List<NoteRow>) {
+        if (!store.settings.value.offline) return
+        val index = store.copyIndex()
+        val changed = list.filter { index[it.path] != it.updated }
+        syncing.value = changed.size
+        for (row in changed) {
+            val o = companion.call("notes.read", JSONObject().put("path", row.path)) as JSONObject
+            store.cache("note:${row.path}", o.toString())
+            read[row.path] = Note.from(o)
+            index[row.path] = row.updated
+            syncing.value = syncing.value - 1
+        }
+        val present = list.map { it.path }.toSet()
+        for (gone in index.keys - present) {
+            store.uncache("note:$gone")
+            read.remove(gone)
+            index.remove(gone)
+        }
+        store.saveCopyIndex(index)
+        syncing.value = 0
+        store.syncedAt = System.currentTimeMillis()
+        syncedAt.value = store.syncedAt
+    }
+
+    suspend fun refreshChats() {
+        chats.value = (companion.call("chats.list") as? JSONArray).objects().map(ChatSummary::from)
+        saved.value = (companion.call("saved.list") as? JSONArray).objects().map(SavedChat::from)
+    }
+
+    private suspend fun loadProposals() {
+        proposals.value = (companion.call("proposals.list") as? JSONArray).objects().map(Proposal::from)
+    }
+
+    // MARK: Memories
+
+    suspend fun note(path: String): Note {
+        read[path]?.let { return it }
+        // The offline copy is current when its version matches the Mac's list.
+        val row = notes.value.firstOrNull { it.path == path }
+        if (row != null && store.copyIndex()[path] == row.updated) {
+            store.cached("note:$path")?.let { return Note.from(JSONObject(it)).also { n -> read[path] = n } }
+        }
+        return try {
+            val o = companion.call("notes.read", JSONObject().put("path", path)) as JSONObject
+            store.cache("note:$path", o.toString())
+            Note.from(o).also { read[path] = it }
+        } catch (e: RemoteError) {
+            store.cached("note:$path")?.let { Note.from(JSONObject(it)) } ?: throw e
+        }
+    }
+
+    suspend fun search(query: String): List<Hit> =
+        (companion.call("search", JSONObject().put("query", query)) as? JSONArray).objects().map(Hit::from)
+
+    suspend fun addMemory(category: String, topic: String, claim: String): String {
+        val r = companion.call(
+            "memory.add",
+            JSONObject().put("category", category).put("topic", topic).put("claim", claim),
+        ) as? JSONObject
+        return if ((r?.optInt("applied") ?: 0) > 0 || device.value.changes == "full") "Saved to your memories."
+        else "Sent to your Mac. It waits in the Review Queue until you approve it."
+    }
+
+    suspend fun saveNote(path: String, content: String, base: String): String {
+        val r = companion.call(
+            "note.edit",
+            JSONObject().put("path", path).put("content", content).put("base", base),
+        ) as? JSONObject
+        read.remove(path)
+        return if ((r?.optInt("applied") ?: 0) > 0) "Saved." else "Sent to your Mac for review."
+    }
+
+    suspend fun review(id: String, approve: Boolean) {
+        companion.call("proposals.review", JSONObject().put("id", id).put("approve", approve))
+        loadProposals()
+    }
+
+    // MARK: Permission requests
+
+    /** The exact text the answer key signs; the Mac checks the same text. */
+    fun answerText(id: String, allow: Boolean, note: String) = "editr-answer|$id|${if (allow) "allow" else "deny"}|$note"
+
+    /** Send an answer signed by a Signature that the owner just unlocked. */
+    suspend fun answer(id: String, allow: Boolean, note: String, unlocked: Signature) {
+        unlocked.update(answerText(id, allow, note).toByteArray())
+        val signature = Base64.getEncoder().encodeToString(unlocked.sign())
+        companion.call(
+            "requests.answer",
+            JSONObject().put("id", id).put("allow", allow).put("note", note).put("signature", signature),
+        )
+        requests.value = requests.value.filter { it.id != id }
+        Notifications.cancelRequest(app, id)
+    }
+
+    suspend fun explain(id: String) {
+        companion.call("requests.explain", JSONObject().put("id", id))
+    }
+
+    suspend fun dismiss(id: String) {
+        companion.call("requests.dismiss", JSONObject().put("id", id))
+        requests.value = requests.value.filter { it.id != id }
+        Notifications.cancelRequest(app, id)
+    }
+
+    // MARK: Chats
+
+    suspend fun openChat(id: String) {
+        val after = posts.value[id]?.lastOrNull()?.id ?: 0
+        val o = companion.call("chat.read", JSONObject().put("chat", id).put("after", after)) as JSONObject
+        val new = o.optJSONArray("posts").objects().map(Post::from)
+        val current = posts.value[id] ?: emptyList()
+        posts.value = posts.value + (id to (current + new.filter { p -> current.none { it.id == p.id } }))
+    }
+
+    suspend fun say(chat: String, text: String) {
+        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text))
+    }
+
+    suspend fun newChat(): String {
+        val o = companion.call("chat.new") as JSONObject
+        refreshChats()
+        return o.optString("id")
+    }
+
+    suspend fun setCouncil(chat: String, on: Boolean) {
+        companion.call("chat.mode", JSONObject().put("chat", chat).put("council", on))
+        refreshChats()
+    }
+
+    /** Who is in a chat and what can join, as beside the chat on the Mac. */
+    suspend fun members(chat: String): com.editr.android.data.ChatMembers =
+        com.editr.android.data.ChatMembers.from(companion.call("chat.members", JSONObject().put("chat", chat), 45_000) as JSONObject)
+
+    /** Change a chat's AIs: counts, one more with a model, removing, model, effort, search, lead or on air. */
+    suspend fun changeChat(method: String, chat: String, params: JSONObject = JSONObject()): com.editr.android.data.ChatMembers? {
+        val r = companion.call(method, params.put("chat", chat), 45_000) as JSONObject
+        refreshChats()
+        return if (r.has("people")) com.editr.android.data.ChatMembers.from(r) else null
+    }
+
+    /** Continue a saved chat on the Mac; returns the open chat's id. */
+    suspend fun continueChat(id: String): String {
+        val o = companion.call("saved.continue", JSONObject().put("id", id)) as JSONObject
+        refreshChats()
+        return o.optString("id")
+    }
+
+    suspend fun savedChat(id: String): Pair<String, List<Post>> {
+        val o = companion.call("saved.read", JSONObject().put("id", id)) as JSONObject
+        return o.optString("title") to o.optJSONArray("messages").objects().map(Post::from)
+    }
+
+    // MARK: Pairing
+
+    suspend fun pair(host: String, hosts: List<String>, port: Int, pin: String?, code: String, showNumber: (String) -> Unit) {
+        val name = phoneName()
+        val (macKey, result) = companion.pair(host, port, pin, code, name, "${Build.MANUFACTURER} ${Build.MODEL}".trim(), showNumber)
+        val settings = result.getJSONObject("device")
+        val mac = PairedMac(
+            name = result.optString("mac", "Mac"),
+            fingerprint = macKey,
+            hosts = (listOf(host) + hosts).distinct(),
+            port = port,
+            deviceId = settings.optString("id"),
+        )
+        store.savePairing(mac)
+        device.value = DeviceSettings.from(settings)
+        macName.value = mac.name
+        companion.start()
+    }
+
+    fun forget() {
+        companion.stop()
+        store.forget()
+        home.value = Home()
+        notes.value = emptyList()
+        map.value = emptyList()
+        atlas.value = AtlasData()
+        syncedAt.value = 0
+        requests.value = emptyList()
+        chats.value = emptyList()
+        posts.value = emptyMap()
+        saved.value = emptyList()
+        proposals.value = emptyList()
+        read.clear()
+        Keys.ensure()
+    }
+}

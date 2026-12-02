@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo for the launcher icon. Made by scripts/make-icons.swift; edit the shapes there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M36.96,29.00L41.98,29.00L70.44,79.00L65.42,79.00ZM60.49,29.00L78.48,29.00L78.48,47.34L73.98,47.34L73.98,33.50L60.49,33.50ZM29.52,60.75L34.02,60.75L34.02,74.50L47.25,74.50L47.25,79.00L29.52,79.00Z" />
+</vector>

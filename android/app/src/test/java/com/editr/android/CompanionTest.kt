@@ -1,0 +1,60 @@
+package com.editr.android
+
+import com.editr.android.net.pairingNumber
+import com.editr.android.ui.Block
+import com.editr.android.ui.PairLink
+import com.editr.android.ui.describeTag
+import com.editr.android.ui.parseNote
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CompanionTest {
+    /** The Mac shows the same number: CompanionServer.pairingNumber hashes the same text. */
+    @Test
+    fun pairingNumberMatchesTheMac() {
+        assertEquals("134459", pairingNumber("aa".repeat(32), "bb".repeat(32)))
+        assertEquals(
+            "853878",
+            pairingNumber(
+                "d26c01ddf5e0c6323cd721f3b767bc18c0e2451c9d6acb4cebc7d6dd09b3577d",
+                "c3fd84ce3b5c195cb52dad87b39fb8851d7a3011196f2d1957490e0bd16f0be8",
+            ),
+        )
+    }
+
+    @Test
+    fun readsThePairingLink() {
+        val fp = "ab".repeat(32)
+        val link = PairLink.parse("editr://pair?v=1&n=Studio%20Mac&h=studio.local,192.168.1.20&p=47820&fp=$fp&c=12345678")!!
+        assertEquals("Studio Mac", link.name)
+        assertEquals(listOf("studio.local", "192.168.1.20"), link.hosts)
+        assertEquals(47820, link.port)
+        assertEquals(fp, link.fingerprint)
+        assertEquals("12345678", link.code)
+        // Without the Mac's key or a full code, a link can't pin anything.
+        assertNull(PairLink.parse("editr://pair?n=Mac&c=12345678"))
+        assertNull(PairLink.parse("editr://pair?fp=$fp&c=123"))
+        assertNull(PairLink.parse("https://example.com/?fp=$fp&c=12345678"))
+    }
+
+    @Test
+    fun summariesReadAsPlainWords() {
+        assertEquals(
+            "Mara is a surgeon at Harbour Hospital.",
+            com.editr.android.data.NoteRow.readable("- Mara is a surgeon at Harbour Hospital. _(chatgpt · learned 2025-12)_"),
+        )
+    }
+
+    @Test
+    fun parsesStatementsAndTheirSources() {
+        val blocks = parseNote(
+            "---\ntitle: Sourdough\n---\n# Sourdough\n\n## Overview\n\n- Feeds the starter on Sundays. _(chatgpt · learned 2026-03)_\n- Uses rye flour.\n",
+        )
+        assertEquals(Block.Heading(1, "Sourdough"), blocks[0])
+        assertEquals(Block.Heading(2, "Overview"), blocks[1])
+        assertEquals(Block.Statement("Feeds the starter on Sundays.", "chatgpt · learned 2026-03", 0), blocks[2])
+        assertEquals(Block.Statement("Uses rye flour.", null, 0), blocks[3])
+        assertEquals("you · happened 2026-06", describeTag("user · effective 2026-06"))
+    }
+}
