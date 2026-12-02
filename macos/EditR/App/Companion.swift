@@ -802,6 +802,9 @@ import Security
       let p = Process()
       p.executableURL = URL(fileURLWithPath: tool)
       p.arguments = ["status", "--json", "--peers=false"]
+      // Tailscale's Mac app opens its window when another app launches it, unless told to act
+      // as its command-line tool.
+      p.environment = ProcessInfo.processInfo.environment.merging(["TAILSCALE_BE_CLI": "1"]) { _, new in new }
       let out = Pipe()
       p.standardOutput = out
       p.standardError = FileHandle.nullDevice
