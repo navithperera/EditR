@@ -17,14 +17,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
-/// How long a backup is kept: a day for a reorganization, a week for a DreamR dream.
+/// How long a backup is kept: a day for a reorganization, a week for a DreamR dream, and a
+/// month after replacing every memory with another Mac's.
 pub const KEEP_HOURS: i64 = 24;
 pub const DREAM_KEEP_HOURS: i64 = 24 * 7;
+pub const REPLACE_KEEP_HOURS: i64 = 24 * 30;
 fn keep_hours(kind: &str) -> i64 {
-    if kind == "dream" {
-        DREAM_KEEP_HOURS
-    } else {
-        KEEP_HOURS
+    match kind {
+        "dream" => DREAM_KEEP_HOURS,
+        "replace" => REPLACE_KEEP_HOURS,
+        "import" => DREAM_KEEP_HOURS,
+        _ => KEEP_HOURS,
     }
 }
 
@@ -130,6 +133,66 @@ fn complete(path: &str, before: Option<&str>, text: &str) -> Result<String> {
     }
 }
 
+/// Keep a backup of every note a change touches, outside the memory folder, then write the
+/// changes. `changes` holds each path with the note before and after (None: absent). Revert puts
+/// the notes back; `reorganize list` shows the backup until it expires.
+pub fn record_and_apply(
+    s: &Store,
+    kind: &str,
+    prompt: &str,
+    ai: &str,
+    changes: Vec<(String, Option<String>, Option<String>)>,
+) -> Result<Value> {
+    let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let backup = Backup {
+        id: uuid::Uuid::new_v4().to_string(),
+        kind: kind.into(),
+        created: created.clone(),
+        prompt: prompt.chars().take(2000).collect(),
+        ai: ai.chars().take(80).collect(),
+        changes: changes
+            .into_iter()
+            .map(|(path, before, after)| Change {
+                path,
+                before,
+                after,
+            })
+            .collect(),
+    };
+    // Keep the backup before writing anything.
+    let file = dir(s)?.join(format!("{}.json", backup.id));
+    atomic(&file, &serde_json::to_vec(&backup)?, 0o600)?;
+    for c in &backup.changes {
+        if let Err(e) = s.put(&c.path, c.after.as_deref()) {
+            // Put back what was written so far, then report the failure.
+            for done in &backup.changes {
+                if done.path == c.path {
+                    break;
+                }
+                let _ = s.put(&done.path, done.before.as_deref());
+            }
+            let _ = fs::remove_file(&file);
+            return Err(e.context(format!("Couldn't write {}", c.path)));
+        }
+    }
+    let what = match kind {
+        "dream" => "dream over",
+        "replace" => "replace memories with",
+        "import" => "add memories to",
+        _ => "reorganize",
+    };
+    s.sync(&format!(
+        "user: {what} {} notes with {}",
+        backup.changes.len(),
+        backup.ai
+    ))?;
+    Ok(json!({
+        "id": backup.id, "kind": kind, "created": created,
+        "expires": expires(&backup.created, kind),
+        "paths": backup.changes.iter().map(|c| &c.path).collect::<Vec<_>>(),
+    }))
+}
+
 pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
     let opt = |k: &str| a.get(k).and_then(Value::as_str);
     let req = |k: &str| opt(k).with_context(|| format!("Missing {k}"));
@@ -194,60 +257,21 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                 });
             }
             ensure!(!changes.is_empty(), "The AI's version matches your notes");
-            let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             let kind = match input["kind"].as_str() {
                 Some("dream") => "dream",
                 _ => "reorganize",
             };
-            let backup = Backup {
-                id: uuid::Uuid::new_v4().to_string(),
-                kind: kind.into(),
-                created: created.clone(),
-                prompt: input["prompt"]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(2000)
-                    .collect(),
-                ai: input["ai"]
-                    .as_str()
-                    .unwrap_or("AI")
-                    .chars()
-                    .take(80)
-                    .collect(),
+            let changes = changes
+                .into_iter()
+                .map(|c| (c.path, c.before, c.after))
+                .collect();
+            record_and_apply(
+                s,
+                kind,
+                input["prompt"].as_str().unwrap_or(""),
+                input["ai"].as_str().unwrap_or("AI"),
                 changes,
-            };
-            // Keep the backup before writing anything.
-            let file = dir(s)?.join(format!("{}.json", backup.id));
-            atomic(&file, &serde_json::to_vec(&backup)?, 0o600)?;
-            for c in &backup.changes {
-                if let Err(e) = s.put(&c.path, c.after.as_deref()) {
-                    // Put back what was written so far, then report the failure.
-                    for done in &backup.changes {
-                        if done.path == c.path {
-                            break;
-                        }
-                        let _ = s.put(&done.path, done.before.as_deref());
-                    }
-                    let _ = fs::remove_file(&file);
-                    return Err(e.context(format!("Couldn't write {}", c.path)));
-                }
-            }
-            s.sync(&format!(
-                "user: {} {} notes with {}",
-                if kind == "dream" {
-                    "dream over"
-                } else {
-                    "reorganize"
-                },
-                backup.changes.len(),
-                backup.ai
-            ))?;
-            Ok(json!({
-                "id": backup.id, "kind": kind, "created": created,
-                "expires": expires(&backup.created, kind),
-                "paths": backup.changes.iter().map(|c| &c.path).collect::<Vec<_>>(),
-            }))
+            )
         }
         "reorganize revert" => {
             let (file, backup) = load(s, req("id")?)?;

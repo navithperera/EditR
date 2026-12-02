@@ -447,7 +447,7 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
     }
     let synced = s.sync("external: sync vault changes")?;
     let access = match opt("_client") {
-        Some(client) => crate::access::Access::client(&mut s, client)?,
+        Some(client) => crate::access::Access::capped(&mut s, client, opt("_cap"))?,
         None => crate::access::Access::owner(),
     };
     let result: Result<Value> = match cmd {
@@ -869,6 +869,7 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
         "migrate" => crate::migrate::run(&s),
         c if c.starts_with("chats ") => crate::chats::run(&s, c, a),
         c if c.starts_with("reorganize ") => crate::reorganize::run(&s, c, a),
+        c if c.starts_with("transfer ") => crate::transfer::run(&s, c, a),
         "session save" => {
             let list = |key: &str| -> Vec<String> {
                 match a.get(key) {

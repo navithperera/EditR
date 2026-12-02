@@ -149,3 +149,45 @@ fn batched_reads_and_snapshot_hide_what_the_phone_cant_see() {
     let owner = call("snapshot", json!({}));
     assert!(owner["links"].to_string().contains("knowledge/diary.md"));
 }
+
+/// Another Mac can lower what a request sees to an AI's level, never raise it.
+#[test]
+fn a_cap_lowers_a_clients_level_and_never_raises_it() {
+    let v = Vault::open("search", "direct");
+    v.write(
+        "knowledge/family.md",
+        "---\ntitle: Family\n---\n# Family\n\n- Sister lives in Galway. _(user · personal)_\n- Likes tea. _(user)_\n",
+    );
+    call("sync", json!({}));
+    call(
+        "access set",
+        json!({"client": "device:mac", "level": "personal"}),
+    );
+    let full = call(
+        "notes read",
+        json!({"path": "knowledge/family.md", "_client": "device:mac"}),
+    );
+    assert!(full["raw"].as_str().unwrap().contains("Galway"));
+    let capped = call(
+        "notes read",
+        json!({"path": "knowledge/family.md", "_client": "device:mac", "_cap": "normal"}),
+    );
+    assert!(
+        !capped["raw"].as_str().unwrap().contains("Galway"),
+        "{capped}"
+    );
+    assert!(capped["raw"].as_str().unwrap().contains("Likes tea"));
+    v.write(
+        "knowledge/diary.md",
+        "---\ntitle: Diary\nsensitivity: private\n---\n# Diary\n\n- A private thought. _(user)_\n",
+    );
+    call("sync", json!({}));
+    let raised = call(
+        "notes list",
+        json!({"_client": "device:mac", "_cap": "private"}),
+    );
+    assert!(
+        !raised.to_string().contains("diary"),
+        "a cap can't raise the level: {raised}"
+    );
+}

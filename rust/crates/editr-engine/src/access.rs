@@ -53,13 +53,19 @@ impl Access {
     }
     /// The access for an MCP client, registering it at the default level on first use.
     pub fn client(s: &mut Store, name: &str) -> Result<Self> {
+        Self::capped(s, name, None)
+    }
+    /// A client's access, lowered to `cap` when one is given: never raised. Another Mac asks
+    /// with the level of the AI it is asking for, so that AI sees no more there than here.
+    pub fn capped(s: &mut Store, name: &str, cap: Option<&str>) -> Result<Self> {
         let key = client_key(name);
         if !s.config.clients.contains_key(&key) {
             let default = s.config.default_access.clone();
             s.config.clients.insert(key.clone(), default);
             s.save()?;
         }
-        let level = level(s.config.clients.get(&key).map(String::as_str));
+        let own = level(s.config.clients.get(&key).map(String::as_str));
+        let level = cap.map_or(own, |c| own.min(level(Some(c))));
         let mut access = Access {
             client: Some(key),
             level,
