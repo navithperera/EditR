@@ -1,0 +1,40 @@
+[package]
+name = "editr-app"
+version = "0.5.6"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+repository = "https://github.com/navithperera/EditR"
+description = "EditR for Windows: the window, tray and settings around editr-engine"
+
+# Its own workspace, so the engine's workspace (and the macOS CI job) never builds Tauri.
+[workspace]
+
+[lib]
+name = "editr_app"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "8"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["UI", "UI_ViewManagement", "Win32_System_Registry"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

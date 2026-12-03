@@ -1,0 +1,77 @@
+// EditR's logo for Windows, drawn from the same shapes as scripts/make-icons.swift: a diagonal
+// stroke between two corner brackets, white on near-black. Windows doesn't round app icons, so
+// the tile has an 8 % corner radius, like Windows 11's own app icons.
+//
+//   npm run icons        (from windows/)
+//
+// Writes src-tauri/icons: icon.ico (16 to 256 px), the PNGs Tauri's bundler wants, and the tray
+// icons (the logo alone, white for a dark taskbar and near-black for a light one).
+import { Resvg } from "@resvg/resvg-js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+/** The logo on a 1024 × 1024 canvas, y down. Keep in step with scripts/make-icons.swift. */
+const shapes = [
+  [[315, 222], [373, 222], [702, 800], [644, 800]],
+  [[587, 222], [795, 222], [795, 434], [743, 434], [743, 274], [587, 274]],
+  [[229, 589], [281, 589], [281, 748], [434, 748], [434, 800], [229, 800]],
+];
+const background = "#232321";
+const radius = 0.08;
+
+const path = shapes.map((s) => "M" + s.map(([x, y]) => `${x},${y}`).join("L") + "Z").join("");
+
+/** The app icon: the logo on the rounded tile. */
+const tile = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="${1024 * radius}" fill="${background}"/>
+  <path d="${path}" fill="#FFFFFF"/>
+</svg>`;
+
+/** The tray icon: the logo alone, enlarged to fill the small square. */
+function glyph(fill) {
+  // The logo spans x 229…795 and y 222…800; centre it with a little room.
+  const size = 640;
+  const cx = (229 + 795) / 2;
+  const cy = (222 + 800) / 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${cx - size / 2} ${cy - size / 2} ${size} ${size}">
+  <path d="${path}" fill="${fill}"/>
+</svg>`;
+}
+
+function png(svg, px) {
+  return new Resvg(svg, { fitTo: { mode: "width", value: px } }).render().asPng();
+}
+
+/** An ICO holding PNG images, which Windows Vista and later read at every size. */
+function ico(images) {
+  const header = Buffer.alloc(6 + 16 * images.length);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  let offset = header.length;
+  images.forEach(({ px, data }, i) => {
+    const at = 6 + 16 * i;
+    header.writeUInt8(px >= 256 ? 0 : px, at);
+    header.writeUInt8(px >= 256 ? 0 : px, at + 1);
+    header.writeUInt8(0, at + 2);
+    header.writeUInt8(0, at + 3);
+    header.writeUInt16LE(1, at + 4);
+    header.writeUInt16LE(32, at + 6);
+    header.writeUInt32LE(data.length, at + 8);
+    header.writeUInt32LE(offset, at + 12);
+    offset += data.length;
+  });
+  return Buffer.concat([header, ...images.map((i) => i.data)]);
+}
+
+const out = fileURLToPath(new URL("../src-tauri/icons/", import.meta.url));
+mkdirSync(out, { recursive: true });
+const sizes = [16, 20, 24, 32, 40, 48, 64, 256];
+writeFileSync(out + "icon.ico", ico(sizes.map((px) => ({ px, data: png(tile, px) }))));
+for (const [name, px] of [["32x32.png", 32], ["128x128.png", 128], ["128x128@2x.png", 256], ["icon.png", 512]]) {
+  writeFileSync(out + name, png(tile, px));
+}
+writeFileSync(out + "tray-dark.png", png(glyph("#FFFFFF"), 32));
+writeFileSync(out + "tray-light.png", png(glyph(background), 32));
+writeFileSync(out + "logo.svg", glyph("currentColor"));
+console.log("Icons written to " + out);

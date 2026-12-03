@@ -1,0 +1,68 @@
+// The app's own settings, the Windows counterpart of the Mac's @AppStorage values, with the same
+// keys. They're saved in app-settings.json by the Rust side and shared by the window and the
+// tray panel.
+import { listen } from "@tauri-apps/api/event";
+import { loadSettings, saveSettings } from "./bridge";
+import type { Style } from "./theme";
+
+export const defaults = {
+  style: "native" as Style,
+  appearance: "System" as "System" | "Daylight" | "Midnight",
+  accentRGB: -1,
+  folioSansHeadings: false,
+  editorMode: "Edit" as "Edit" | "Split" | "Preview",
+  editorFont: "Monospaced" as "Monospaced" | "System",
+  editorSize: 14,
+  settingsPane: "general",
+  showInspector: true,
+  /** Whether the sidebar is shown (the Mac's split view keeps this itself). */
+  showSidebar: true,
+  atlasLayout: "Orbit",
+  atlasShowsLayoutPicker: true,
+  atlasFolderGuides: true,
+  atlasMomentumOn: true,
+  atlasMomentum: 0.5,
+  /** Windows adds this: whether Orbit follows the pointer or moves the other way. */
+  atlasFollowsPointer: true,
+  menuAtlasLayout: "Orbit",
+  chatsStartOnAir: false,
+  aiWebSearchDefault: true,
+  chatShowsAIs: true,
+};
+export type Prefs = typeof defaults;
+
+/** Settings read from disk, with anything missing or of the wrong type set to its default. */
+export function sanitize(saved: Record<string, unknown>): Prefs {
+  const out = { ...defaults } as Record<string, unknown>;
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const value = saved[key];
+    if (value !== undefined && typeof value === typeof fallback) out[key] = value;
+  }
+  // Dusk was removed in 0.5.6. It was mostly dark, so anyone who chose it gets Midnight.
+  if (saved.appearance === "Dusk") out.appearance = "Midnight";
+  if (!["System", "Daylight", "Midnight"].includes(out.appearance as string)) out.appearance = "System";
+  if (!["native", "folio", "bloom"].includes(out.style as string)) out.style = "native";
+  return out as Prefs;
+}
+
+class PrefStore {
+  values = $state<Prefs>({ ...defaults });
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  async load() {
+    this.values = sanitize(await loadSettings());
+    // The other window (main or tray panel) saved a change.
+    await listen<Record<string, unknown>>("settings-changed", (event) => {
+      this.values = sanitize(event.payload);
+    });
+  }
+
+  set<K extends keyof Prefs>(key: K, value: Prefs[K]) {
+    if (this.values[key] === value) return;
+    this.values[key] = value;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void saveSettings({ ...this.values }), 250);
+  }
+}
+
+export const prefs = new PrefStore();

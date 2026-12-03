@@ -1,0 +1,410 @@
+//! EditR for Windows. The window is a web view (Svelte, in `windows/src`); this crate gives it
+//! the engine, the app's settings, Windows' accent colour and Mica, a watcher on the memory
+//! folder, and the tray icon with its panel, the counterpart of the Mac's menu bar extra.
+mod appearance;
+mod engine;
+mod frame;
+mod settings;
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde_json::{Map, Value};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::{Effect, EffectsBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, Rect, State, Theme, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
+};
+
+struct App {
+    engine: PathBuf,
+    support: PathBuf,
+    settings: Mutex<Map<String, Value>>,
+    watcher: Mutex<Option<RecommendedWatcher>>,
+    /// Closing the window keeps EditR in the tray (the engine's `enable_menu_bar_utility`).
+    keep_running: AtomicBool,
+    /// Counts quit requests, so a window that answered one (by staying open because a draft
+    /// couldn't be saved) cancels that request's fallback.
+    quit_request: AtomicU64,
+}
+
+/// Run one engine command. Arguments are passed as given; the app adds `--vault-id` itself.
+#[tauri::command]
+async fn engine(
+    app: State<'_, App>,
+    args: Vec<String>,
+    input: Option<String>,
+) -> Result<Value, String> {
+    let path = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine::run(&path, &args, input.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The engine's full path, for the setup code AI apps are given.
+#[tauri::command]
+fn engine_path(app: State<'_, App>) -> String {
+    app.engine.display().to_string()
+}
+
+#[tauri::command]
+fn settings_load(app: State<'_, App>) -> Map<String, Value> {
+    app.settings.lock().unwrap().clone()
+}
+
+/// Save the app's settings and tell the other window (main or tray panel).
+#[tauri::command]
+fn settings_save(
+    handle: AppHandle,
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    settings: Map<String, Value>,
+) -> Result<(), String> {
+    settings::save(&app.support, &settings).map_err(|e| e.to_string())?;
+    *app.settings.lock().unwrap() = settings.clone();
+    for (label, other) in handle.webview_windows() {
+        if label != window.label() {
+            let _ = other.emit("settings-changed", &settings);
+        }
+    }
+    Ok(())
+}
+
+/// Google Drive for desktop's folder, when it's there, for the first-run screen's button.
+#[tauri::command]
+fn google_drive() -> Option<String> {
+    let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    [
+        Some(PathBuf::from(r"G:\My Drive")),
+        profile.as_ref().map(|p| p.join("My Drive")),
+        profile.map(|p| p.join("Google Drive")),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|p| p.is_dir())
+    .map(|p| p.display().to_string())
+}
+
+/// What the Native style needs from Windows.
+#[derive(serde::Serialize)]
+struct System {
+    accent: Option<u32>,
+    mica: bool,
+}
+
+#[tauri::command]
+fn system() -> System {
+    System {
+        accent: appearance::system_accent(),
+        mica: appearance::mica_available(),
+    }
+}
+
+/// Match the window to the style: Mica (or Acrylic for the tray panel) behind Native, the style's
+/// own canvas otherwise, and the title bar, Mica and the page in light or dark. `dark` is `None`
+/// for the System appearance: the window then follows Windows' app mode itself, and the page
+/// hears Windows' changes through `prefers-color-scheme`.
+#[tauri::command]
+fn window_style(
+    window: tauri::WebviewWindow,
+    native: bool,
+    dark: Option<bool>,
+) -> Result<(), String> {
+    window
+        .set_theme(dark.map(|dark| if dark { Theme::Dark } else { Theme::Light }))
+        .map_err(|e| e.to_string())?;
+    if native && appearance::mica_available() {
+        // The tray panel is a flyout, which Windows draws in Acrylic; the window gets Mica.
+        let effect = if window.label() == "panel" {
+            Effect::Acrylic
+        } else {
+            Effect::Mica
+        };
+        window.set_effects(EffectsBuilder::new().effect(effect).build())
+    } else {
+        window.set_effects(None)
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Watch the memory folder while the window is open; `None` stops watching. Changes arrive as a
+/// `vault-changed` event, which the window debounces before refreshing.
+#[tauri::command]
+fn watch(handle: AppHandle, app: State<'_, App>, path: Option<String>) -> Result<(), String> {
+    let mut slot = app.watcher.lock().unwrap();
+    *slot = None;
+    let Some(path) = path else { return Ok(()) };
+    let target = handle.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.is_ok() {
+            let _ = target.emit("vault-changed", ());
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    watcher
+        .watch(std::path::Path::new(&path), RecursiveMode::Recursive)
+        .map_err(|e| e.to_string())?;
+    *slot = Some(watcher);
+    Ok(())
+}
+
+/// Show or hide the tray icon, and whether closing the window keeps EditR running there.
+#[tauri::command]
+fn tray(
+    handle: AppHandle,
+    app: State<'_, App>,
+    shown: bool,
+    tooltip: String,
+) -> Result<(), String> {
+    app.keep_running.store(shown, Ordering::SeqCst);
+    if let Some(icon) = handle.tray_by_id("main") {
+        icon.set_visible(shown).map_err(|e| e.to_string())?;
+        icon.set_tooltip(Some(tooltip)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The window couldn't save a draft, so EditR stays open and shows it, as the Mac stops quitting.
+#[tauri::command]
+fn quit_cancel(handle: AppHandle, app: State<'_, App>) {
+    app.quit_request.fetch_add(1, Ordering::SeqCst);
+    show_main(&handle);
+}
+
+/// Bring the main window back, from the tray or a second launch.
+#[tauri::command]
+fn open_main(handle: AppHandle) {
+    show_main(&handle);
+}
+
+/// Quit EditR. The main window calls this once its drafts are saved; the tray panel asks the main
+/// window to save them first.
+#[tauri::command]
+fn quit(handle: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() == "main" {
+        frame::remember(&handle.state::<App>().support, &window);
+        handle.exit(0);
+    } else {
+        request_quit(&handle);
+    }
+}
+
+fn show_main(handle: &AppHandle) {
+    if let Some(panel) = handle.get_webview_window("panel") {
+        let _ = panel.hide();
+    }
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.emit("main-visible", true);
+    }
+}
+
+/// Fit the tray panel to its content, up to 720 px tall like the Mac's. While it's open its
+/// bottom edge stays put, so it grows upwards from the taskbar as Windows' flyouts do.
+#[tauri::command]
+fn panel_fit(window: tauri::WebviewWindow, height: f64) -> Result<(), String> {
+    // Inner sizes throughout: `set_size` sets the inner size, and the outer one includes the
+    // invisible resize border, so mixing them would grow the panel on every call.
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let old = window.inner_size().map_err(|e| e.to_string())?;
+    let width = (PANEL_WIDTH * scale).round() as u32;
+    let new = (height.clamp(160.0, 720.0) * scale).round() as u32;
+    if new == old.height && width == old.width {
+        return Ok(());
+    }
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    window
+        .set_size(tauri::PhysicalSize::new(width, new))
+        .map_err(|e| e.to_string())?;
+    if window.is_visible().unwrap_or(false) {
+        let y = position.y + old.height as i32 - new as i32;
+        window
+            .set_position(PhysicalPosition::new(position.x, y))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The tray panel's width, as the Mac's.
+const PANEL_WIDTH: f64 = 400.0;
+
+/// Quit once the window has saved any draft still waiting for its debounce. The window answers
+/// `quit-requested` by saving and calling `quit`, or `quit_cancel` when a draft can't be saved;
+/// if it doesn't answer (it hung, or never loaded), EditR quits anyway after a few seconds.
+fn request_quit(handle: &AppHandle) {
+    match handle.get_webview_window("main") {
+        Some(window) if window.emit("quit-requested", ()).is_ok() => {
+            let handle = handle.clone();
+            let request = handle
+                .state::<App>()
+                .quit_request
+                .fetch_add(1, Ordering::SeqCst)
+                + 1;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if handle.state::<App>().quit_request.load(Ordering::SeqCst) == request {
+                    handle.exit(0);
+                }
+            });
+        }
+        _ => handle.exit(0),
+    }
+}
+
+/// Open the tray panel just above the tray icon, like Windows' own flyouts.
+fn toggle_panel(handle: &AppHandle, icon: Rect) {
+    let Some(panel) = handle.get_webview_window("panel") else {
+        return;
+    };
+    if panel.is_visible().unwrap_or(false) {
+        let _ = panel.hide();
+        return;
+    }
+    let scale = panel.scale_factor().unwrap_or(1.0);
+    let position = icon.position.to_physical::<f64>(scale);
+    let size = icon.size.to_physical::<f64>(scale);
+    let outer = panel.outer_size().unwrap_or_default();
+    let (width, height) = (f64::from(outer.width), f64::from(outer.height));
+    let gap = 12.0 * scale;
+    let mut x = position.x + size.width / 2.0 - width / 2.0;
+    // Above the icon when the taskbar is at the bottom; below it when it's at the top.
+    let mut y = if position.y > height {
+        position.y - height - gap
+    } else {
+        position.y + size.height + gap
+    };
+    // Keep it on the screen the tray icon is on, clear of the taskbar. (The hidden panel's own
+    // monitor is wherever it was last, which needn't be this one.)
+    let on_icon = handle.available_monitors().ok().and_then(|monitors| {
+        monitors.into_iter().find(|m| {
+            let (p, s) = (m.position(), m.size());
+            let (mx, my) = (f64::from(p.x), f64::from(p.y));
+            position.x >= mx
+                && position.x < mx + f64::from(s.width)
+                && position.y >= my
+                && position.y < my + f64::from(s.height)
+        })
+    });
+    if let Some(monitor) = on_icon.or_else(|| handle.primary_monitor().ok().flatten()) {
+        let area = monitor.work_area();
+        let left = f64::from(area.position.x);
+        let top = f64::from(area.position.y);
+        let right = left + f64::from(area.size.width);
+        let bottom = top + f64::from(area.size.height);
+        // `max` rather than `clamp`: on a screen smaller than the panel, the left or top edge wins.
+        x = x.min(right - width - gap).max(left + gap);
+        y = y.min(bottom - height - gap).max(top + gap);
+    }
+    let _ = panel.set_position(PhysicalPosition::new(x, y));
+    let _ = panel.show();
+    let _ = panel.set_focus();
+}
+
+pub fn run() {
+    let support = settings::support_dir();
+    let state = App {
+        engine: engine::locate(),
+        settings: Mutex::new(settings::load(&support)),
+        support,
+        watcher: Mutex::new(None),
+        keep_running: AtomicBool::new(false),
+        quit_request: AtomicU64::new(0),
+    };
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+            show_main(handle)
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            engine,
+            engine_path,
+            settings_load,
+            settings_save,
+            google_drive,
+            system,
+            window_style,
+            watch,
+            tray,
+            open_main,
+            panel_fit,
+            quit,
+            quit_cancel
+        ])
+        .setup(|app| {
+            let handle = app.handle();
+            if let Some(main) = handle.get_webview_window("main") {
+                frame::restore(&handle.state::<App>().support, &main);
+            }
+            WebviewWindowBuilder::new(handle, "panel", WebviewUrl::App("index.html?panel".into()))
+                .title("EditR")
+                .inner_size(PANEL_WIDTH, 620.0)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .skip_taskbar(true)
+                .always_on_top(true)
+                .visible(false)
+                .build()?;
+            let open = MenuItem::with_id(handle, "open", "Open EditR", true, None::<&str>)?;
+            let quit = MenuItem::with_id(handle, "quit", "Quit EditR", true, None::<&str>)?;
+            let menu = Menu::with_items(handle, &[&open, &quit])?;
+            TrayIconBuilder::with_id("main")
+                .icon(tauri::image::Image::from_bytes(include_bytes!(
+                    "../icons/tray-dark.png"
+                ))?)
+                .tooltip("EditR")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|handle, event| match event.id.as_ref() {
+                    "open" => show_main(handle),
+                    "quit" => request_quit(handle),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        toggle_panel(tray.app_handle(), rect);
+                    }
+                })
+                .build(handle)?
+                .set_visible(false)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| match (window.label(), event) {
+            ("main", WindowEvent::CloseRequested { api, .. }) => {
+                // The tray panel is a hidden window, so closing the main window alone wouldn't end
+                // EditR: either keep running in the tray, or quit outright.
+                let app = window.state::<App>();
+                if let Some(main) = window.app_handle().get_webview_window("main") {
+                    frame::remember(&app.support, &main);
+                }
+                if app.keep_running.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let _ = window.emit("main-visible", false);
+                } else {
+                    api.prevent_close();
+                    request_quit(window.app_handle());
+                }
+            }
+            // The panel closes when you click elsewhere, like a flyout.
+            ("panel", WindowEvent::Focused(false)) => {
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .run(tauri::generate_context!())
+        .expect("EditR could not start");
+}
