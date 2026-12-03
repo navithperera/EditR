@@ -8,6 +8,11 @@ use std::time::{Duration, Instant};
 
 const PORT: &str = "com.editr.permissions";
 
+/// Where EditR listens. `EDITR_PERMISSIONS_PORT` moves it, so tests can run beside EditR.
+fn port() -> String {
+    std::env::var("EDITR_PERMISSIONS_PORT").unwrap_or_else(|_| PORT.to_owned())
+}
+
 pub fn run(app: &str) {
     let mut raw = String::new();
     let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
@@ -36,7 +41,8 @@ pub fn run(app: &str) {
 
 /// Show the request in EditR and wait for Allow or Deny, up to the owner's wait setting.
 fn ask(r: &Request) -> anyhow::Result<Option<(bool, String)>> {
-    let send = |payload: Value| crate::wavr::send(PORT, payload, 2.0);
+    let port = port();
+    let send = |payload: Value| crate::wavr::send(&port, payload, 2.0);
     let reply = send(
         json!({"action": "submit", "app": r.app, "tool": r.tool, "title": r.title,
         "detail": r.detail, "cwd": r.cwd, "session": r.session}),
