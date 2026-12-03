@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/editr-core", "crates/editr-engine"]
+members = ["crates/editr-channel", "crates/editr-core", "crates/editr-engine"]
 resolver = "3"
 
 [profile.release]

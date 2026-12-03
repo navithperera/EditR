@@ -112,32 +112,15 @@ pub fn note(answer: Answer) -> Result<Value> {
     Ok(json!({"device": answer.device, "this_device": false, "note": note}))
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", windows)))]
 mod tests {
     use super::*;
-    use core_foundation_sys::{
-        base::CFAllocatorRef,
-        data::{CFDataCreate, CFDataGetBytePtr, CFDataGetLength, CFDataRef},
-        messageport::{
-            CFMessagePortContext, CFMessagePortCreateLocal, CFMessagePortCreateRunLoopSource,
-            CFMessagePortRef,
-        },
-        runloop::{CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRun, kCFRunLoopDefaultMode},
-        string::{CFStringCreateWithBytes, kCFStringEncodingUTF8},
-    };
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static POLLS: AtomicUsize = AtomicUsize::new(0);
 
-    extern "C" fn reply(
-        _: CFMessagePortRef,
-        _: i32,
-        data: CFDataRef,
-        _: *mut std::ffi::c_void,
-    ) -> CFDataRef {
-        let body = unsafe {
-            std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize)
-        };
+    /// What the app answers for the other Mac in these tests.
+    fn respond(body: &[u8]) -> Vec<u8> {
         let request: Value = serde_json::from_slice(body).unwrap();
         let answer = match request["action"].as_str() {
             Some("start") => {
@@ -149,17 +132,43 @@ mod tests {
             _ if request["ticket"] == "t-fail" => json!({"error": "Can't reach Studio Mac."}),
             _ => json!({"result": [{"path": "knowledge/sourdough.md", "text": "Uses rye flour."}]}),
         };
-        let bytes = serde_json::to_vec(&answer).unwrap();
-        unsafe {
-            CFDataCreate(
-                std::ptr::null() as CFAllocatorRef,
-                bytes.as_ptr(),
-                bytes.len() as _,
-            )
-        }
+        serde_json::to_vec(&answer).unwrap()
     }
 
+    #[cfg(target_os = "macos")]
     fn open(name: &'static str) {
+        use core_foundation_sys::{
+            base::CFAllocatorRef,
+            data::{CFDataCreate, CFDataGetBytePtr, CFDataGetLength, CFDataRef},
+            messageport::{
+                CFMessagePortContext, CFMessagePortCreateLocal, CFMessagePortCreateRunLoopSource,
+                CFMessagePortRef,
+            },
+            runloop::{
+                CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRun, kCFRunLoopDefaultMode,
+            },
+            string::{CFStringCreateWithBytes, kCFStringEncodingUTF8},
+        };
+
+        extern "C" fn reply(
+            _: CFMessagePortRef,
+            _: i32,
+            data: CFDataRef,
+            _: *mut std::ffi::c_void,
+        ) -> CFDataRef {
+            let body = unsafe {
+                std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize)
+            };
+            let bytes = respond(body);
+            unsafe {
+                CFDataCreate(
+                    std::ptr::null() as CFAllocatorRef,
+                    bytes.as_ptr(),
+                    bytes.len() as _,
+                )
+            }
+        }
+
         let (ready, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
             let label = CFStringCreateWithBytes(
@@ -185,6 +194,13 @@ mod tests {
             CFRunLoopRun();
         });
         wait.recv().unwrap();
+    }
+
+    /// The app's side on Windows: a named pipe that stays open for the rest of the test run.
+    #[cfg(windows)]
+    fn open(name: &'static str) {
+        let server = editr_channel::Server::open(name, std::sync::Arc::new(respond)).unwrap();
+        std::mem::forget(server);
     }
 
     #[test]

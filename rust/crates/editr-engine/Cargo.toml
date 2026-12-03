@@ -29,3 +29,4 @@ core-foundation-sys = "0.8"
 # Windows has no system SQLite: compile it in, with full-text search.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
+editr-channel = { path = "../editr-channel" }

@@ -1,4 +1,5 @@
-//! Local request/reply channel. Message bodies never pass through Store, files or process arguments.
+//! Local request/reply channel to the EditR app: CFMessagePort on macOS, a named pipe on Windows.
+//! Message bodies never pass through Store, files or process arguments.
 use anyhow::Result;
 #[cfg(target_os = "macos")]
 use anyhow::ensure;
@@ -134,15 +135,73 @@ fn describe_lookup(status: i32) -> String {
         ),
     }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub fn request(room: &str, payload: Value) -> Result<Value> {
+    // A host could redirect stdio through ordinary files. Refuse that transport for WavR.
+    anyhow::ensure!(
+        editr_channel::stdio_is_pipe(),
+        "WavR requires a live pipe or socket for both MCP streams"
+    );
+    let id = uuid::Uuid::parse_str(room).map_err(|_| anyhow::anyhow!("Invalid WavR room code"))?;
+    send(&format!("com.editr.wavr.{id}"), payload, 2.0)
+}
+/// Send one request to a port the EditR app opened, and return its JSON reply.
+#[cfg(windows)]
+pub fn send(name: &str, payload: Value, wait: f64) -> Result<Value> {
+    match send_open(name, payload, wait)? {
+        Some(reply) => Ok(reply),
+        None => anyhow::bail!(
+            "No live WavR room has that code. Ask the owner to open EditR and go on air, then share the code."
+        ),
+    }
+}
+/// Like `send`, but `None` when no app has that port open. On Windows the port is a named pipe
+/// that only the signed-in user can open (see the editr-channel crate).
+#[cfg(windows)]
+pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>> {
+    use anyhow::{bail, ensure};
+    use editr_channel::Error;
+    let bytes = serde_json::to_vec(&payload)?;
+    ensure!(
+        bytes.len() <= editr_channel::MAX_REQUEST,
+        "Message too large"
+    );
+    let wait = std::time::Duration::from_secs_f64(wait.max(0.0));
+    let body = match editr_channel::request(name, &bytes, wait) {
+        Ok(Some(body)) => body,
+        Ok(None) => return Ok(None),
+        Err(Error::Denied) => bail!(
+            "This process is not allowed to reach WavR, usually because it runs inside a sandbox. \
+             The room may still be live. Call WavR through EditR's MCP server (editr-engine mcp) \
+             registered in your AI client, not from a sandboxed shell."
+        ),
+        Err(Error::Busy) => {
+            bail!("The WavR room is live but did not accept the connection. Try again.")
+        }
+        Err(Error::NoReply) => bail!("WavR did not reply. Read the board before retrying a post."),
+        Err(Error::Impostor) => bail!(
+            "Another user on this PC opened EditR's channel, so nothing was sent. Ask the owner to restart EditR."
+        ),
+        Err(Error::TooLarge) => bail!("Invalid WavR reply"),
+        Err(Error::Io(e)) => return Err(e.into()),
+    };
+    let result: Value = serde_json::from_slice(&body)?;
+    ensure!(
+        result.get("error").is_none(),
+        "{}",
+        result["error"].as_str().unwrap_or("WavR unavailable")
+    );
+    Ok(Some(result))
+}
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn request(_: &str, _: Value) -> Result<Value> {
-    anyhow::bail!("WavR needs EditR on macOS")
+    anyhow::bail!("WavR needs EditR on macOS or Windows")
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn send(_: &str, _: Value, _: f64) -> Result<Value> {
-    anyhow::bail!("EditR's app channel needs macOS")
+    anyhow::bail!("EditR's app channel needs macOS or Windows")
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn send_open(_: &str, _: Value, _: f64) -> Result<Option<Value>> {
     Ok(None)
 }
