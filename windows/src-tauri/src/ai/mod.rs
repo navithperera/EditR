@@ -1,0 +1,12 @@
+//! The AIs EditR runs itself (Phase 5): the command-line AI apps and LM Studio, the MixR council,
+//! chats, permission requests, Reorganize and DreamR. The logic lives here in Rust rather than in
+//! the window, because named pipes, phones and the tray all reach it while the window may be
+//! closed; the window shows its state and sends the owner's actions.
+mod job;
+pub mod lmstudio;
+pub mod tools;
+
+/// A new lowercase UUID (version 4), for room codes, sessions and requests.
+pub fn uuid() -> String {
+    crate::companion::devices::uuid()
+}

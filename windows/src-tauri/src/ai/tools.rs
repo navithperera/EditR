@@ -1,0 +1,785 @@
+//! The AI apps on this PC that EditR runs itself: Claude Code, Codex and Gemini through
+//! Antigravity's `agy`. A port of `AICommand` in macos/EditR/Intelligence/AICommands.swift.
+//!
+//! EditR runs them with least privilege: in an empty temporary folder, with Claude Code's tools
+//! off, Codex in its read-only sandbox and Antigravity with its sandbox on and no way to approve
+//! anything, and with `EDITR_EXPLAINING` set so their permission hooks never send EditR's own
+//! runs back to EditR. Their output is only shown, never run.
+//!
+//! What differs on Windows: the apps are found through the user's and the system's `PATH` from
+//! the registry plus the places their installers use; npm's `.cmd` shims are read and the script
+//! they point to is run with `node` directly, so nothing passes through `cmd.exe`; prompts go on
+//! standard input, since Windows limits a command line to 32,767 characters; and each run is held
+//! in a Job Object, so a timeout or Stop ends the whole process tree.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Claude,
+    Codex,
+    Gemini,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::Gemini];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Claude => "claude",
+            Kind::Codex => "codex",
+            Kind::Gemini => "gemini",
+        }
+    }
+    pub fn from_key(key: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.key() == key)
+    }
+    /// The app's name, as the Mac shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Claude => "Claude Code",
+            Kind::Codex => "Codex",
+            Kind::Gemini => "Gemini",
+        }
+    }
+    /// The app that has to be installed for this AI.
+    pub fn app(self) -> &'static str {
+        match self {
+            Kind::Claude => "Claude Code",
+            Kind::Codex => "Codex",
+            Kind::Gemini => "Antigravity",
+        }
+    }
+    /// The command it's installed as.
+    fn command(self) -> &'static str {
+        match self {
+            Kind::Claude => "claude",
+            Kind::Codex => "codex",
+            Kind::Gemini => "agy",
+        }
+    }
+}
+
+/// An installed AI app and how to start it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tool {
+    pub kind: Kind,
+    /// What was found: `claude.exe`, or the npm shim `claude.cmd`.
+    pub path: PathBuf,
+    /// The program to start: the app itself, or `node.exe` for a shim.
+    program: PathBuf,
+    /// Arguments before EditR's own: the script a shim runs.
+    prefix: Vec<OsString>,
+}
+
+impl Tool {
+    pub fn name(&self) -> &'static str {
+        self.kind.name()
+    }
+}
+
+/// Folders to look in: `PATH` as this process has it, the user's and the system's `PATH` from the
+/// registry (an app installed after EditR started is found without restarting), and the places
+/// npm, Claude Code's installer and Antigravity use.
+pub fn search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut add = |path: PathBuf| {
+        if !path.as_os_str().is_empty()
+            && !dirs
+                .iter()
+                .any(|d| d.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
+        {
+            dirs.push(path);
+        }
+    };
+    if let Some(path) = std::env::var_os("PATH") {
+        std::env::split_paths(&path).for_each(&mut add);
+    }
+    for path in registry_paths() {
+        std::env::split_paths(&path).for_each(&mut add);
+    }
+    let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    if let Some(appdata) = env("APPDATA") {
+        add(appdata.join("npm"));
+    }
+    if let Some(home) = env("USERPROFILE") {
+        add(home.join(".local").join("bin"));
+        add(home.join(".gemini").join("bin"));
+    }
+    if let Some(local) = env("LOCALAPPDATA") {
+        add(local.join("Programs").join("Antigravity").join("bin"));
+    }
+    dirs
+}
+
+/// The user's and the system's `PATH`, with `%VARIABLES%` expanded.
+fn registry_paths() -> Vec<OsString> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+        RegGetValueW,
+    };
+    use windows::core::{PCWSTR, w};
+    fn read(root: HKEY, key: PCWSTR) -> Option<OsString> {
+        use std::os::windows::ffi::OsStringExt;
+        let mut size = 0u32;
+        let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+        // SAFETY: the first call asks for the size; the second fills a buffer of that size.
+        unsafe {
+            RegGetValueW(root, key, w!("Path"), flags, None, None, Some(&mut size))
+                .ok()
+                .ok()?;
+            let mut buffer = vec![0u16; size as usize / 2 + 1];
+            RegGetValueW(
+                root,
+                key,
+                w!("Path"),
+                flags,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+            .ok()
+            .ok()?;
+            let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+            Some(OsString::from_wide(&buffer[..len]))
+        }
+    }
+    [
+        read(HKEY_CURRENT_USER, w!("Environment")),
+        read(
+            HKEY_LOCAL_MACHINE,
+            w!("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The installed apps, in the order Claude, Codex, Gemini.
+pub fn installed_in(dirs: &[PathBuf]) -> Vec<Tool> {
+    Kind::ALL
+        .into_iter()
+        .filter_map(|kind| find(dirs, kind))
+        .collect()
+}
+
+fn find(dirs: &[PathBuf], kind: Kind) -> Option<Tool> {
+    let name = kind.command();
+    for dir in dirs {
+        let exe = dir.join(format!("{name}.exe"));
+        if exe.is_file() {
+            return Some(Tool {
+                kind,
+                path: exe.clone(),
+                program: exe,
+                prefix: Vec::new(),
+            });
+        }
+        let shim = dir.join(format!("{name}.cmd"));
+        if shim.is_file()
+            && let Some((program, prefix)) = resolve_shim(&shim, dirs)
+        {
+            return Some(Tool {
+                kind,
+                path: shim,
+                program,
+                prefix,
+            });
+        }
+    }
+    None
+}
+
+/// What an npm shim runs: its last `"%dp0%\…"` target, a script for `node` or a program. The
+/// shim's own `node.exe` is used when there is one, as the shim itself does.
+fn resolve_shim(shim: &Path, dirs: &[PathBuf]) -> Option<(PathBuf, Vec<OsString>)> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let dir = shim.parent()?;
+    let target = text
+        .split('"')
+        .filter_map(|part| {
+            let rest = part
+                .strip_prefix("%dp0%\\")
+                .or_else(|| part.strip_prefix("%~dp0\\"))?;
+            let lower = rest.to_ascii_lowercase();
+            [".js", ".mjs", ".cjs", ".exe"]
+                .iter()
+                .any(|ext| lower.ends_with(ext))
+                .then(|| dir.join(rest))
+        })
+        .next_back()?;
+    if !target.is_file() {
+        return None;
+    }
+    if target
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        return Some((target, Vec::new()));
+    }
+    let node = std::iter::once(dir.to_path_buf())
+        .chain(dirs.iter().cloned())
+        .map(|d| d.join("node.exe"))
+        .find(|p| p.is_file())?;
+    Some((node, vec![target.into_os_string()]))
+}
+
+/// A conversation an AI keeps between replies: its ID in the AI's own history, and the empty
+/// folder it runs in (Claude Code finds a session by the folder it started in).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub folder: PathBuf,
+}
+
+/// Claude Code's web tools, the only tools EditR gives it.
+pub const SEARCH_TOOLS: &str = "WebSearch,WebFetch";
+pub const SEARCH_NOTE: &str = "You can search the web. Link the sources you use.";
+const GEMINI_LEAD: &str =
+    "Answer in plain text in this reply. Don't create files or plans, and don't run commands.\n\n";
+/// Gemini searches the web by itself; when search is off, EditR asks it not to.
+const GEMINI_NO_SEARCH: &str = "Answer from what you know; don't search the web.\n\n";
+/// The longest prompt put on agy's command line; longer ones go on its standard input.
+const GEMINI_ARGUMENT_LIMIT: usize = 24_000;
+
+/// What to ask and how.
+#[derive(Clone, Debug, Default)]
+pub struct Ask {
+    pub model: String,
+    pub effort: String,
+    pub web_search: bool,
+    pub seconds: u64,
+}
+
+/// One answer to a prompt, with no tools except web search when asked; nothing saved.
+pub async fn ask(tool: &Tool, prompt: &str, options: &Ask) -> Result<String, String> {
+    Ok(reply(tool, prompt, options, false, None).await?.0)
+}
+
+/// One turn of a conversation. With `keep`, the AI saves the conversation in its own history and
+/// the returned session continues it; pass that as `resume` for the next turn.
+pub async fn reply(
+    tool: &Tool,
+    prompt: &str,
+    options: &Ask,
+    keep: bool,
+    resume: Option<&Session>,
+) -> Result<(String, Option<Session>), String> {
+    let keep = keep || resume.is_some();
+    let seconds = if options.seconds == 0 {
+        300
+    } else {
+        options.seconds
+    };
+    let temp = std::env::temp_dir();
+    let folder = match resume {
+        Some(s) => s.folder.clone(),
+        None => temp.join(format!(
+            "{}{}",
+            if keep { "editr-chat-" } else { "editr-ai-" },
+            super::uuid()
+        )),
+    };
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let _cleanup = (!keep).then(|| Remove(folder.clone()));
+    // Codex writes its answer to a file beside the folder, so the folder stays empty.
+    let answer_file = temp.join(format!("editr-answer-{}.txt", super::uuid()));
+    let _answer_cleanup = Remove(answer_file.clone());
+    let asked = if options.web_search {
+        format!("{prompt}\n\n{SEARCH_NOTE}")
+    } else {
+        prompt.to_owned()
+    };
+    let mut args: Vec<String> = Vec::new();
+    let mut new_id: Option<String> = None;
+    let mut input = asked.clone();
+    let model = (!options.model.is_empty()).then_some(options.model.as_str());
+    let effort = (!options.effort.is_empty()).then_some(options.effort.as_str());
+    match tool.kind {
+        Kind::Claude => {
+            // With no prompt argument, `claude -p` reads the prompt from standard input.
+            args.extend([
+                "-p".into(),
+                "--tools".into(),
+                if options.web_search {
+                    SEARCH_TOOLS.into()
+                } else {
+                    String::new()
+                },
+            ]);
+            if options.web_search {
+                args.extend(["--allowedTools".into(), SEARCH_TOOLS.into()]);
+            }
+            if let Some(resume) = resume {
+                args.extend(["--resume".into(), resume.id.clone()]);
+            } else if keep {
+                let id = super::uuid();
+                args.extend(["--session-id".into(), id.clone()]);
+                new_id = Some(id);
+            } else {
+                args.push("--no-session-persistence".into());
+            }
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            if let Some(effort) = effort {
+                args.extend(["--effort".into(), effort.into()]);
+            }
+        }
+        Kind::Codex => {
+            let answer = answer_file.to_string_lossy().into_owned();
+            if resume.is_some() {
+                // `exec resume` has no --sandbox option; the config key does the same.
+                args.extend(
+                    [
+                        "exec",
+                        "resume",
+                        "-c",
+                        "sandbox_mode=\"read-only\"",
+                        "--skip-git-repo-check",
+                        "-o",
+                    ]
+                    .map(String::from),
+                );
+                args.push(answer);
+            } else {
+                args.extend(
+                    [
+                        "exec",
+                        "--sandbox",
+                        "read-only",
+                        "--skip-git-repo-check",
+                        "--color",
+                        "never",
+                        "-o",
+                    ]
+                    .map(String::from),
+                );
+                args.push(answer);
+                args.push(if keep { "--json" } else { "--ephemeral" }.into());
+            }
+            // `exec` reads the web_search setting, not --search, so it's set on or off every time.
+            args.extend(["-c".into(), codex_search(options.web_search).into()]);
+            if let Some(model) = model {
+                args.extend(["-m".into(), model.into()]);
+            }
+            if let Some(effort) = effort {
+                args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
+            }
+            if let Some(resume) = resume {
+                args.push(resume.id.clone());
+            }
+            // "-" reads the prompt from standard input.
+            args.push("-".into());
+        }
+        Kind::Gemini => {
+            args.extend([
+                "--sandbox".into(),
+                "--output-format".into(),
+                if keep { "json" } else { "text" }.into(),
+                "--print-timeout".into(),
+                format!("{seconds}s"),
+            ]);
+            if let Some(resume) = resume {
+                args.extend(["--conversation".into(), resume.id.clone()]);
+            }
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            if let Some(effort) = effort {
+                args.extend(["--effort".into(), effort.into()]);
+            }
+            args.push("-p".into());
+            // The lead line also keeps a prompt from starting with "/", which agy reads as a command.
+            let lead = if options.web_search {
+                GEMINI_LEAD.to_owned()
+            } else {
+                format!("{GEMINI_LEAD}{GEMINI_NO_SEARCH}")
+            };
+            if asked.len() <= GEMINI_ARGUMENT_LIMIT {
+                args.push(format!("{lead}{asked}"));
+                input.clear();
+            } else {
+                args.push(format!("{lead}The request is the text on standard input."));
+            }
+        }
+    }
+    let output = run(tool, &args, Some(&input), &folder, seconds).await?;
+    let mut text = output.clone();
+    match tool.kind {
+        Kind::Claude => {}
+        Kind::Codex => {
+            if keep && resume.is_none() {
+                new_id = codex_thread(&output);
+            }
+            match std::fs::read_to_string(&answer_file) {
+                Ok(saved) if !saved.trim().is_empty() => text = saved,
+                _ if keep => return Err("Codex didn't answer.".into()),
+                _ => {}
+            }
+        }
+        Kind::Gemini => {
+            if keep {
+                let (answer, conversation) = gemini_answer(&output)?;
+                text = answer;
+                if resume.is_none() {
+                    new_id = conversation;
+                }
+            }
+        }
+    }
+    if !keep {
+        return Ok((text, None));
+    }
+    if let Some(resume) = resume {
+        return Ok((text, Some(resume.clone())));
+    }
+    Ok((text, new_id.map(|id| Session { id, folder })))
+}
+
+/// Codex's setting for live web search, or none.
+pub fn codex_search(on: bool) -> &'static str {
+    if on {
+        "web_search=\"live\""
+    } else {
+        "web_search=\"disabled\""
+    }
+}
+
+/// The thread ID in Codex's JSON events.
+pub fn codex_thread(jsonl: &str) -> Option<String> {
+    jsonl
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["type"] == "thread.started")
+        .and_then(|event| event["thread_id"].as_str().map(String::from))
+}
+
+/// Antigravity's JSON answer: the reply and the conversation to continue.
+pub fn gemini_answer(json: &str) -> Result<(String, Option<String>), String> {
+    let root: Value = serde_json::from_str(json.trim())
+        .map_err(|_| "Gemini's answer couldn't be read.".to_owned())?;
+    let status = root["status"].as_str().unwrap_or("SUCCESS");
+    match root["response"].as_str() {
+        Some(text) if status == "SUCCESS" => Ok((
+            text.to_owned(),
+            root["conversation_id"].as_str().map(String::from),
+        )),
+        _ => Err(match root["status"].as_str() {
+            Some(s) => format!("Gemini didn't answer ({s})."),
+            None => "Gemini didn't answer.".into(),
+        }),
+    }
+}
+
+/// A model an AI offers, with the effort levels it supports.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Model {
+    pub slug: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+}
+
+/// Codex's own list of the models it offers.
+pub async fn codex_models(tool: &Tool) -> Vec<Model> {
+    let Ok(json) = run(
+        tool,
+        &["debug".into(), "models".into()],
+        None,
+        &std::env::temp_dir(),
+        20,
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    parse_codex_models(&json)
+}
+
+pub fn parse_codex_models(json: &str) -> Vec<Model> {
+    let Ok(root) = serde_json::from_str::<Value>(json) else {
+        return Vec::new();
+    };
+    root["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["visibility"] == "list")
+        .filter_map(|m| {
+            let slug = m["slug"].as_str()?.to_owned();
+            Some(Model {
+                name: m["display_name"].as_str().unwrap_or(&slug).to_owned(),
+                efforts: m["supported_reasoning_levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|l| l["effort"].as_str().map(String::from))
+                    .collect(),
+                slug,
+            })
+        })
+        .collect()
+}
+
+/// Antigravity's models, one per Gemini model, with the effort levels it offers for each.
+pub async fn gemini_models(tool: &Tool) -> Vec<Model> {
+    match run(tool, &["models".into()], None, &std::env::temp_dir(), 30).await {
+        Ok(text) => parse_gemini_models(&text),
+        Err(_) => Vec::new(),
+    }
+}
+
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// `agy models` prints `slug<TAB>Name (Effort)` per line, with the effort also at the end of the
+/// slug, such as `gemini-4-hydrogen-high`.
+pub fn parse_gemini_models(text: &str) -> Vec<Model> {
+    let mut order: Vec<String> = Vec::new();
+    let mut names: std::collections::HashMap<String, String> = Default::default();
+    let mut efforts: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for line in text.lines() {
+        let Some((slug, name)) = line.split_once('\t') else {
+            continue;
+        };
+        let (mut slug, mut name) = (slug.trim().to_owned(), name.trim().to_owned());
+        if !slug.contains('-') || slug.contains(' ') {
+            continue;
+        }
+        if let Some(level) = EFFORTS.iter().find(|l| slug.ends_with(&format!("-{l}"))) {
+            slug.truncate(slug.len() - level.len() - 1);
+            let list = efforts.entry(slug.clone()).or_default();
+            if !list.iter().any(|l| l == level) {
+                list.push((*level).into());
+            }
+            if let Some(open) = name.rfind('(') {
+                name = name[..open].trim().to_owned();
+            }
+        }
+        if !names.contains_key(&slug) {
+            order.push(slug.clone());
+            names.insert(slug.clone(), name);
+        }
+    }
+    order
+        .into_iter()
+        .map(|slug| Model {
+            name: names.get(&slug).cloned().unwrap_or_else(|| slug.clone()),
+            efforts: EFFORTS
+                .iter()
+                .filter(|l| {
+                    efforts
+                        .get(&slug)
+                        .is_some_and(|e| e.iter().any(|x| x == *l))
+                })
+                .map(|l| (*l).to_owned())
+                .collect(),
+            slug,
+        })
+        .collect()
+}
+
+/// The model Codex uses by default, from its own settings.
+pub fn codex_default_model() -> String {
+    let Some(home) = std::env::var_os("USERPROFILE") else {
+        return String::new();
+    };
+    let path = PathBuf::from(home).join(".codex").join("config.toml");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find(|l| l.starts_with("model") && !l.starts_with("model_"))
+                .and_then(|l| l.split_once('='))
+                .map(|(_, v)| v.trim().trim_matches('"').to_owned())
+        })
+        .unwrap_or_default()
+}
+
+/// Run an app and return its output. The prompt, if any, goes on standard input; output is read
+/// as it arrives, so a long answer never stalls the app. The app and everything it started are
+/// stopped after `seconds`, or when the returned future is dropped (Stop).
+pub async fn run(
+    tool: &Tool,
+    args: &[String],
+    input: Option<&str>,
+    folder: &Path,
+    seconds: u64,
+) -> Result<String, String> {
+    let label = tool
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| tool.name().into());
+    let mut command = tokio::process::Command::new(&tool.program);
+    command
+        .args(&tool.prefix)
+        .args(args)
+        .current_dir(folder)
+        // The permission hook steps aside for EditR's own runs.
+        .env("EDITR_EXPLAINING", "1")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("{label} couldn't start: {e}"))?;
+    let _job = child.raw_handle().and_then(super::job::Job::holding);
+    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+        let text = text.to_owned();
+        tokio::spawn(async move {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
+    }
+    let output =
+        match tokio::time::timeout(Duration::from_secs(seconds), child.wait_with_output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(e)) => return Err(format!("{label} stopped unexpectedly: {e}")),
+            Err(_) => return Err(format!("{label} took too long and was stopped.")),
+        };
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let detail: String = errors
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(200)
+        .collect();
+    Err(if detail.is_empty() {
+        format!("{label} stopped with an error. Is it signed in?")
+    } else {
+        format!("{label} stopped with an error: {detail}. Is it signed in?")
+    })
+}
+
+/// Removes a file or folder when dropped.
+struct Remove(PathBuf);
+impl Drop for Remove {
+    fn drop(&mut self) {
+        if self.0.is_dir() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        } else {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shims_are_read_without_cmd() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let d = dir.path();
+        // npm's shim for a script, beside its own node.exe.
+        std::fs::create_dir_all(d.join("node_modules/@anthropic-ai/claude-code")).unwrap();
+        std::fs::write(d.join("node_modules/@anthropic-ai/claude-code/cli.js"), "").unwrap();
+        std::fs::write(d.join("node.exe"), "").unwrap();
+        std::fs::write(
+            d.join("claude.cmd"),
+            "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+        // A shim for a program.
+        std::fs::create_dir_all(d.join("node_modules/@openai/codex/bin")).unwrap();
+        std::fs::write(d.join("node_modules/@openai/codex/bin/codex.exe"), "").unwrap();
+        std::fs::write(
+            d.join("codex.cmd"),
+            "@\"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.exe\" %*\r\n",
+        )
+        .unwrap();
+        let found = installed_in(&[d.to_path_buf()]);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind, Kind::Claude);
+        assert_eq!(found[0].program, d.join("node.exe"));
+        assert_eq!(
+            PathBuf::from(&found[0].prefix[0]),
+            d.join("node_modules\\@anthropic-ai\\claude-code\\cli.js")
+        );
+        assert_eq!(found[1].kind, Kind::Codex);
+        assert_eq!(
+            found[1].program,
+            d.join("node_modules\\@openai\\codex\\bin\\codex.exe")
+        );
+        assert!(found[1].prefix.is_empty());
+        // A real program wins over a shim, and a shim whose script is gone is skipped.
+        std::fs::write(d.join("agy.cmd"), "\"%dp0%\\missing.js\" %*").unwrap();
+        assert!(
+            installed_in(&[d.to_path_buf()])
+                .iter()
+                .all(|t| t.kind != Kind::Gemini)
+        );
+        std::fs::write(d.join("agy.exe"), "").unwrap();
+        let gemini = installed_in(&[d.to_path_buf()]).pop().unwrap();
+        assert_eq!(
+            (gemini.kind, gemini.program),
+            (Kind::Gemini, d.join("agy.exe"))
+        );
+    }
+
+    #[test]
+    fn search_covers_the_installers_places() {
+        let dirs = search_dirs();
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            assert!(dirs.contains(&PathBuf::from(appdata).join("npm")));
+        }
+    }
+
+    #[test]
+    fn answers_and_models_are_read_like_the_mac() {
+        assert_eq!(
+            codex_thread(
+                "{\"type\":\"turn\"}\n{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n"
+            ),
+            Some("t-1".into())
+        );
+        assert_eq!(
+            gemini_answer("{\"status\":\"SUCCESS\",\"response\":\"Hi\",\"conversation_id\":\"c\"}")
+                .unwrap(),
+            ("Hi".into(), Some("c".into()))
+        );
+        assert_eq!(
+            gemini_answer("{\"status\":\"BLOCKED\"}").unwrap_err(),
+            "Gemini didn't answer (BLOCKED)."
+        );
+        let models = parse_gemini_models(
+            "Available models:\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-flash\tGemini 4 Flash\n",
+        );
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].slug, "gemini-4-hydrogen");
+        assert_eq!(models[0].name, "Gemini 4 Hydrogen");
+        assert_eq!(models[0].efforts, ["low", "high"]);
+        assert!(models[1].efforts.is_empty());
+        let codex = parse_codex_models(
+            r#"{"models":[{"slug":"gpt-6","display_name":"GPT-6","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"x","visibility":"hide"}]}"#,
+        );
+        assert_eq!(
+            codex,
+            [Model {
+                slug: "gpt-6".into(),
+                name: "GPT-6".into(),
+                efforts: vec!["low".into(), "high".into()]
+            }]
+        );
+    }
+}

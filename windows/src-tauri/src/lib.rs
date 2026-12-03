@@ -2,6 +2,7 @@
 //! the engine, the app's settings, Windows' accent colour and Mica, a watcher on the memory
 //! folder, the tray icon with its panel (the counterpart of the Mac's menu bar extra), and the
 //! companion server for phones and other computers.
+pub mod ai;
 mod appearance;
 pub mod companion;
 pub mod engine;
