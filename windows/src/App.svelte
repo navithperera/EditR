@@ -1,0 +1,409 @@
+<script lang="ts">
+  // The main window, laid out as the Mac's VaultHome: the title bar with Home, Atlas and Chat at
+  // its centre, the sidebar, and the wide pane for where you are. Settings open over it.
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { areaNames, brain, placeOf } from "./lib/brain.svelte";
+  import { quit, quitCancel, tray } from "./lib/bridge";
+  import { count } from "./lib/format";
+  import type { IconName } from "./lib/icons";
+  import { look } from "./lib/look.svelte";
+  import { prefs } from "./lib/prefs.svelte";
+  import type { Area } from "./lib/types";
+  import Button from "./components/Button.svelte";
+  import Dialog from "./components/Dialog.svelte";
+  import Icon from "./components/Icon.svelte";
+  import Menu, { type MenuItem } from "./components/Menu.svelte";
+  import PlaceSwitch from "./components/PlaceSwitch.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
+  import TitleBar from "./components/TitleBar.svelte";
+  import ConflictDetail from "./screens/ConflictDetail.svelte";
+  import NoteEditor from "./screens/NoteEditor.svelte";
+  import Overview from "./screens/Overview.svelte";
+  import Settings from "./screens/Settings.svelte";
+  import TimelineDetail from "./screens/TimelineDetail.svelte";
+  import ReviewDetail from "./screens/ReviewDetail.svelte";
+  import AuditView from "./sheets/AuditView.svelte";
+  import BridgeView from "./sheets/BridgeView.svelte";
+  import NameSheet from "./sheets/NameSheet.svelte";
+  import RecoverDraft from "./sheets/RecoverDraft.svelte";
+  import SearchPalette from "./sheets/SearchPalette.svelte";
+
+  look.apply(true);
+
+  /** The change, conflict or revision picked in the sidebar; notes use brain.selection. */
+  let selected = $state<string | null>(null);
+  let confirmApproveAll = $state(false);
+  let approvedSummary = $state<string | null>(null);
+  let sidebarWidth = $state(250);
+  let started = $state(false);
+
+  const vault = $derived(brain.vault);
+  const note = $derived(
+    ["chat", "atlas", "review", "conflicts", "timeline"].includes(brain.area)
+      ? undefined
+      : brain.notes.find((n) => n.path === brain.selection),
+  );
+  const proposal = $derived(brain.area === "review" ? brain.proposals.find((p) => p.proposal_id === selected) : undefined);
+  const conflict = $derived(brain.area === "conflicts" ? brain.conflicts.find((c) => c.id === selected) : undefined);
+  const revision = $derived(brain.area === "timeline" ? brain.revisions.find((r) => r.commit === selected) : undefined);
+  const title = $derived(vault ? (brain.area === "home" ? vault.name : `${areaNames[brain.area]} · ${vault.name}`) : "EditR");
+
+  // A new area starts with nothing picked, as on the Mac.
+  $effect(() => {
+    void brain.area;
+    selected = null;
+  });
+  // The lists that hold changes are wider, as the Mac's ideal column widths are.
+  $effect(() => {
+    sidebarWidth = ["timeline", "review", "conflicts"].includes(brain.area) ? 320 : 250;
+  });
+  $effect(() => {
+    document.title = title;
+  });
+  // The tray icon follows the engine's setting, as the Mac's menu bar extra does.
+  $effect(() => {
+    const c = brain.config;
+    if (!c) return;
+    const waiting = brain.proposals.length;
+    void tray(c.enable_menu_bar_utility, waiting ? `EditR · ${count(waiting, "change")} to review` : "EditR").catch(() => {});
+  });
+
+  // The Mac's Memory menu. Windows apps have no menu bar, so it lives in the title bar.
+  const memoryMenu: MenuItem[] = $derived([
+    { label: "New Note", shortcut: "Ctrl+N", icon: "compose", action: () => (brain.sheet = "newNote") },
+    { label: "Save Note", shortcut: "Ctrl+S", icon: "save", action: () => void brain.flushDrafts() },
+    ...[...brain.drafts]
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map((doc) => ({ label: `Recover Unsaved Draft: ${doc.path}`, icon: "warning" as const, action: () => (brain.recovering = doc) })),
+    { label: "Quick Search", shortcut: "Ctrl+K", icon: "search", action: () => (brain.sheet = "search") },
+    { label: "Share with Other AIs", shortcut: "Ctrl+Shift+B", icon: "share", action: () => (brain.sheet = "bridge") },
+    { label: "Tidy Up Notes", icon: "sparkle", action: () => void brain.tidyUp() },
+    { label: "Dream Now", icon: "moon", disabled: true, action: () => {} },
+    { label: "Review Dream…", icon: "moon", disabled: true, action: () => {} },
+    { label: "Reorganize with AI…", shortcut: "Ctrl+Shift+R", icon: "wand", disabled: true, action: () => {} },
+    "separator",
+    { label: "Sync Now", icon: "timeline", action: () => void brain.refresh() },
+  ]);
+
+  function go(area: Area) {
+    brain.go(area);
+  }
+
+  $effect(() => {
+    (async () => {
+      await prefs.load();
+      await look.start();
+      await listen<boolean>("main-visible", (e) => brain.setVisible(e.payload));
+      // The tray panel opens a note or an area here.
+      await listen<{ area?: Area; path?: string }>("open-in-main", ({ payload }) => {
+        brain.settingsOpen = false;
+        if (payload.path) brain.openNote(payload.path);
+        else if (payload.area) brain.go(payload.area);
+      });
+      // Save drafts before quitting; a draft that can't be saved stops the quit and is offered
+      // for recovery, as on the Mac.
+      await listen("quit-requested", async () => {
+        if (await brain.flushDrafts()) await quit();
+        else await quitCancel();
+      });
+      brain.setVisible(true);
+      await brain.start();
+      started = true;
+      // Shown once the first frame is drawn in the right look, so the window doesn't flash.
+      requestAnimationFrame(() => void getCurrentWindow().show());
+    })();
+  });
+
+  function shortcut(event: KeyboardEvent) {
+    if (!event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === ",") {
+      event.preventDefault();
+      brain.openSettings(prefs.values.settingsPane);
+      return;
+    }
+    if (key === "s" && !event.shiftKey) {
+      event.preventDefault();
+      void brain.flushDrafts();
+      return;
+    }
+    if (!vault || brain.sheet || brain.settingsOpen) return;
+    if (key === "n" && !event.shiftKey) brain.sheet = "newNote";
+    else if (key === "k" && !event.shiftKey) brain.sheet = "search";
+    else if (key === "b" && event.shiftKey) brain.sheet = "bridge";
+    else return;
+    event.preventDefault();
+  }
+
+  function resize(event: PointerEvent) {
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    const start = event.clientX - sidebarWidth;
+    const move = (e: PointerEvent) => (sidebarWidth = Math.min(420, Math.max(210, e.clientX - start)));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  }
+
+  async function approveAll() {
+    confirmApproveAll = false;
+    approvedSummary = await brain.approveAll();
+  }
+
+  const empties: Partial<Record<Area, { title: string; detail: string; icon: IconName }>> = {
+    review: { title: "Select a change to review", detail: "See exactly what an AI wants to change before you approve it.", icon: "review" },
+    conflicts: { title: "Select a conflict", detail: "Keep the existing memory, use the new one, or write your own.", icon: "conflicts" },
+    timeline: { title: "Select a change", detail: "See what changed and restore an earlier version.", icon: "timeline" },
+  };
+</script>
+
+<svelte:window onkeydown={shortcut} />
+
+<div class="window" class:busy={brain.changingVault}>
+  <TitleBar {title}>
+    {#snippet centre()}
+      {#if vault && !brain.settingsOpen}<PlaceSwitch selection={placeOf(brain.area)} choose={go} />{/if}
+    {/snippet}
+    {#snippet tools()}
+      {#if vault && !brain.settingsOpen}
+        <Button
+          kind="subtle"
+          icon="panelLeft"
+          label={prefs.values.showSidebar ? "Hide Sidebar" : "Show Sidebar"}
+          title={prefs.values.showSidebar ? "Hide the sidebar" : "Show the sidebar"}
+          onclick={() => prefs.set("showSidebar", !prefs.values.showSidebar)}
+        />
+        <Button kind="subtle" icon="compose" label="New Note" title="New note (Ctrl+N)" onclick={() => (brain.sheet = "newNote")} />
+        <Button kind="subtle" icon="search" label="Search" title="Search your memories (Ctrl+K)" onclick={() => (brain.sheet = "search")} />
+        <Button
+          kind="subtle"
+          icon="share"
+          label="Share with Other AIs"
+          title="Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (Ctrl+Shift+B)"
+          onclick={() => (brain.sheet = "bridge")}
+        />
+        {#if brain.area === "chat"}
+          <Button
+            kind="subtle"
+            icon="panel"
+            label={prefs.values.chatShowsAIs ? "Hide AIs" : "Show AIs"}
+            title={prefs.values.chatShowsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite"}
+            onclick={() => prefs.set("chatShowsAIs", !prefs.values.chatShowsAIs)}
+          />
+        {:else}
+          <Button
+            kind="subtle"
+            icon="panel"
+            label="Note Details"
+            disabled={!note}
+            title={!note
+              ? "Open a note to see its details"
+              : prefs.values.showInspector
+                ? "Hide this note's details"
+                : "Show this note's details: tags, links and earlier versions"}
+            onclick={() => prefs.set("showInspector", !prefs.values.showInspector)}
+          />
+        {/if}
+        <Menu items={memoryMenu} label="Memory" title="Memory: notes, search, sharing and tidying up" align="right" triggerClass="toolbar-more">
+          {#snippet trigger()}<Icon name="more" />{/snippet}
+        </Menu>
+      {/if}
+    {/snippet}
+  </TitleBar>
+
+  {#if brain.settingsOpen}
+    <Settings />
+  {:else if vault}
+    <div class="split">
+      {#if prefs.values.showSidebar}
+        <aside style:width="{sidebarWidth}px">
+          <Sidebar bind:selected onapproveall={() => (confirmApproveAll = true)} />
+        </aside>
+        <div class="handle" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" onpointerdown={resize}></div>
+      {/if}
+      <main class="detail">
+        {#if brain.area === "chat"}
+          <div class="empty">
+            <Icon name="chat" size={40} />
+            <strong>Chat comes in a later update</strong>
+            <span>Talking with Claude Code, Codex, Gemini and EditR's own AI arrives in phase 5 of EditR for Windows.</span>
+          </div>
+        {:else if brain.area === "atlas"}
+          <div class="empty">
+            <Icon name="globe" size={40} />
+            <strong>The Memory Atlas comes in the next update</strong>
+            <span>The map of your memories, with Orbit and the new List view, arrives in phase 3. Pick a memory in the sidebar meanwhile.</span>
+          </div>
+        {:else if proposal}
+          {#key proposal.proposal_id}<ReviewDetail {proposal} />{/key}
+        {:else if conflict}
+          {#key conflict.id}<ConflictDetail {conflict} />{/key}
+        {:else if revision}
+          {#key revision.commit}<TimelineDetail {revision} />{/key}
+        {:else if note}
+          {#key vault.id + note.path}<NoteEditor {note} />{/key}
+        {:else if brain.area === "home"}
+          <Overview />
+        {:else}
+          {@const empty = empties[brain.area] ?? {
+            title: "Select a memory",
+            detail: "Choose a memory in the list to read and edit it.",
+            icon: brain.area as IconName,
+          }}
+          <div class="empty">
+            <Icon name={empty.icon} size={40} />
+            <strong>{brain.area === "review" && !brain.proposals.length ? "Nothing to review" : empty.title}</strong>
+            <span>{empty.detail}</span>
+          </div>
+        {/if}
+      </main>
+    </div>
+  {:else if !started || !brain.loaded}
+    <div class="empty" aria-label="Loading your memories" role="status"><span class="spinner"></span></div>
+  {:else}
+    <div class="first-run">
+      <span class="books"><Icon name="journal" size={40} /></span>
+      <h1 class="t-largeTitle">Your second brain</h1>
+      <p>Choose a folder for your Markdown notes.</p>
+      <div class="stack">
+        <Button kind="primary" icon="brain" onclick={() => void brain.choose("init")}>Create New Second Brain</Button>
+        <Button icon="folderOpen" onclick={() => void brain.choose("open")}>Open Existing Folder / Obsidian Vault</Button>
+        <Button icon="cloud" onclick={() => void brain.choose("open", true)}>Open Folder in Google Drive</Button>
+      </div>
+    </div>
+  {/if}
+</div>
+
+{#if brain.sheet === "newNote" || brain.sheet === "rename"}
+  <NameSheet rename={brain.sheet === "rename"} />
+{:else if brain.sheet === "search"}
+  <SearchPalette />
+{:else if brain.sheet === "bridge"}
+  <BridgeView />
+{:else if brain.sheet === "audit"}
+  <AuditView />
+{/if}
+
+{#if brain.recovering}
+  <RecoverDraft doc={brain.recovering} />
+{/if}
+
+{#if confirmApproveAll}
+  <Dialog label="Approve all changes" onclose={() => (confirmApproveAll = false)} width={440}>
+    <h2 class="t-title3">Approve all {brain.proposals.length} changes?</h2>
+    <p>
+      Each change is applied to its note, oldest first. A change whose note was edited after it was proposed stays in the
+      queue. You can restore earlier versions from History.
+    </p>
+    {#snippet footer()}
+      <Button kind="primary" onclick={approveAll}>Approve All</Button>
+      <Button onclick={() => (confirmApproveAll = false)}>Cancel</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+{#if approvedSummary}
+  <Dialog label="Approved" onclose={() => (approvedSummary = null)} width={440}>
+    <p class="selectable">{approvedSummary}</p>
+    {#snippet footer()}
+      <Button kind="primary" onclick={() => (approvedSummary = null)}>OK</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+{#if brain.error}
+  <Dialog label="EditR" onclose={() => (brain.error = "")} width={460}>
+    <h2 class="t-title3">EditR</h2>
+    <p class="selectable error">{brain.error}</p>
+    {#snippet footer()}
+      <Button kind="primary" onclick={() => (brain.error = "")}>OK</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+<style>
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .busy {
+    pointer-events: none;
+    opacity: 0.7;
+  }
+  .split {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  aside {
+    flex: none;
+    min-height: 0;
+  }
+  :global([data-style="folio"]) aside,
+  :global([data-style="bloom"]) aside {
+    background: var(--surface);
+  }
+  .handle {
+    flex: none;
+    width: 5px;
+    margin: 0 -2px;
+    z-index: 1;
+    cursor: col-resize;
+  }
+  :global([data-style="folio"]) .handle {
+    border-left: 1px solid var(--hairline);
+  }
+  .detail {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background: var(--paper);
+    overflow: hidden;
+  }
+  /* Native: the content sits on a lighter layer over Mica, rounded at its top-left corner, as in
+     Windows 11's own apps. */
+  :global([data-style="native"]) .detail {
+    background: var(--surface);
+    border-top: 1px solid var(--hairline);
+    border-left: 1px solid var(--hairline);
+    border-top-left-radius: 8px;
+  }
+  :global([data-style="folio"]) .detail,
+  :global([data-style="bloom"]) .detail {
+    background: var(--canvas);
+  }
+  .first-run {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+    padding: 40px;
+  }
+  .first-run p {
+    margin: 0;
+  }
+  .books {
+    color: var(--text);
+  }
+  .error {
+    white-space: pre-wrap;
+  }
+  .spinner {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    border: 2px solid var(--secondary-container);
+    border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+</style>
