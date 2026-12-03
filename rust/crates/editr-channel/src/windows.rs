@@ -615,30 +615,47 @@ mod tests {
         };
         assert_eq!(status, 0);
         let descriptor = Local(descriptor);
-        let mut text: *mut u16 = null_mut();
+        let text = |descriptor: &Local| {
+            let mut text: *mut u16 = null_mut();
+            assert_ne!(
+                unsafe {
+                    ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                        descriptor.0,
+                        SDDL_REVISION_1,
+                        info,
+                        &mut text,
+                        null_mut(),
+                    )
+                },
+                0
+            );
+            let text = Local(text.cast());
+            let mut len = 0;
+            unsafe {
+                while *(text.0 as *const u16).add(len) != 0 {
+                    len += 1;
+                }
+                String::from_utf16_lossy(std::slice::from_raw_parts(text.0 as *const u16, len))
+            }
+        };
+        // Owner: this user. Access: protected from inheritance, one entry, full access for this
+        // user. Both sides go through Windows' own conversion, which writes some accounts as
+        // aliases (the built-in Administrator as `LA`).
+        let sid = user_sid().unwrap();
+        let expected = wide(&format!("O:{sid}D:P(A;;FA;;;{sid})"));
+        let mut wanted = null_mut();
         assert_ne!(
             unsafe {
-                ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                    descriptor.0,
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    expected.as_ptr(),
                     SDDL_REVISION_1,
-                    info,
-                    &mut text,
+                    &mut wanted,
                     null_mut(),
                 )
             },
             0
         );
-        let text = Local(text.cast());
-        let mut len = 0;
-        let s = unsafe {
-            while *(text.0 as *const u16).add(len) != 0 {
-                len += 1;
-            }
-            String::from_utf16_lossy(std::slice::from_raw_parts(text.0 as *const u16, len))
-        };
-        let sid = user_sid().unwrap();
-        // Owner: this user. Access: protected from inheritance, one entry, full access for this user.
-        assert_eq!(s, format!("O:{sid}D:P(A;;FA;;;{sid})"));
+        assert_eq!(text(&descriptor), text(&Local(wanted)));
         assert!(owned_by_me(&pipe).unwrap());
     }
 

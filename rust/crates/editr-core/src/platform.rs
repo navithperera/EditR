@@ -145,8 +145,13 @@ mod tests {
         fs::write(&file, "one").unwrap();
         set_mode(&file, 0o444).unwrap();
         assert_eq!(mode(&fs::metadata(&file).unwrap()), 0o444);
+        // EditR replaces a note by renaming a new file over it, as `storage::Staged` does.
+        let new = dir.path().join("note.md.new");
+        fs::write(&new, "two").unwrap();
         make_replaceable(&file).unwrap();
-        fs::write(&file, "two").unwrap();
+        fs::rename(&new, &file).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two");
+        set_mode(&file, 0o644).unwrap();
         assert_eq!(mode(&fs::metadata(&file).unwrap()), 0o644);
         set_mode(&file, 0o444).unwrap();
         remove_file(&file).unwrap();
