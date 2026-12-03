@@ -53,6 +53,27 @@ import pen from "@fluentui/svg-icons/icons/pen_20_regular.svg?raw";
 import devices from "@fluentui/svg-icons/icons/phone_laptop_20_regular.svg?raw";
 import connected from "@fluentui/svg-icons/icons/plug_connected_20_regular.svg?raw";
 import arrowDownCircle from "@fluentui/svg-icons/icons/arrow_circle_down_20_regular.svg?raw";
+import tree from "@fluentui/svg-icons/icons/tree_deciduous_20_regular.svg?raw";
+import clusters from "@fluentui/svg-icons/icons/hexagon_three_20_regular.svg?raw";
+import list from "@fluentui/svg-icons/icons/text_bullet_list_ltr_20_regular.svg?raw";
+import add from "@fluentui/svg-icons/icons/add_20_regular.svg?raw";
+import link from "@fluentui/svg-icons/icons/link_20_regular.svg?raw";
+import linkAdd from "@fluentui/svg-icons/icons/link_add_20_regular.svg?raw";
+import linkRemove from "@fluentui/svg-icons/icons/link_dismiss_20_regular.svg?raw";
+import zoomIn from "@fluentui/svg-icons/icons/zoom_in_20_regular.svg?raw";
+import zoomOut from "@fluentui/svg-icons/icons/zoom_out_20_regular.svg?raw";
+import target from "@fluentui/svg-icons/icons/target_20_regular.svg?raw";
+import branch from "@fluentui/svg-icons/icons/branch_fork_20_regular.svg?raw";
+import linksTo from "@fluentui/svg-icons/icons/arrow_up_right_20_regular.svg?raw";
+import linkedFrom from "@fluentui/svg-icons/icons/arrow_down_left_20_regular.svg?raw";
+import calendar from "@fluentui/svg-icons/icons/calendar_ltr_20_regular.svg?raw";
+import clock from "@fluentui/svg-icons/icons/clock_20_regular.svg?raw";
+import verified from "@fluentui/svg-icons/icons/checkmark_starburst_20_regular.svg?raw";
+import lock from "@fluentui/svg-icons/icons/lock_closed_20_regular.svg?raw";
+import quote from "@fluentui/svg-icons/icons/text_quote_20_regular.svg?raw";
+import arrowUp from "@fluentui/svg-icons/icons/arrow_up_20_regular.svg?raw";
+import arrowDown from "@fluentui/svg-icons/icons/arrow_down_20_regular.svg?raw";
+import reload from "@fluentui/svg-icons/icons/arrow_clockwise_20_regular.svg?raw";
 
 export const icons = {
   home,
@@ -108,5 +129,26 @@ export const icons = {
   devices,
   connected,
   arrowDownCircle,
+  tree,
+  clusters,
+  list,
+  add,
+  link,
+  linkAdd,
+  linkRemove,
+  zoomIn,
+  zoomOut,
+  target,
+  branch,
+  linksTo,
+  linkedFrom,
+  calendar,
+  clock,
+  verified,
+  lock,
+  quote,
+  arrowUp,
+  arrowDown,
+  reload,
 };
 export type IconName = keyof typeof icons;

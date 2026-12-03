@@ -17,6 +17,7 @@
   import PlaceSwitch from "./components/PlaceSwitch.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import TitleBar from "./components/TitleBar.svelte";
+  import Atlas from "./screens/Atlas.svelte";
   import ConflictDetail from "./screens/ConflictDetail.svelte";
   import NoteEditor from "./screens/NoteEditor.svelte";
   import Overview from "./screens/Overview.svelte";
@@ -233,11 +234,7 @@
             <span>Talking with Claude Code, Codex, Gemini and EditR's own AI arrives in phase 5 of EditR for Windows.</span>
           </div>
         {:else if brain.area === "atlas"}
-          <div class="empty">
-            <Icon name="globe" size={40} />
-            <strong>The Memory Atlas comes in the next update</strong>
-            <span>The map of your memories, with Orbit and the new List view, arrives in phase 3. Pick a memory in the sidebar meanwhile.</span>
-          </div>
+          {#key vault.id}<Atlas />{/key}
         {:else if proposal}
           {#key proposal.proposal_id}<ReviewDetail {proposal} />{/key}
         {:else if conflict}

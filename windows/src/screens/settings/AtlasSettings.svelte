@@ -1,24 +1,19 @@
 <script lang="ts">
-  // Settings › Atlas. The atlas itself arrives in phase 3; its settings are kept from now on.
+  // Settings › Atlas: the view, the view buttons, folder lines and Orbit's spin.
+  import { layouts } from "../../lib/atlas/geometry";
   import { prefs } from "../../lib/prefs.svelte";
   import Segmented from "../../components/Segmented.svelte";
   import Switch from "../../components/Switch.svelte";
   import Labeled from "./Labeled.svelte";
   import Section from "./Section.svelte";
 
-  // The Mac's values and hints; List is new on Windows.
-  const layouts = [
-    { value: "Orbit", label: "Orbit", hint: "Drag to rotate · Pinch or use the zoom buttons · Click a memory to select it" },
-    { value: "Canopy", label: "Canopy", hint: "Each branch grows from the memory it links to · Drag to pan · Click to select" },
-    { value: "Clusters", label: "Clusters", hint: "Grouped by memory type · Drag to pan · Click a memory to select it" },
-    { value: "Map", label: "Map", hint: "Your memories as categories and branches · Drag to pan · Click to rename, move or edit" },
-    { value: "List", label: "List", hint: "Every memory in a list, grouped by category · Click a memory to select it" },
-  ];
+  // The Mac's views and hints; List is new on Windows.
+  const options = layouts.map((l) => ({ value: l.value, label: l.label }));
   const layout = $derived(layouts.find((l) => l.value === prefs.values.atlasLayout) ?? layouts[0]);
 </script>
 
-<Section footer="The Memory Atlas draws your memories as a map, grouped by category. It arrives in phase 3 of EditR for Windows.">
-  <Segmented label="View" value={layout.value} options={layouts} onchange={(value) => prefs.set("atlasLayout", value)} />
+<Section footer="The Memory Atlas draws your memories as a map, grouped by category.">
+  <Segmented label="View" value={layout.value} options={options} onchange={(value) => prefs.set("atlasLayout", value)} />
   <span class="t-caption secondary">{layout.hint}</span>
 </Section>
 

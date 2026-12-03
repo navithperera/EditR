@@ -10,6 +10,7 @@
   import { prefs } from "./lib/prefs.svelte";
   import Button from "./components/Button.svelte";
   import Icon from "./components/Icon.svelte";
+  import MiniAtlas from "./components/atlas/MiniAtlas.svelte";
 
   look.apply(true);
 
@@ -24,6 +25,8 @@
     (async () => {
       await prefs.load();
       await look.start();
+      // The mini atlas draws links too.
+      brain.menuAtlas = true;
       await brain.start();
       // Fresh each time the panel opens.
       await getCurrentWindow().onFocusChanged(({ payload }) => payload && void brain.refresh());
@@ -104,7 +107,7 @@
   </div>
 
   {#if brain.vault}
-    <div class="card atlas-later t-caption secondary">The mini Memory Atlas arrives with the atlas, in the next update.</div>
+    <MiniAtlas open={(path) => void open({ path })} />
 
     <section class="stack">
       <div class="row">
@@ -215,13 +218,6 @@
   }
   .bold {
     font-weight: 700;
-  }
-  .atlas-later {
-    height: 80px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
   }
   .proposal {
     gap: 4px;
