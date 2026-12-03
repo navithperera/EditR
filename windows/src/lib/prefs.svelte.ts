@@ -25,6 +25,9 @@ export const defaults = {
   /** Windows adds this: whether Orbit follows the pointer or moves the other way. */
   atlasFollowsPointer: true,
   menuAtlasLayout: "Orbit",
+  // The Other Computer screen lets AIs here read the linked computer's memories while open.
+  otherMacSharesWithAIs: true,
+  companionEnabled: false,
   chatsStartOnAir: false,
   aiWebSearchDefault: true,
   chatShowsAIs: true,

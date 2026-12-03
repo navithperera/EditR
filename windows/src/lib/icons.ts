@@ -74,6 +74,14 @@ import quote from "@fluentui/svg-icons/icons/text_quote_20_regular.svg?raw";
 import arrowUp from "@fluentui/svg-icons/icons/arrow_up_20_regular.svg?raw";
 import arrowDown from "@fluentui/svg-icons/icons/arrow_down_20_regular.svg?raw";
 import reload from "@fluentui/svg-icons/icons/arrow_clockwise_20_regular.svg?raw";
+import phone from "@fluentui/svg-icons/icons/phone_20_regular.svg?raw";
+import laptop from "@fluentui/svg-icons/icons/laptop_20_regular.svg?raw";
+import qr from "@fluentui/svg-icons/icons/qr_code_20_regular.svg?raw";
+import wifi from "@fluentui/svg-icons/icons/wifi_1_20_regular.svg?raw";
+import vpn from "@fluentui/svg-icons/icons/globe_desktop_20_regular.svg?raw";
+import sync from "@fluentui/svg-icons/icons/arrow_sync_20_regular.svg?raw";
+import pairingClosed from "@fluentui/svg-icons/icons/shield_dismiss_20_regular.svg?raw";
+import openWindow from "@fluentui/svg-icons/icons/window_new_20_regular.svg?raw";
 
 export const icons = {
   home,
@@ -150,5 +158,13 @@ export const icons = {
   arrowUp,
   arrowDown,
   reload,
+  phone,
+  laptop,
+  qr,
+  wifi,
+  vpn,
+  sync,
+  pairingClosed,
+  openWindow,
 };
 export type IconName = keyof typeof icons;

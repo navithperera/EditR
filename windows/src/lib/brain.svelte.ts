@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { SvelteSet } from "svelte/reactivity";
 import { ask, open as chooseFolder } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { engine, googleDrive, message, watch } from "./bridge";
+import { companion, engine, googleDrive, message, watch } from "./bridge";
 import { sha256 } from "./format";
 import { prefs } from "./prefs.svelte";
 import type {
@@ -162,6 +162,8 @@ export class Brain {
   changingVault = $state(false);
   /** Settings, shown in the window over the current place. */
   settingsOpen = $state(false);
+  /** The linked computer whose memories are open in the window, by id. */
+  otherComputer = $state<string | null>(null);
   /** Open Share with Other AIs on its "Bring in memories" tab. */
   bridgeImport = false;
   /** Notes with edits not yet saved, by document. */
@@ -210,17 +212,33 @@ export class Brain {
       }
       // Assign only real changes, so lists and open menus aren't redrawn for nothing.
       let changed = false;
+      let notesChanged = false;
+      let proposalsChanged = false;
       if (!same(this.config, c)) this.config = c;
       this.loaded = true;
       void this.watch();
-      if (!same(this.notes, snapshot.notes)) ((this.notes = snapshot.notes), (changed = true));
+      if (!same(this.notes, snapshot.notes)) ((this.notes = snapshot.notes), (changed = true), (notesChanged = true));
       if (snapshot.links && !same(this.atlasLinks, snapshot.links)) ((this.atlasLinks = snapshot.links), (changed = true));
       if (snapshot.sections && !same(this.atlasSections, snapshot.sections)) ((this.atlasSections = snapshot.sections), (changed = true));
-      if (!same(this.proposals, snapshot.proposals)) ((this.proposals = snapshot.proposals), (changed = true));
+      if (!same(this.proposals, snapshot.proposals)) ((this.proposals = snapshot.proposals), (changed = true), (proposalsChanged = true));
       if (!same(this.conflicts, snapshot.conflicts)) ((this.conflicts = snapshot.conflicts), (changed = true));
       if (!same(this.revisions, snapshot.revisions)) ((this.revisions = snapshot.revisions), (changed = true));
       if (snapshot.dumps && !same(this.dumps, snapshot.dumps)) ((this.dumps = snapshot.dumps), (changed = true));
       if (changed || !this.synced || Date.now() - this.synced.getTime() > 60_000) this.synced = new Date();
+      // Paired phones read through the main window's view of the vault, and hear what changed.
+      if (!this.menuAtlas) {
+        void companion
+          .sync({
+            vaultId: c.active_vault_id ?? null,
+            vaultName: this.vault?.name ?? null,
+            proposals: snapshot.proposals.length,
+            conflicts: snapshot.conflicts.length,
+            levels: c.clients ?? {},
+            notesChanged,
+            proposalsChanged,
+          })
+          .catch(() => {});
+      }
     } catch (error) {
       if (id === this.#refreshID) {
         this.error = message(error);

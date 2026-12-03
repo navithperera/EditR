@@ -21,6 +21,7 @@
   import ConflictDetail from "./screens/ConflictDetail.svelte";
   import NoteEditor from "./screens/NoteEditor.svelte";
   import Overview from "./screens/Overview.svelte";
+  import OtherComputer from "./screens/OtherComputer.svelte";
   import Settings from "./screens/Settings.svelte";
   import TimelineDetail from "./screens/TimelineDetail.svelte";
   import ReviewDetail from "./screens/ReviewDetail.svelte";
@@ -129,7 +130,7 @@
       void brain.flushDrafts();
       return;
     }
-    if (!vault || brain.sheet || brain.settingsOpen) return;
+    if (!vault || brain.sheet || brain.settingsOpen || brain.otherComputer) return;
     if (key === "n" && !event.shiftKey) brain.sheet = "newNote";
     else if (key === "k" && !event.shiftKey) brain.sheet = "search";
     else if (key === "b" && event.shiftKey) brain.sheet = "bridge";
@@ -167,10 +168,10 @@
 <div class="window" class:busy={brain.changingVault}>
   <TitleBar {title}>
     {#snippet centre()}
-      {#if vault && !brain.settingsOpen}<PlaceSwitch selection={placeOf(brain.area)} choose={go} />{/if}
+      {#if vault && !brain.settingsOpen && !brain.otherComputer}<PlaceSwitch selection={placeOf(brain.area)} choose={go} />{/if}
     {/snippet}
     {#snippet tools()}
-      {#if vault && !brain.settingsOpen}
+      {#if vault && !brain.settingsOpen && !brain.otherComputer}
         <Button
           kind="subtle"
           icon="panelLeft"
@@ -218,6 +219,8 @@
 
   {#if brain.settingsOpen}
     <Settings />
+  {:else if brain.otherComputer}
+    {#key brain.otherComputer}<OtherComputer id={brain.otherComputer} />{/key}
   {:else if vault}
     <div class="split">
       {#if prefs.values.showSidebar}

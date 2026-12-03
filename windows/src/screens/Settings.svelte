@@ -9,6 +9,7 @@
   import AISettings from "./settings/AISettings.svelte";
   import AtlasSettings from "./settings/AtlasSettings.svelte";
   import ChangeSettings from "./settings/ChangeSettings.svelte";
+  import DevicesSettings from "./settings/DevicesSettings.svelte";
   import EditorSettings from "./settings/EditorSettings.svelte";
   import FolderSettings from "./settings/FolderSettings.svelte";
   import GeneralSettings from "./settings/GeneralSettings.svelte";
@@ -76,10 +77,7 @@
       {:else if pane.id === "ais"}
         <AISettings bind:notice />
       {:else if pane.id === "phones"}
-        <Later
-          title="Phones and other computers come in phase 4"
-          detail="Pairing your phone, letting it reach your memories, and linking this PC with your Mac arrive in phase 4 of EditR for Windows."
-        />
+        <DevicesSettings />
       {:else if pane.id === "dreamr"}
         <Later
           title="DreamR comes in phase 5"

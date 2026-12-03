@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { bodyLines, count, detectSource, findingLabel, inline, list, notePath, sha256, when } from "./format";
+import { ago, bodyLines, count, detectSource, findingLabel, inline, list, notePath, sha256, when } from "./format";
 
 describe("format", () => {
+  it("says how long ago a device was seen", () => {
+    const now = new Date("2026-12-04T12:00:00Z");
+    expect(ago("2026-12-04T11:55:00Z", now)).toBe("5 minutes ago");
+    expect(ago("2026-12-03T12:00:00Z", now)).toBe("yesterday");
+    expect(ago("2026-12-04T11:59:50Z", now)).toBe("now");
+    expect(ago("not a date", now)).toBe("not a date");
+  });
+
   it("names new notes as the Mac does", () => {
     expect(notePath("Garden Planner", "projects")).toBe("projects/garden-planner.md");
     expect(notePath("Café & Crème!", "knowledge")).toBe("knowledge/café-crème.md");
