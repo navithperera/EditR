@@ -1,7 +1,7 @@
 {
   "name": "editr-windows",
   "private": true,
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "EditR for Windows: the app around editr-engine",
   "type": "module",
   "license": "MIT",
