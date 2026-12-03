@@ -83,7 +83,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 
 ### Styles, appearances and colour
 - [ ] Settings › General › Look: **Style** (Native, Folio, Bloom) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
-- [ ] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *To confirm with you.*
+- [ ] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *Decided (3 Dec 2026).*
 - [ ] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#D97757`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 8 / 12 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
 - [ ] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/12, `primary` 40/80 …), pill buttons, radii 20 / 20 / 28, spring motion (response 0.35, damping 0.72).
 - [ ] Memory kind colours per style (Native: pink, orange, blue, purple; Folio and Bloom palettes as in `Theme.kind`).
@@ -96,7 +96,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [ ] Screen-by-screen match: checked against your Mac screenshots, light and dark, for every screen below (I'll ask for them per phase).
 
 ### App icon
-- [ ] `scripts/make-icons.py` (or a Rust `make-icons` tool) draws the logo from the same three shapes in `scripts/make-icons.swift`: diagonal stroke and two corner brackets, white on `#232321`, and writes `windows/icons/EditR.ico` (16, 20, 24, 32, 40, 48, 64, 256 px), the tray icons and the toast icon. **≠** Windows icons aren't rounded by the system, so the tile gets an 8 % corner radius like Windows 11's own app icons. *To confirm with you.*
+- [ ] `scripts/make-icons.py` (or a Rust `make-icons` tool) draws the logo from the same three shapes in `scripts/make-icons.swift`: diagonal stroke and two corner brackets, white on `#232321`, and writes `windows/icons/EditR.ico` (16, 20, 24, 32, 40, 48, 64, 256 px), the tray icons and the toast icon. **≠** Windows icons aren't rounded by the system, so the tile gets an 8 % corner radius like Windows 11's own app icons. *Decided (3 Dec 2026).*
 
 ## 5. Memory folder (vault)
 
@@ -133,13 +133,13 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 
 ## 9. Search by meaning on Windows
 
-The Mac uses Apple's built-in contextual embedding (no download). Windows has no built-in equivalent on most PCs. Options:
+The Mac uses Apple's built-in contextual embedding (no download). Windows has no built-in equivalent on most PCs. **Decided (3 Dec 2026): option 1**, a small model on this PC. The options were:
 
-1. **A small embedding model run with ONNX Runtime** (`ort` crate), such as multilingual-e5-small (about 120 MB, 100 languages) or all-MiniLM-L6-v2 (about 90 MB, English). Downloaded once when you turn the setting on, kept in `%APPDATA%\EditR\Models`. Fully on this PC. *Recommended.*
+1. **A small embedding model run with ONNX Runtime** (`ort` crate), such as multilingual-e5-small (about 120 MB, 100 languages) or all-MiniLM-L6-v2 (about 90 MB, English). Downloaded once when you turn the setting on, kept in `%APPDATA%\EditR\Models`. Fully on this PC. *Chosen.*
 2. **Windows AI APIs** (on-device, built into Windows): only on Copilot+ PCs with an NPU. This PC (Core i7-12700H) isn't one.
 3. **LM Studio or Ollama's embedding endpoint**, when one is running.
 
-- [ ] Chosen back end behind `embed::vectors()`, with the same "pulmonary COPD inhaler" test.
+- [ ] A small ONNX embedding model (multilingual-e5-small unless testing shows a better fit) behind `embed::vectors()`, downloaded when Search by meaning is turned on, with the same "pulmonary COPD inhaler" test.
 - **≠** vectors differ from the Mac's, which doesn't matter: the index lives on each computer, not in the vault.
 
 ## 10. AI changes, Review Queue, conflicts and history
@@ -157,11 +157,11 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 - [ ] Views: **Orbit**, **Canopy**, **Clusters**, **Map**, with the hint line for each; view buttons above the atlas (setting); zoom in/out/reset (Ctrl+=, Ctrl+−, Ctrl+0); Add Memory (Ctrl+Alt+N).
 - [ ] Orbit: a globe of memories grouped by kind, halo and title per kind, drag to rotate, pinch (touchpad) or wheel to zoom, click to select and bring to front.
 - [ ] Orbit **momentum**: flick and it carries on turning under friction (`OrbitCoast`: same speed caps and fade), grab or click to stop; Settings › Atlas: **Keep Orbit spinning after a drag** and **Momentum** Light–Heavy (0.1–1); never spins with Reduce Motion.
-- [ ] **+** Orbit **direction** ("Follows your finger" / "Moves the other way"): the Mac doesn't have this setting today; the Android app does. *To confirm with you whether Windows adds it.*
+- [ ] **+** Orbit **direction** ("Follows your finger" / "Moves the other way"): the Mac doesn't have this setting today; the Android app does. *Decided (3 Dec 2026): Windows adds it; you'll add it to the Mac later.*
 - [ ] Canopy: each branch grows from the memory it links to.
 - [ ] Clusters: grouped by memory type; **Show folder lines** (dotted lines join memories in the same folder, in Orbit and Clusters); "Not yet linked" shelf.
 - [ ] Map: radial mind map (owner at the centre, then categories, branches, memories), distinct hues per category; Rename branch (renames everywhere), Move to Branch… with existing-branch suggestions, Open, Edit; Organize Branches with the on-device model.
-- [ ] **+** **List** view: the Mac has no List view today (the Android app has one, a page per kind). *To confirm with you whether Windows adds it.*
+- [ ] **+** **List** view: the Mac has no List view today (the Android app has one, a page per kind). *Decided (3 Dec 2026): Windows adds it; you'll add it to the Mac later.*
 - [ ] Links: curved links with direction; Connect / Edit Connections… (add, redirect, remove a link), Add Branch…, Remove Memory…, Edit Markdown…, Reveal in File Explorer, "From vault" / "Same folder" link kinds.
 - [ ] Contents (outline): statements under each heading with sources (`ProvenanceLine`: AI, learned, effective, verified, Sources popover with conversation and excerpt); Add Section…, Add Statement…, Edit Statement…, Move Up/Down, Move to Section, Remove Statement…, Rename heading, Remove Heading… (keep statements in Overview), Suggest Sections…, Reload; pending edits shown with Cancel Change.
 - [ ] Empty atlas message.
@@ -175,14 +175,16 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 
 ## 13. On-device intelligence on Windows
 
-The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memory exports (`MemoryOrganizerService`, about 1,000 lines of prompts and guards), readable titles for changes, Organize Branches, Suggest Sections, explaining permission requests, an "Apple Intelligence" member in chats and councils, and as a Reorganize and DreamR choice. Windows has no built-in model on this PC. Options:
+The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memory exports (`MemoryOrganizerService`, about 1,000 lines of prompts and guards), readable titles for changes, Organize Branches, Suggest Sections, explaining permission requests, an "Apple Intelligence" member in chats and councils, and as a Reorganize and DreamR choice. Windows has no built-in model on this PC. **Decided (3 Dec 2026):** EditR runs Phi-4-mini on this PC wherever the Mac uses Apple Intelligence, and, exactly as on the Mac, you can also choose LM Studio or Ollama, or your Claude Code, Codex or Gemini, in each place the Mac offers a choice of AI. The options were:
 
 1. **A local model run by EditR** with ONNX Runtime GenAI and DirectML (uses the GPU): Phi-4-mini-instruct (about 2.5 GB) or Phi-3.5-mini (about 2.2 GB), downloaded once. Closest to Apple Intelligence: private, offline, similar size. Slow on CPU-only PCs.
 2. **Windows AI APIs (Phi Silica)**: built into Windows, but only on Copilot+ PCs. Used automatically where present.
 3. **LM Studio or Ollama** that you run yourself: EditR already supports LM Studio models on the Mac.
 4. **Your installed Claude Code, Codex or Gemini**: best quality, but memories leave the PC, unlike Apple Intelligence. Only with your explicit choice.
 
-- [ ] "On-device model" setting choosing among what's available, named in every place the Mac says "Apple Intelligence". **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
+- [ ] Phi-4-mini-instruct (about 2.5 GB, ONNX Runtime GenAI with DirectML), downloaded once with your OK, named "Phi-4-mini" in every place the Mac says "Apple Intelligence": filing exports, change titles, Organize Branches, Suggest Sections, explaining requests, the chat and council member, Reorganize and DreamR.
+- [ ] LM Studio and Ollama models as chat members and AI choices, as LM Studio is on the Mac (Ollama added beside it); Claude Code, Codex and Gemini as on the Mac.
+- [ ] On-device model status in Settings, as the Mac shows Apple Intelligence's. **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
 - [ ] With no model available, exports go to the inbox and **Organize Inbox** files them later, as the Mac does when Apple Intelligence is unavailable.
 
 ## 14. Reorganize with AI (Ctrl+Shift+R)
@@ -202,12 +204,13 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 
 ## 16. Dictation
 
-The Mac uses Apple's Speech framework, on device where the language allows. Options on Windows:
+The Mac uses Apple's Speech framework, on device where the language allows. **Decided (3 Dec 2026): option 2**, Whisper on this PC. The options were:
 
 1. **Windows voice typing** (Win+H): the microphone button opens it in the message field. No code to maintain and all languages Windows supports, but it uses Microsoft's online recognition on most PCs.
 2. **Whisper on this PC** (`whisper.cpp`): fully offline, base model about 150 MB, small about 470 MB.
 3. **Windows.Media.SpeechRecognition**: free-form dictation needs Windows' online speech setting.
 
+- [ ] `whisper.cpp` with a Whisper model downloaded once with your OK (base, about 150 MB; small, about 470 MB, for better accuracy), fully offline.
 - [ ] Microphone button in chats and Reorganize; microphone used only while dictating. **≠** whichever option, not Apple's recogniser.
 
 ## 17. Connected AIs
@@ -372,8 +375,8 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 
 ## 26. Can't match exactly (summary)
 
-- **Native style** follows Windows 11's look rather than macOS's (section 4). *To confirm.*
-- **Apple Intelligence**, **search by meaning** and **dictation** use Windows options with other models (sections 9, 13, 16). *Choices needed.*
+- **Native style** follows Windows 11's look rather than macOS's (section 4).
+- **Apple Intelligence**, **search by meaning** and **dictation** use other models on Windows: Phi-4-mini, a small ONNX embedding model and Whisper, all on this PC (sections 9, 13, 16). The organizer's prompts are tuned for Apple's model and are re-scored with Phi-4-mini.
 - **Apple's logo** for the Apple Intelligence avatar isn't used (section 18).
 - **Global menu bar**: commands move to a title-bar menu and Quick Search (section 23).
 - **Trackpad haptics** on the effort slider: no Windows API (section 18).
@@ -382,13 +385,13 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 - **Linked computers** use the protocol's `mac` device kind; the Mac app and Android app call the PC a "Mac" until their wording changes (section 20).
 - **Firewall**: phones can reach the PC only on networks Windows marks Private (section 1).
 - **Per-file 0o600**: replaced by the user profile's ACLs (section 1).
-- **List view** and **Orbit direction** come from the Android app, not the Mac; adding them goes beyond parity (section 11). *To confirm.*
+- **List view** and **Orbit direction** come from the Android app, not the Mac; adding them goes beyond parity (section 11). Windows adds them; the Mac will get them later.
 
 ## 27. Phases
 
 1. **Engine on Windows**: toolchain, `cargo test`, clippy and fmt clean on Windows; paths, Git, files, cloud folders, Recycle Bin, hooks; named pipes for WavR, permissions and linked reads; MCP smoke tests; `verify-windows.ps1` (engine part); CI job. *You can try:* `editr-engine.exe mcp` in Claude Desktop and Claude Code on Windows.
 2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs.
-3. **Atlas**: Orbit with momentum, Canopy, Clusters, Map, links, Contents outline, mini atlas.
+3. **Atlas**: Orbit with momentum and direction, Canopy, Clusters, Map, List, links, Contents outline, mini atlas.
 4. **Devices**: companion server with CNG keys, DNS-SD, pairing, every phone method that doesn't need chats or requests, Away from home, linking computers (see, Add, Replace, AIs reading both), `companion-e2e.ps1` and the link test. *You can try:* pairing your Android phone, and linking with your Mac.
 5. **AIs EditR runs**: AI runner, Chat (Group, Council, seats, models, effort, web search, on air, invites, saved chats), permission requests and Explain, Reorganize, DreamR, Ask connected AIs, and the phone methods for chats and requests.
-6. **On-device intelligence and release**: the chosen local model (organizer, titles, branches, suggest sections, explain, chat member), search by meaning, dictation, organizer evaluation, installer polish, docs.
+6. **On-device intelligence and release**: Phi-4-mini (organizer, titles, branches, suggest sections, explain, chat member), Ollama beside LM Studio, search by meaning with a small ONNX model, Whisper dictation, organizer evaluation, installer polish, docs.
