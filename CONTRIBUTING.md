@@ -42,9 +42,10 @@ npm ci
 npm run engine            # copies rust\target\release\editr-engine.exe where Tauri bundles it
 $env:EDITR_SUPPORT_DIR = "$env:TEMP\editr-dev\support"
 $env:EDITR_HOOKS_HOME = "$env:TEMP\editr-dev\home"
-$env:EDITR_ENGINE = "$PWD\..\rust\target\release\editr-engine.exe"
 npm run tauri dev
 ```
+
+- With `EDITR_SUPPORT_DIR` set, the dev app runs beside an installed EditR instead of handing over to it. Don't run `scripts\verify-windows.ps1` while it's open: the script reinstalls `node_modules` under the running Vite server.
 
 - Keep `@tauri-apps/api` and the `@tauri-apps/plugin-*` packages on the same minor version as the `tauri` and `tauri-plugin-*` crates in `src-tauri/Cargo.lock` (pinned with `~`); `tauri build` refuses a mismatch.
 - Run tools through `npm run`, not `npx`, so nothing is downloaded behind your back.
