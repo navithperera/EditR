@@ -2,8 +2,10 @@
 //! chats, permission requests, Reorganize and DreamR. The logic lives here in Rust rather than in
 //! the window, because named pipes, phones and the tray all reach it while the window may be
 //! closed; the window shows its state and sends the owner's actions.
+pub mod council;
 mod job;
 pub mod lmstudio;
+pub mod setup;
 pub mod tools;
 
 /// A new lowercase UUID (version 4), for room codes, sessions and requests.
