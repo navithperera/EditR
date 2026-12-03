@@ -182,6 +182,7 @@
     padding: 0 8px 4px;
   }
   .filter {
+    width: calc(100% - 20px);
     margin: 0 10px 8px;
   }
   .list {

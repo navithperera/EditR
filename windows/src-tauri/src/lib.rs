@@ -117,11 +117,13 @@ fn window_style(
         .set_theme(dark.map(|dark| if dark { Theme::Dark } else { Theme::Light }))
         .map_err(|e| e.to_string())?;
     if native && appearance::mica_available() {
-        // The tray panel is a flyout, which Windows draws in Acrylic; the window gets Mica.
-        let effect = if window.label() == "panel" {
-            Effect::Acrylic
-        } else {
-            Effect::Mica
+        // The tray panel is a flyout, which Windows draws in Acrylic; the window gets Mica, in
+        // the app's own light or dark when one is chosen (plain Mica follows Windows' mode).
+        let effect = match (window.label() == "panel", dark) {
+            (true, _) => Effect::Acrylic,
+            (false, Some(true)) => Effect::MicaDark,
+            (false, Some(false)) => Effect::MicaLight,
+            (false, None) => Effect::Mica,
         };
         window.set_effects(EffectsBuilder::new().effect(effect).build())
     } else {
@@ -315,10 +317,15 @@ pub fn run() {
         keep_running: AtomicBool::new(false),
         quit_request: AtomicU64::new(0),
     };
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+    let mut builder = tauri::Builder::default();
+    // One EditR per memory library. A copy started with its own support folder (a dev or test
+    // run) is a different library, so it runs beside the installed app instead of handing over.
+    if std::env::var_os("EDITR_SUPPORT_DIR").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| {
             show_main(handle)
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
