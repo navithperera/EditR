@@ -253,8 +253,6 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         return ch.call(method, params, timeoutMs)
     }
 
-    val online: Boolean get() = channel != null
-
     // MARK: Pairing
 
     /**

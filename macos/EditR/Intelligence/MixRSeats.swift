@@ -44,21 +44,6 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
   }
 }
 
-/// What council members may do in a folder the owner points MixR at. Folders aren't offered
-/// yet; when they are, members start read-only, and edits come back as changes to approve.
-enum MixRFolderAccess: String, Codable, Sendable {
-  case none, readOnly, editWithApproval
-  /// Claude Code's tool list for each level. Edits are proposed, never written directly.
-  var claudeTools: String {
-    switch self {
-    case .none: ""
-    case .readOnly, .editWithApproval: "Read,Glob,Grep"
-    }
-  }
-  /// Codex's sandbox for each level.
-  var codexSandbox: String { "read-only" }
-}
-
 /// The models and effort levels each kind of member offers.
 enum MixRCatalog {
   static let claudeModels = [("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
