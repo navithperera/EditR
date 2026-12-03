@@ -21,3 +21,7 @@ similar = "2"
 tempfile = "3"
 trash = "5"
 uuid = { version = "1", features = ["v4", "serde"] }
+
+# Windows has no system SQLite: compile it in, with full-text search.
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }

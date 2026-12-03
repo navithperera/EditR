@@ -1,6 +1,7 @@
 use crate::{
     DEFAULT_IGNORE, PREVIOUS_PROTOCOLS, VAULT_PROTOCOL,
     paths::checked_path,
+    platform,
     protocol::{with_mode, without_mode},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -15,9 +16,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -28,19 +27,35 @@ pub fn today() -> String {
 pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-pub fn stage_file(path: &Path, bytes: &[u8], mode: u32) -> Result<NamedTempFile> {
+/// A file written beside its destination and not yet in place.
+pub struct Staged {
+    file: NamedTempFile,
+    mode: u32,
+}
+impl Staged {
+    /// Move the staged file into place over `path`, then give it its mode. On Windows a
+    /// read-only file at `path` is replaced too, as macOS allows.
+    pub fn persist(self, path: &Path) -> Result<()> {
+        platform::make_replaceable(path)?;
+        self.file.persist(path)?;
+        platform::set_mode(path, self.mode)?;
+        Ok(())
+    }
+}
+pub fn stage_file(path: &Path, bytes: &[u8], mode: u32) -> Result<Staged> {
     let parent = path.parent().context("Missing parent directory")?;
     fs::create_dir_all(parent)?;
-    let mut tmp = NamedTempFile::new_in(parent)?;
-    tmp.write_all(bytes)?;
-    tmp.as_file()
-        .set_permissions(fs::Permissions::from_mode(mode))?;
-    tmp.as_file().sync_all()?;
-    Ok(tmp)
+    let mut file = NamedTempFile::new_in(parent)?;
+    file.write_all(bytes)?;
+    // macOS: the mode is set before the rename, so the file never appears with another mode.
+    // Windows: a read-only file is set after it is in place, by `persist`.
+    #[cfg(unix)]
+    platform::set_mode(file.path(), mode)?;
+    file.as_file().sync_all()?;
+    Ok(Staged { file, mode })
 }
 pub fn atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
-    stage_file(path, bytes, mode)?.persist(path)?;
-    Ok(())
+    stage_file(path, bytes, mode)?.persist(path)
 }
 /// Return ATX headings outside backtick and tilde fences. A closing fence must
 /// use the opening character and be at least as long as its opener.
@@ -289,14 +304,21 @@ impl Default for Config {
         }
     }
 }
+/// Whether a folder is inside a cloud service's synced folder: iCloud Drive, Google Drive,
+/// Dropbox or OneDrive, on macOS or Windows.
 pub fn cloud(p: &Path) -> bool {
-    let s = format!("{}/", p.display()).to_lowercase();
+    let s = format!("{}/", p.display())
+        .replace('\\', "/")
+        .to_lowercase();
     [
         "/library/cloudstorage/",
         "/google drive",
+        "/my drive/",
         "/mobile documents/",
+        "/iclouddrive/",
         "/dropbox/",
         "/onedrive/",
+        "/onedrive - ",
     ]
     .iter()
     .any(|x| s.contains(x))
@@ -479,8 +501,8 @@ impl Store {
         }
         for (rel, p) in self.files()? {
             let mode = self.mode(&rel);
-            if p.metadata()?.permissions().mode() & 0o777 != mode {
-                fs::set_permissions(p, fs::Permissions::from_mode(mode))?
+            if platform::mode(&p.metadata()?) != mode {
+                platform::set_mode(&p, mode)?
             }
         }
         self.save()
@@ -537,13 +559,7 @@ impl Store {
                         || (p.extension().is_some_and(|e| e == "jsonl")
                             && p.parent() == Some(root.join(crate::provenance::FOLDER).as_path())))
                 {
-                    result.insert(
-                        p.strip_prefix(root)?
-                            .to_str()
-                            .context("Invalid UTF-8 path")?
-                            .to_owned(),
-                        p,
-                    );
+                    result.insert(crate::paths::slash_path(p.strip_prefix(root)?)?, p);
                 }
             }
         }
@@ -602,7 +618,7 @@ impl Store {
                 proposals += 1
             }
             let m = p.metadata()?;
-            let stamp = (m.mtime(), m.mtime_nsec(), m.size() as i64);
+            let stamp = platform::stamp(&m);
             let old = known.remove(rel);
             if old.as_ref().is_some_and(|s| (s.0, s.1, s.2) == stamp) {
                 continue;
@@ -923,10 +939,10 @@ impl Store {
     }
     pub fn git(&self, args: &[&str]) -> Result<std::process::Output> {
         let repo = self.data()?.join("shadow.git");
-        let mut c = Command::new("/usr/bin/git");
+        let mut c = platform::command(platform::git_program());
         c.env_remove("GIT_INDEX_FILE")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", platform::NULL_DEVICE)
             .env("GIT_LITERAL_PATHSPECS", "1")
             .current_dir(self.root()?)
             .arg("--git-dir")
@@ -935,7 +951,12 @@ impl Store {
             .arg(self.root()?)
             .args([
                 "-c",
-                "core.hooksPath=/dev/null",
+                &format!("core.hooksPath={}", platform::NULL_DEVICE),
+                // History keeps notes byte for byte, whatever the system's line-ending setting.
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.longpaths=true",
                 "-c",
                 "user.name=EditR",
                 "-c",
@@ -958,7 +979,7 @@ impl Store {
     ) -> Result<()> {
         let repo = self.data()?.join("shadow.git");
         if !repo.join("HEAD").exists() {
-            let status = Command::new("/usr/bin/git")
+            let status = platform::command(platform::git_program())
                 .args(["init", "--quiet", "--bare"])
                 .arg(&repo)
                 .status()?;
@@ -968,7 +989,8 @@ impl Store {
             .iter()
             .map(String::as_str)
             .partition(|p| files.contains_key(*p) || *p == "INDEX.md");
-        // Bounded groups fit macOS argv limits even with maximum-length vault paths.
+        // Bounded groups fit macOS argv and Windows command-line limits even with maximum-length
+        // vault paths.
         for (prefix, paths) in [
             (&["add", "-f", "--"][..], added),
             (

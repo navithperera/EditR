@@ -1,10 +1,26 @@
-use editr_core::storage::{Store, parse};
-use std::{
-    fs,
-    os::unix::fs::{PermissionsExt, symlink},
+use editr_core::{
+    platform,
+    storage::{Store, parse},
 };
+use std::{fs, path::Path};
 use tempfile::TempDir;
 use uuid::Uuid;
+/// A link inside the vault to a folder outside it: a symlink where the system allows one, else
+/// (Windows without Developer Mode) a directory junction.
+fn link_outside(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_dir(target, link).is_err() {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J failed");
+    }
+}
 fn setup() -> (TempDir, Store) {
     let t = TempDir::new().unwrap();
     let mut s = Store::open(t.path().join("support")).unwrap();
@@ -38,7 +54,7 @@ fn scaffold_incremental_search_and_privacy() {
             .unwrap()
             .contains("prism")
     );
-    symlink("/tmp", root.join("escape")).unwrap();
+    link_outside(&std::env::temp_dir(), &root.join("escape"));
     assert!(s.raw("escape/example.md").is_err());
     assert!(s.raw("../foo").is_err());
 }
@@ -73,13 +89,7 @@ fn approve_and_preserve_metadata_then_reject_stale() {
     let raw = s.raw(path).unwrap().unwrap();
     assert_eq!(parse(&raw).unwrap().0["custom"].as_i64(), Some(17));
     assert_eq!(
-        s.resolve(path, false)
-            .unwrap()
-            .metadata()
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
+        platform::mode(&s.resolve(path, false).unwrap().metadata().unwrap()),
         0o444
     );
     assert!(

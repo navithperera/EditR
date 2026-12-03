@@ -189,7 +189,7 @@ fn rename(s: &Store, from: &str, to: &str, links: bool) -> Result<Value> {
     })();
     if result.is_err() {
         for (dest, backup) in undo.into_iter().rev() {
-            backup.persist(dest).context("Rolling back link rewrite")?;
+            backup.persist(&dest).context("Rolling back link rewrite")?;
         }
         fs::rename(new, old).context("Rolling back rename")?;
     }

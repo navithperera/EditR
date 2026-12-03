@@ -156,7 +156,7 @@ fn store(s: &Store, old: Option<&str>, meta: &Meta, posts: &[Post]) -> Result<St
     atomic(&target, write(meta, posts)?.as_bytes(), 0o644)?;
     if let Some(old) = old.filter(|o| *o != rel) {
         let from = s.resolve(old, false)?;
-        fs::remove_file(&from)?;
+        editr_core::platform::remove_file(&from)?;
         // Leave no empty project folder behind.
         if let Some(dir) = from.parent()
             && dir.file_name().is_some_and(|n| n != CHATS)

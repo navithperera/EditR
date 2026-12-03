@@ -12,6 +12,7 @@ pub const DEFAULT_IGNORE: &str = include_str!("../resources/vault/.editrignore")
 pub mod embed;
 pub mod map;
 pub mod paths;
+pub mod platform;
 pub mod protocol;
 pub mod provenance;
 mod relocate;
