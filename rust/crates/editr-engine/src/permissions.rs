@@ -153,16 +153,41 @@ pub fn hooks_file(home: &Path, app: &str) -> Result<PathBuf> {
         _ => anyhow::bail!("Unknown app: {app}"),
     })
 }
-fn command(exe: &Path, app: &str) -> String {
-    format!(
+/// The hook's command line. macOS: the helper's path in single quotes, for the shell the apps
+/// run hooks in.
+#[cfg(not(windows))]
+fn command(exe: &Path, app: &str) -> Result<String> {
+    Ok(format!(
         "'{}' {MARK} {app}",
         exe.display().to_string().replace('\'', "'\\''")
+    ))
+}
+/// The hook's command line. Windows: the apps may run it through Git Bash, cmd or PowerShell.
+/// A path with forward slashes works in all three when bare, and in Git Bash and cmd when
+/// double-quoted, which a path with spaces needs. `$`, a backtick or `%` would be expanded by one
+/// of those shells, so such a path is refused rather than quoted wrongly.
+#[cfg(windows)]
+fn command(exe: &Path, app: &str) -> Result<String> {
+    let path = exe.display().to_string().replace('\\', "/");
+    ensure!(
+        !path.contains(['$', '`', '%', '"']),
+        "EditR's folder name has a character AI apps' shells would change ($, `, % or \"). \
+         Move EditR to another folder, then turn this on again."
+    );
+    Ok(
+        if path.contains(|c: char| !(c.is_alphanumeric() || "/:._-".contains(c))) {
+            format!("\"{path}\" {MARK} {app}")
+        } else {
+            format!("{path} {MARK} {app}")
+        },
     )
 }
-fn entry(exe: &Path, app: &str) -> Value {
+fn entry(exe: &Path, app: &str) -> Result<Value> {
     // Longer than EditR's longest wait, so the hook answers before the app gives up on it.
-    json!({"matcher": if app == "antigravity" { "run_command" } else { "*" },
-        "hooks": [{"type": "command", "command": command(exe, app), "timeout": 330}]})
+    Ok(
+        json!({"matcher": if app == "antigravity" { "run_command" } else { "*" },
+        "hooks": [{"type": "command", "command": command(exe, app)?, "timeout": 330}]}),
+    )
 }
 fn read(path: &Path) -> Result<Value> {
     match std::fs::read_to_string(path) {
@@ -241,7 +266,7 @@ pub fn install(home: &Path, app: &str, exe: &Path) -> Result<PathBuf> {
     let mut root = read(&path)?;
     let list = events(&mut root, app)?;
     list.retain(|v| !ours(v));
-    list.push(entry(exe, app));
+    list.push(entry(exe, app)?);
     save(&path, &root)?;
     Ok(path)
 }
@@ -363,7 +388,7 @@ mod tests {
         );
         assert_eq!(
             list[1]["hooks"][0]["command"],
-            "'/Applications/EditR.app/Contents/Helpers/editr-engine' permission-hook --app claude"
+            command(exe, "claude").unwrap()
         );
         assert!(settings.with_extension("json.before-editr").exists());
         let agy: Value = serde_json::from_str(
@@ -397,5 +422,30 @@ mod tests {
             install(home.path(), "claude", exe).is_err(),
             "a broken file is left alone"
         );
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn mac_hook_commands_are_single_quoted() {
+        let exe = Path::new("/Applications/EditR.app/Contents/Helpers/editr-engine");
+        assert_eq!(
+            command(exe, "claude").unwrap(),
+            "'/Applications/EditR.app/Contents/Helpers/editr-engine' permission-hook --app claude"
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_hook_commands_work_in_bash_cmd_and_powershell() {
+        let bare = Path::new(r"C:\Users\ana\AppData\Local\Programs\EditR\editr-engine.exe");
+        assert_eq!(
+            command(bare, "codex").unwrap(),
+            "C:/Users/ana/AppData/Local/Programs/EditR/editr-engine.exe permission-hook --app codex"
+        );
+        let spaced = Path::new(r"C:\Users\Ana Lee\AppData\Local\Programs\EditR\editr-engine.exe");
+        assert_eq!(
+            command(spaced, "claude").unwrap(),
+            "\"C:/Users/Ana Lee/AppData/Local/Programs/EditR/editr-engine.exe\" permission-hook --app claude"
+        );
+        assert!(command(Path::new(r"C:\100%\editr-engine.exe"), "claude").is_err());
+        assert!(command(Path::new(r"C:\$x\editr-engine.exe"), "claude").is_err());
     }
 }

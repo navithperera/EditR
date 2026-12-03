@@ -4,9 +4,32 @@ pub fn support_directory() -> anyhow::Result<PathBuf> {
     if let Some(path) = std::env::var_os("EDITR_SUPPORT_DIR") {
         return Ok(PathBuf::from(path));
     }
-    let directory =
-        std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("Home directory unavailable"))?;
-    Ok(PathBuf::from(directory).join("Library/Application Support/EditR"))
+    // Windows: %APPDATA%\EditR, beside other apps' settings in the owner's profile.
+    #[cfg(windows)]
+    {
+        let directory = std::env::var_os("APPDATA")
+            .ok_or_else(|| anyhow::anyhow!("The APPDATA folder is unavailable"))?;
+        Ok(PathBuf::from(directory).join("EditR"))
+    }
+    #[cfg(not(windows))]
+    {
+        let directory = std::env::var_os("HOME")
+            .ok_or_else(|| anyhow::anyhow!("Home directory unavailable"))?;
+        Ok(PathBuf::from(directory).join("Library/Application Support/EditR"))
+    }
+}
+/// The owner's home folder, where AI apps keep their settings: `HOME` on macOS, the user profile
+/// on Windows (where Node-based apps such as Claude Code and Codex look).
+pub fn home_directory() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["USERPROFILE", "HOME"]
+    } else {
+        &["HOME"]
+    };
+    names
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
+        .map(PathBuf::from)
 }
 pub mod access;
 mod atlas;

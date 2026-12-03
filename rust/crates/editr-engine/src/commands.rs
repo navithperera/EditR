@@ -355,8 +355,8 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
         "hooks status" | "hooks install" | "hooks remove" => {
             // The owner's home, or a test's stand-in.
             let home = std::env::var_os("EDITR_HOOKS_HOME")
-                .or_else(|| std::env::var_os("HOME"))
                 .map(std::path::PathBuf::from)
+                .or_else(crate::home_directory)
                 .context("Home folder unavailable")?;
             if cmd != "hooks status" {
                 let app = req("app")?;
