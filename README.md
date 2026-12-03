@@ -104,7 +104,18 @@ Build it with `make android`, or install it on a phone connected by USB with `ma
 
 ## EditR on Windows (in progress)
 
-EditR for Windows is being built on the `feature/windows` branch, phase by phase; [docs/windows-parity.md](docs/windows-parity.md) lists every Mac feature and where it stands. So far the engine runs on Windows 10 and 11 (x64): the vault, search, the Review Queue, history and all 14 MCP tools, with the same vault format and the same channel to the app (named pipes in place of CFMessagePort). The app comes next.
+EditR for Windows is being built on the `feature/windows` branch, phase by phase; [docs/windows-parity.md](docs/windows-parity.md) lists every Mac feature and where it stands. The engine runs on Windows 10 and 11 (x64): the vault, search, the Review Queue, history and all 14 MCP tools, with the same vault format and the same channel to the app (named pipes in place of CFMessagePort).
+
+The app (in `windows/`, built with Tauri) now covers daily use: Home, notes with Edit, Split and Preview, Quick Search (Ctrl+K), the Review Queue, Conflicts, the Timeline, Check Memories, Share with Other AIs, Settings (General, Editor, Memory Folder, AI Changes, Search, Connected AIs, Atlas) and a tray panel. It has the Mac's three styles, with Native following Windows 11: Segoe UI Variable, Mica and your accent colour. The Memory Atlas, phones and linked computers, chats and EditR's own AIs, and on-device intelligence come in later phases.
+
+To run the app from source, install Node.js 20 or newer as well, then:
+
+```powershell
+cd rust; cargo build --release -p editr-engine; cd ..\windows
+npm ci
+npm run engine
+npm run tauri dev
+```
 
 To try the engine with an AI app, build it (Rust 1.88 or newer with the Visual Studio C++ Build Tools), create a memory folder, then add it to your AI app:
 
@@ -114,7 +125,7 @@ rust\target\release\editr-engine.exe vault init --path "$env:USERPROFILE\EditR T
 claude mcp add editr -- "$PWD\rust\target\release\editr-engine.exe" mcp
 ```
 
-For Claude Desktop, add `"editr": {"command": "C:\\path\\to\\editr-engine.exe", "args": ["mcp"]}` under `mcpServers` in `%APPDATA%\Claude\claude_desktop_config.json`. Settings and the index live in `%APPDATA%\EditR`. Until the app exists, review AI changes with `editr-engine.exe proposals list --json` and `proposals approve --id <id> --json`.
+For Claude Desktop, add `"editr": {"command": "C:\\path\\to\\editr-engine.exe", "args": ["mcp"]}` under `mcpServers` in `%APPDATA%\Claude\claude_desktop_config.json`. Settings and the index live in `%APPDATA%\EditR`. Settings › Connected AIs in the app writes this setup code for you, with the engine's path filled in.
 
 ## Build and verify
 

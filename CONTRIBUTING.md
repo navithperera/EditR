@@ -8,6 +8,7 @@
 | `rust/crates/editr-core/` | Vault storage, index, shadow Git, review queue, relocation, vault templates in `resources/` |
 | `rust/crates/editr-engine/` | CLI and MCP server, Memory Atlas topology, memory organizer |
 | `rust/crates/editr-channel/` | The engine's local channel to the app on Windows: named pipes open only to the signed-in user |
+| `windows/` | EditR for Windows: Tauri 2 app, Svelte 5 and TypeScript in `src/` (`lib/` engine bridge, theme and state, `components/`, `screens/`, `sheets/`), Rust shell in `src-tauri/` (engine calls, settings, Mica, tray, window) |
 | `android/` | EditR for Android: Kotlin and Jetpack Compose, one `app` module (`net/` connection and keys, `data/` models and offline copy, `ui/` screens and the three styles) |
 | `scripts/` | Build, verification, smoke tests, install, version bump, organizer evaluation, phone end-to-end test |
 | `build/` | Build outputs and app backups (ignored) |
@@ -31,7 +32,24 @@ Use Windows 10 or 11 (x64), Rust 1.88 or newer through rustup (MSVC toolchain), 
 powershell -ExecutionPolicy Bypass -File scripts\verify-windows.ps1
 ```
 
-`verify-windows.ps1` is `make verify` for Windows: Rust tests, fmt, Clippy with warnings as errors, the SQL resource tests, a release build, and the MCP and Atlas smoke tests against a frozen copy of `editr-engine.exe`, all in a temporary support folder. CI runs it on `windows-latest`. Git checks files out with LF everywhere (`.gitattributes`), except `.bat`, `.cmd` and `.ps1`.
+`verify-windows.ps1` is `make verify` for Windows: Rust tests, fmt, Clippy with warnings as errors, the SQL resource tests, a release build, and the MCP and Atlas smoke tests against a frozen copy of `editr-engine.exe`, all in a temporary support folder. Then the app: `npm ci`, `svelte-check` with warnings as errors, the Vitest tests, fmt, Clippy and tests for `windows/src-tauri`, a release build without the installer, and a check that the engine beside the app is byte for byte the one tested. The app checks need Node.js 20 or newer. CI runs it on `windows-latest`.
+
+To work on the app, run it against a throwaway support folder so it never touches your own memories:
+
+```powershell
+cd windows
+npm ci
+npm run engine            # copies rust\target\release\editr-engine.exe where Tauri bundles it
+$env:EDITR_SUPPORT_DIR = "$env:TEMP\editr-dev\support"
+$env:EDITR_HOOKS_HOME = "$env:TEMP\editr-dev\home"
+$env:EDITR_ENGINE = "$PWD\..\rust\target\release\editr-engine.exe"
+npm run tauri dev
+```
+
+- Keep `@tauri-apps/api` and the `@tauri-apps/plugin-*` packages on the same minor version as the `tauri` and `tauri-plugin-*` crates in `src-tauri/Cargo.lock` (pinned with `~`); `tauri build` refuses a mismatch.
+- Run tools through `npm run`, not `npx`, so nothing is downloaded behind your back.
+- Runes live in `.svelte.ts` files. Icons are Fluent UI System Icons imported in `src/lib/icons.ts`; `npm run icons` redraws the app and tray icons from `src-tauri/icons/logo.svg`.
+- The installer (`npm run tauri build`) downloads Tauri's NSIS tools the first time. Git checks files out with LF everywhere (`.gitattributes`), except `.bat`, `.cmd` and `.ps1`.
 
 ## Everyday loop
 

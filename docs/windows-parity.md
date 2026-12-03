@@ -49,7 +49,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [ ] Case-insensitive file names on NTFS: renames that change only case, and two notes differing only in case, are handled and tested.
 - [x] Shadow Git (`storage.rs` `git`, `commit_paths`): Windows Git location and null device; command-line length groups sized for Windows' 32,767-character limit.
 - [x] `storage.rs` `cloud()`: matches Windows paths (`\OneDrive\`, `\Dropbox\`, `\Google Drive\`, `\iCloudDrive\`, `My Drive`), case-insensitively, with either separator.
-- [~] `storage.rs` `to_trash`: Recycle Bin. *Uses the Recycle Bin through the `trash` crate; not yet exercised by a Windows test.*
+- [~] `storage.rs` `to_trash`: Recycle Bin. *Uses the Recycle Bin through the `trash` crate, and the app's Move to Recycle Bin… goes through it; not yet exercised by a Windows test.*
 - [x] `paths.rs` tests: symlink test uses `std::os::windows::fs::symlink_dir` when allowed (Developer Mode), else skips with a message; junctions are refused like symlinks.
 - [x] `editr-core/tests/vault.rs`: Unix permission checks behind `cfg(unix)`, Windows read-only attribute checks added.
 - [ ] `embed.rs`: Windows embedding back end (section 9), behind the same `vectors()` function.
@@ -61,75 +61,76 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [ ] Engine strings that say "Mac" where a Windows PC can be meant (`linked.rs`: "the other Mac", "this Mac") say "computer" when the device isn't a Mac. **≠** see section 19 for what the Mac app shows.
 - [x] `scripts/mcp-smoke.py` and `scripts/atlas-smoke.py` run against `editr-engine.exe` (they use `py`).
 - [x] CI: a `windows-latest` job runs the engine checks beside the macOS job. *It runs `scripts\verify-windows.ps1`; passing on `feature/windows`.*
+- [x] Paths the engine returns have no `\\?\` prefix: `platform::canonicalize` drops it when the path is an ordinary one, so the app shows and stores `C:\…` paths. Windows test `canonical_paths_drop_the_verbatim_prefix`.
 - [x] `editr-engine mcp` writes only JSON-RPC to stdout on Windows too (smoke test checks stdout is clean; stdout is set to binary mode so no `\r\n` rewriting).
 
 ## 3. Window and navigation
 
-- [ ] One main window, default 1120 × 720, title "EditR", remembers size and position.
-- [ ] **Home / Atlas / Chat switch** at the top centre of the window, in the title bar, staying put whatever the sidebar or side panel does. Plain titles, a light pill behind the chosen place, a glass capsule around them.
-- [ ] Click a place, or press and slide across the switch: the pill follows the pointer, holds at the ends, and the place under it opens on release once the pill has arrived. Dragging on the switch never moves the window.
-- [ ] One sidebar with the list for where you are: recent memories on Home, every memory in Atlas ("Find a memory" filter), chats in Chat; Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline lists when opened from Home. **‹ Home** at the top of the sidebar goes back; **Approve All** sits there in the Review Queue.
-- [ ] Sidebar keeps the folder menu, status line ("Up to date as of …"), the AI changes mode and Settings.
-- [ ] Toolbar: the same buttons everywhere: sidebar toggle, New Note, Search, Share with Other AIs, and one panel button at the right that shows a chat's AIs in Chat and an open note's details elsewhere. Every icon button has a tooltip.
-- [ ] Wide pane says what to do when nothing is selected, specific to each area.
-- [ ] First run: "Your second brain" with **Create New Second Brain** and **Open Existing Folder / Obsidian Vault**; "Loading your memories" until the first load, so the choose-a-folder screen never flashes.
-- [ ] Closing the last window quits, unless Keep EditR in the tray is on. Quitting with unsaved drafts saves them first, and stops if saving fails.
-- [ ] Single instance: opening EditR again brings the window back.
-- [ ] Mica behind the sidebar and title bar in Native; Folio and Bloom draw their own opaque surfaces as on the Mac.
-- [ ] **≠** Title bar: Windows has minimize, maximize and close at the right instead of traffic lights at the left; EditR draws its own title bar (Tauri `decorations: false` with the Windows caption buttons and snap layouts kept via the Windows 11 caption API) so the switch can sit in it.
+- [x] One main window, default 1120 × 720, title "EditR", remembers size and position. *Size and place kept in `%APPDATA%\EditR\window.json`; a place that's off every screen is dropped (tested).*
+- [x] **Home / Atlas / Chat switch** at the top centre of the window, in the title bar, staying put whatever the sidebar or side panel does. Plain titles, a light pill behind the chosen place, a glass capsule around them.
+- [x] Click a place, or press and slide across the switch: the pill follows the pointer, holds at the ends, and the place under it opens on release once the pill has arrived. Dragging on the switch never moves the window.
+- [~] One sidebar with the list for where you are: recent memories on Home, every memory in Atlas ("Find a memory" filter), chats in Chat; Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline lists when opened from Home. **‹ Home** at the top of the sidebar goes back; **Approve All** sits there in the Review Queue. *Home lists and the Atlas list with its filter done; the Chat list comes with Phase 5.*
+- [x] Sidebar keeps the folder menu, status line ("Up to date as of …"), the AI changes mode and Settings.
+- [x] Toolbar: the same buttons everywhere: sidebar toggle, New Note, Search, Share with Other AIs, and one panel button at the right that shows a chat's AIs in Chat and an open note's details elsewhere. Every icon button has a tooltip.
+- [x] Wide pane says what to do when nothing is selected, specific to each area.
+- [x] First run: "Your second brain" with **Create New Second Brain** and **Open Existing Folder / Obsidian Vault**; "Loading your memories" until the first load, so the choose-a-folder screen never flashes.
+- [x] Closing the last window quits, unless Keep EditR in the tray is on. Quitting with unsaved drafts saves them first, and stops if saving fails. *Tested: with the tray off, closing quits; with it on, the window hides and Quit in the tray panel exits. A draft that can't be saved stops the quit and is offered for recovery.*
+- [~] Single instance: opening EditR again brings the window back. *Built in (`tauri-plugin-single-instance`); not yet tried with a second launch.*
+- [x] Mica behind the sidebar and title bar in Native; Folio and Bloom draw their own opaque surfaces as on the Mac.
+- [~] **≠** Title bar: Windows has minimize, maximize and close at the right instead of traffic lights at the left; EditR draws its own title bar (Tauri `decorations: false` with the Windows caption buttons and snap layouts kept via the Windows 11 caption API) so the switch can sit in it. *EditR's own title bar with Windows-style caption buttons (Segoe Fluent Icons), drag and double-click to maximize. Windows 11's snap layouts flyout on the maximize button isn't shown yet; Win+Z works.*
 - [ ] Another computer's window ("Other Mac" window on the Mac): its own window, default 900 × 600, one per linked computer.
 
 ## 4. Look
 
 ### Styles, appearances and colour
-- [ ] Settings › General › Look: **Style** (Native, Folio, Bloom) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
-- [ ] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *Decided (3 Dec 2026).*
-- [ ] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#D97757`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 8 / 12 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
-- [ ] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/12, `primary` 40/80 …), pill buttons, radii 20 / 20 / 28, spring motion (response 0.35, damping 0.72).
-- [ ] Memory kind colours per style (Native: pink, orange, blue, purple; Folio and Bloom palettes as in `Theme.kind`).
-- [ ] **Appearance**: System, Daylight, Midnight (segmented). System follows Windows' light or dark app mode and switches live. "Dusk" in old settings becomes Midnight.
-- [ ] **Accent colour** (Native), **Seed colour** (Bloom), disabled for Folio ("Folio uses terracotta"); **Use My PC's** returns to the Windows accent colour (read from the system and updated live). Colour picker without opacity. Pale accents darkened for button text as `readableAccent` does.
-- [ ] Buttons: Native bordered; Folio flat blocks with hairlines; Bloom pills with tonal fills and state layers. Fields, chips, raised panels and eyebrow labels as in `Theme.swift`.
-- [ ] Fonts: Newsreader, Plus Jakarta Sans and JetBrains Mono bundled under the OFL (same files as `macos/EditR/Fonts`). Native mono: Cascadia Mono (ships with Windows 11) in place of SF Mono. **≠** system font is Segoe UI Variable instead of SF Pro.
-- [ ] No gradients anywhere (as in 0.5.5).
-- [ ] Reduce Motion: follows Windows' Settings › Accessibility › Visual effects › Animation effects (`prefers-reduced-motion`), turning off Orbit spin, slider sparks and sheen, and springy motion.
-- [ ] Screen-by-screen match: checked against your Mac screenshots, light and dark, for every screen below (I'll ask for them per phase).
+- [x] Settings › General › Look: **Style** (Native, Folio, Bloom) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
+- [x] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *Decided (3 Dec 2026).*
+- [x] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#D97757`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 8 / 12 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
+- [x] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/12, `primary` 40/80 …), pill buttons, radii 20 / 20 / 28, spring motion (response 0.35, damping 0.72).
+- [x] Memory kind colours per style (Native: pink, orange, blue, purple; Folio and Bloom palettes as in `Theme.kind`).
+- [x] **Appearance**: System, Daylight, Midnight (segmented). System follows Windows' light or dark app mode and switches live. "Dusk" in old settings becomes Midnight.
+- [x] **Accent colour** (Native), **Seed colour** (Bloom), disabled for Folio ("Folio uses terracotta"); **Use My PC's** returns to the Windows accent colour (read from the system and updated live). Colour picker without opacity. Pale accents darkened for button text as `readableAccent` does.
+- [x] Buttons: Native bordered; Folio flat blocks with hairlines; Bloom pills with tonal fills and state layers. Fields, chips, raised panels and eyebrow labels as in `Theme.swift`.
+- [x] Fonts: Newsreader, Plus Jakarta Sans and JetBrains Mono bundled under the OFL (same files as `macos/EditR/Fonts`). Native mono: Cascadia Mono (ships with Windows 11) in place of SF Mono. **≠** system font is Segoe UI Variable instead of SF Pro.
+- [x] No gradients anywhere (as in 0.5.5).
+- [~] Reduce Motion: follows Windows' Settings › Accessibility › Visual effects › Animation effects (`prefers-reduced-motion`), turning off Orbit spin, slider sparks and sheen, and springy motion. *Transitions follow it; Orbit and the effort slider follow it when they arrive (Phases 3 and 5).*
+- [~] Screen-by-screen match: checked against your Mac screenshots, light and dark, for every screen below (I'll ask for them per phase). *Phase 2 screens checked in light and dark against the Mac's design; waiting for your Mac screenshots for the side-by-side check.*
 
 ### App icon
-- [ ] `scripts/make-icons.py` (or a Rust `make-icons` tool) draws the logo from the same three shapes in `scripts/make-icons.swift`: diagonal stroke and two corner brackets, white on `#232321`, and writes `windows/icons/EditR.ico` (16, 20, 24, 32, 40, 48, 64, 256 px), the tray icons and the toast icon. **≠** Windows icons aren't rounded by the system, so the tile gets an 8 % corner radius like Windows 11's own app icons. *Decided (3 Dec 2026).*
+- [x] `scripts/make-icons.py` (or a Rust `make-icons` tool) draws the logo from the same three shapes in `scripts/make-icons.swift`: diagonal stroke and two corner brackets, white on `#232321`, and writes `windows/icons/EditR.ico` (16, 20, 24, 32, 40, 48, 64, 256 px), the tray icons and the toast icon. **≠** Windows icons aren't rounded by the system, so the tile gets an 8 % corner radius like Windows 11's own app icons. *Made by `windows/scripts/make-icons.mjs` (`npm run icons`) from the same three shapes, drawn with resvg.*
 
 ## 5. Memory folder (vault)
 
-- [ ] Create a new second brain in a chosen folder; open an existing folder or Obsidian vault (an existing unmanaged `INDEX.md` kept as `pre-editr-index.md`).
-- [ ] Only `profile/`, `projects/`, `knowledge/`, `journal/`, `_inbox/` and the protocol files are shown to the atlas, search, summaries and AIs; other files stay as they are.
-- [ ] No `.git` or `.sqlite` ever created in a vault; index and history in `%APPDATA%\EditR\VaultData\<uuid>\`.
-- [ ] Settings › Memory Folder: Location (selectable), cloud note ("This folder syncs with a cloud service…") for OneDrive, Dropbox, Google Drive and iCloud for Windows; **Show in File Explorer**; **Open Another Folder…**; **Move…** (copy to an empty folder, verify hashes, use the copy, keep the original; the "Memory Library Moved" message with **Show New Folder**).
-- [ ] "Open Folder in Google Drive" button on the first-run screen: opens the folder picker at the Google Drive for desktop folder (`G:\My Drive` or `%USERPROFILE%\My Drive`) when present. **≠** Windows has no single `CloudStorage` folder.
-- [ ] Private files and folders (`.editrignore`) editor with **Save Private List**.
-- [ ] Watcher notices changes made outside EditR while the window is open; **Check Now** and **Sync Now** (Memory menu).
+- [x] Create a new second brain in a chosen folder; open an existing folder or Obsidian vault (an existing unmanaged `INDEX.md` kept as `pre-editr-index.md`).
+- [x] Only `profile/`, `projects/`, `knowledge/`, `journal/`, `_inbox/` and the protocol files are shown to the atlas, search, summaries and AIs; other files stay as they are.
+- [x] No `.git` or `.sqlite` ever created in a vault; index and history in `%APPDATA%\EditR\VaultData\<uuid>\`.
+- [~] Settings › Memory Folder: Location (selectable), cloud note ("This folder syncs with a cloud service…") for OneDrive, Dropbox, Google Drive and iCloud for Windows; **Show in File Explorer**; **Open Another Folder…**; **Move…** (copy to an empty folder, verify hashes, use the copy, keep the original; the "Memory Library Moved" message with **Show New Folder**). *All there; Move… not yet tried on Windows.*
+- [~] "Open Folder in Google Drive" button on the first-run screen: opens the folder picker at the Google Drive for desktop folder (`G:\My Drive` or `%USERPROFILE%\My Drive`) when present. **≠** Windows has no single `CloudStorage` folder. *Button there; not yet tried with Google Drive for desktop installed.*
+- [~] Private files and folders (`.editrignore`) editor with **Save Private List**. *Editor there; not yet tried on Windows.*
+- [~] Watcher notices changes made outside EditR while the window is open; **Check Now** and **Sync Now** (Memory menu). *Watches with `notify` while the window is open; Sync Now in the ⋯ menu. Not yet tried with an outside edit.*
 - [ ] One vault works on both Mac and Windows: line endings preserved as found (LF written for new files), UTF-8 without BOM, `/` paths, file names valid on both (the engine refuses `<>:"|?*`, trailing dots and spaces, and reserved names such as `CON`, so a note made on either side opens on the other).
 
 ## 6. Home
 
-- [ ] Cards: Review Queue, Conflicts, Profile, Projects, Knowledge, Journal, Timeline, each with its count and its list in the sidebar.
-- [ ] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer.
-- [ ] Memory check: findings with note and line, **Suggest Fixes** (stage fixes for review), "No problems found."
-- [ ] "Projects not updated in a month" / "Every active project was updated recently."
+- [x] Cards: Review Queue, Conflicts, Profile, Projects, Knowledge, Journal, Timeline, each with its count and its list in the sidebar.
+- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Done except Reorganize with AI and Start a Chat (Phase 5) and Organize Inbox (Phase 6, needs the on-device model).*
+- [x] Memory check: findings with note and line, **Suggest Fixes** (stage fixes for review), "No problems found."
+- [x] "Projects not updated in a month" / "Every active project was updated recently."
 - [ ] DreamR card: "DreamR is reorganizing your memories…" with progress, or "A dream is ready to review" with **Review…**.
 
 ## 7. Notes
 
-- [ ] Note editor: Edit, Edit and preview side by side (Split), Preview; default from Settings › Editor; Split keeps both columns readable.
-- [ ] Markdown editor with fixed-width or system font and size 10–30 pt; preview rendering matching the Mac's.
-- [ ] Debounced save with the loaded content hash and vault id; conflicts reported; **Ctrl+S** saves; **Recover Unsaved Draft** (Memory menu and note menu).
-- [ ] Note details panel ("About this note"): Title, Status (active, completed or archived), How sure (verified or inferred), Tags, Came from; **Save Details**; "Linked from"; "Earlier versions" with **Restore This Version**.
-- [ ] Note menu: Rename… (with "Also update links to it in other notes"), Reorganize with AI…, Show File in File Explorer, Move to Recycle Bin… (confirmation).
-- [ ] New Note (Ctrl+N): name, kind of note, and where it will be saved.
+- [x] Note editor: Edit, Edit and preview side by side (Split), Preview; default from Settings › Editor; Split keeps both columns readable.
+- [x] Markdown editor with fixed-width or system font and size 10–30 pt; preview rendering matching the Mac's.
+- [x] Debounced save with the loaded content hash and vault id; conflicts reported; **Ctrl+S** saves; **Recover Unsaved Draft** (Memory menu and note menu).
+- [x] Note details panel ("About this note"): Title, Status (active, completed or archived), How sure (verified or inferred), Tags, Came from; **Save Details**; "Linked from"; "Earlier versions" with **Restore This Version**.
+- [~] Note menu: Rename… (with "Also update links to it in other notes"), Reorganize with AI…, Show File in File Explorer, Move to Recycle Bin… (confirmation). *Done except Reorganize with AI… (Phase 5).*
+- [x] New Note (Ctrl+N): name, kind of note, and where it will be saved.
 
 ## 8. Search
 
-- [ ] Quick Search palette (Ctrl+K): "Search memories or commands", statement-level hits with note, section and line.
-- [ ] Settings › Search › **Search by meaning** (off by default) with the same explanation, naming the Windows model instead of Apple's.
+- [x] Quick Search palette (Ctrl+K): "Search memories or commands", statement-level hits with note, section and line.
+- [~] Settings › Search › **Search by meaning** (off by default) with the same explanation, naming the Windows model instead of Apple's. *Shown, and turned off until the model arrives in Phase 6.*
 
 ## 9. Search by meaning on Windows
 
@@ -144,12 +145,12 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 
 ## 10. AI changes, Review Queue, conflicts and history
 
-- [ ] Settings › AI Changes: **Ask me first** / **Apply at once** with explanations; compact segmented picker elsewhere.
-- [ ] Safety: Keep a history of every change; Protect note files from other apps (read-only attribute; disabled for cloud folders with the same reason).
-- [ ] Maintenance: **Tidy Up…** (stages the note-format upgrade and date re-filing for review) and **Check Now**.
-- [ ] Review Queue: each change with a readable title, source AI, target, reason, age; warning when two proposals change the same note; diff "Before and after" or "In one column"; **Approve** (after looking), **Reject**; **Approve All** (oldest first, confirmation, summary of changes left because their note changed).
-- [ ] Conflicts: **Keep What I Have**, **Use the New Version**, or write your own merge.
-- [ ] Timeline: history entries with readable titles, "Today 14:05" dates, filter "Only this note", preview, **Restore** one note or all visible notes to a revision (confirmation).
+- [x] Settings › AI Changes: **Ask me first** / **Apply at once** with explanations; compact segmented picker elsewhere.
+- [x] Safety: Keep a history of every change; Protect note files from other apps (read-only attribute; disabled for cloud folders with the same reason).
+- [x] Maintenance: **Tidy Up…** (stages the note-format upgrade and date re-filing for review) and **Check Now**.
+- [x] Review Queue: each change with a readable title, source AI, target, reason, age; warning when two proposals change the same note; diff "Before and after" or "In one column"; **Approve** (after looking), **Reject**; **Approve All** (oldest first, confirmation, summary of changes left because their note changed).
+- [x] Conflicts: **Keep What I Have**, **Use the New Version**, or write your own merge.
+- [x] Timeline: history entries with readable titles, "Today 14:05" dates, filter "Only this note", preview, **Restore** one note or all visible notes to a revision (confirmation).
 - [ ] Readable titles for changes made by the on-device model in the background while the window is open (section 13).
 
 ## 11. Memory Atlas
@@ -168,10 +169,10 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 
 ## 12. Share with Other AIs (Ctrl+Shift+B)
 
-- [ ] **Bring in memories from an AI**: copy the export prompt, paste the reply, From (detected AI or chosen), conversation title or ID, **Add to My Memories** (organizer) or **Save for Later** (inbox).
+- [~] **Bring in memories from an AI**: copy the export prompt, paste the reply, From (detected AI or chosen), conversation title or ID, **Add to My Memories** (organizer) or **Save for Later** (inbox). *Copy prompt, paste, From and Save for Later work; Add to My Memories needs the on-device model (Phase 6).*
 - [ ] **Ask connected AIs**: tick AIs in the chat, optional focus, **Ask N AIs**, each AI shows whether it replied and how many changes wait (`AskForMemories`); Go on Air / Copy Invitation when off air.
-- [ ] **Give an AI your memories**: choose folders, Shorter–Longer with word estimate, **Copy Summary**.
-- [ ] Settings › Connected AIs › AIs on the web: **Copy Prompt**.
+- [x] **Give an AI your memories**: choose folders, Shorter–Longer with word estimate, **Copy Summary**.
+- [x] Settings › Connected AIs › AIs on the web: **Copy Prompt**.
 
 ## 13. On-device intelligence on Windows
 
@@ -215,12 +216,12 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 
 ## 17. Connected AIs
 
-- [ ] Settings › Connected AIs › Connect an AI app: picker (Claude Desktop, Claude Code, ChatGPT & Codex, Cursor, Google Antigravity, LM Studio), instructions, setup code with the helper's Windows path (backslashes escaped in JSON, TOML literal string for Codex), **Copy Setup Code**, notice to paste and restart.
-- [ ] Windows locations named in the instructions: Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json`; Claude Code `.mcp.json` or `claude mcp add`; Codex `%USERPROFILE%\.codex\config.toml`; Cursor `%USERPROFILE%\.cursor\mcp.json`; Antigravity's MCP settings; LM Studio `%USERPROFILE%\.lmstudio\mcp.json`. Each checked against the app on Windows.
-- [ ] `.mcp.json` in the repository stays Mac-only; a note in CONTRIBUTING for Windows.
-- [ ] Each AI: Can see (Everyday memories / Everyday and personal / Everything, including private) and Detail (Brief / Standard / Full), plus "New AIs" defaults; AIs appear after they first connect.
-- [ ] Chats: **Web search on for new AIs**, **Start new chats on air**.
-- [ ] 14 MCP tools unchanged (they're in the engine).
+- [x] Settings › Connected AIs › Connect an AI app: picker (Claude Desktop, Claude Code, ChatGPT & Codex, Cursor, Google Antigravity, LM Studio), instructions, setup code with the helper's Windows path (backslashes escaped in JSON, TOML literal string for Codex), **Copy Setup Code**, notice to paste and restart.
+- [~] Windows locations named in the instructions: Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json`; Claude Code `.mcp.json` or `claude mcp add`; Codex `%USERPROFILE%\.codex\config.toml`; Cursor `%USERPROFILE%\.cursor\mcp.json`; Antigravity's MCP settings; LM Studio `%USERPROFILE%\.lmstudio\mcp.json`. Each checked against the app on Windows. *Written in the instructions; each still to check against the app on Windows.*
+- [x] `.mcp.json` in the repository stays Mac-only; a note in CONTRIBUTING for Windows.
+- [x] Each AI: Can see (Everyday memories / Everyday and personal / Everything, including private) and Detail (Brief / Standard / Full), plus "New AIs" defaults; AIs appear after they first connect.
+- [x] Chats: **Web search on for new AIs**, **Start new chats on air**.
+- [x] 14 MCP tools unchanged (they're in the engine).
 
 ## 18. Chat (WavR and MixR)
 
@@ -274,14 +275,16 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 
 ## 21. Tray (menu bar extra on the Mac)
 
-- [ ] Settings › General: **Keep EditR in the tray** ("Closing the window keeps EditR running there"); off by default. Removing the icon from the tray isn't possible on Windows, so only the setting turns it off.
-- [ ] Tray icon: shield while a permission request waits, antenna while a chat is on air (speech bubbles while an AI is writing), full tray while changes wait, otherwise the brain mark. Light and dark tray variants. **≠** monochrome Fluent glyphs instead of SF Symbols.
-- [ ] Left-click opens the panel (400 px wide, up to 720 px tall, Acrylic in Native) anchored above the tray: vault name and chat status (on air, who's in, talking or listening, Stay Tuned), permission cards, a mini atlas (any of the four views, its own view setting), "Waiting for your review" (three changes with preview, Approve after looking, Reject, "See all N"), Add a memory (Add with the on-device model, Save for Later, Add Memories from Clipboard), search with copy, status line, **Open EditR**, **Copy Summary for an AI**, quit. Right-click: a small menu (Open EditR, Quit).
+- [x] Settings › General: **Keep EditR in the tray** ("Closing the window keeps EditR running there"); off by default. Removing the icon from the tray isn't possible on Windows, so only the setting turns it off.
+- [~] Tray icon: shield while a permission request waits, antenna while a chat is on air (speech bubbles while an AI is writing), full tray while changes wait, otherwise the brain mark. Light and dark tray variants. **≠** monochrome Fluent glyphs instead of SF Symbols. *Light and dark brain mark, and a tooltip with the number of changes to review; the shield, antenna and full-tray icons come with the features they show.*
+- [~] Left-click opens the panel (400 px wide, up to 720 px tall, Acrylic in Native) anchored above the tray: vault name and chat status (on air, who's in, talking or listening, Stay Tuned), permission cards, a mini atlas (any of the four views, its own view setting), "Waiting for your review" (three changes with preview, Approve after looking, Reject, "See all N"), Add a memory (Add with the on-device model, Save for Later, Add Memories from Clipboard), search with copy, status line, **Open EditR**, **Copy Summary for an AI**, quit. Right-click: a small menu (Open EditR, Quit). *Done except the mini atlas (Phase 3), permission cards and chat status (Phase 5) and Add with the on-device model (Phase 6). Tested: fits its content up to 720 px, grows upward from the taskbar, opens notes in the window, closes when you click elsewhere.*
 - [ ] With the tray on, phones stay connected, permission requests keep coming and DreamR keeps its schedule after the window closes.
 
 ## 22. Settings window
 
 One window with a sidebar (190 px), 780 × 560, explanations under every option, a notice line at the bottom. Panes in order: General, Editor, Memory Folder, AI Changes, Search, Connected AIs, Devices, DreamR, Atlas. The last pane opened is remembered. Opened from the sidebar, Ctrl+, and the tray. Every setting listed in sections 4–21 above.
+
+- [x] **≠** Settings open inside the main window, with the pane list on the left and a back button, as Windows 11's own apps do, rather than in a second window. Same panes, order, explanations and notice line; the last pane is remembered. Devices and DreamR say when they arrive (Phases 4 and 5).
 
 ## 23. Menus and keyboard shortcuts
 
@@ -302,7 +305,7 @@ One window with a sidebar (190 px), 780 × 560, explanations under every option,
 
 ## 24. Tests and checks
 
-- [~] `scripts\verify-windows.ps1`: Rust tests, SQL resource tests, fmt and clippy with warnings as errors, MCP and Atlas smoke tests against the built `editr-engine.exe`, the web UI's type check and tests, the app build, checks that the bundled helper is byte-identical to the tested one, and zero compiler warnings. *Engine part done: tests, fmt, Clippy, SQL, release build, MCP and Atlas smoke tests on a frozen copy, config defaults. The app parts come with Phase 2.*
+- [x] `scripts\verify-windows.ps1`: Rust tests, SQL resource tests, fmt and clippy with warnings as errors, MCP and Atlas smoke tests against the built `editr-engine.exe`, the web UI's type check and tests, the app build, checks that the bundled helper is byte-identical to the tested one, and zero compiler warnings. *Done: the engine checks, then the app's svelte-check (warnings fail it), Vitest, the Tauri crate's fmt, Clippy and tests, a release build without the installer, and a hash check that the engine beside the app is the one that was tested.*
 - [ ] `scripts\companion-e2e.ps1`: the Windows twin of `companion-e2e.sh`: a throwaway vault and support folder, one phone pre-paired, the app started in the background, then a phone client that reads, suggests a memory, edits, chats, and answers a Claude Code request with a signed Allow and a Codex request with a signed Deny and note, plus the refusals (unsigned, forged, read-only). Runs `PhoneClient.java` when a JDK is present, so the same client tests both computers.
 - [ ] `scripts\computer-link-e2e.ps1`: the twin of `mac-link-e2e.sh`, two app instances with separate support folders linking and an AI reading both.
 - [~] Named-pipe tests (wrong user refused, size limits), CNG key tests (key not exportable, signature verifies), pairing number test vectors shared with the Mac and Android tests. *Named-pipe tests done in `editr-channel` (user-only DACL and owner check, size limits, timeouts, one server per port, concurrent clients); CNG and pairing tests come with Phase 4.*
@@ -381,6 +384,7 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 - **Global menu bar**: commands move to a title-bar menu and Quick Search (section 23).
 - **Trackpad haptics** on the effort slider: no Windows API (section 18).
 - **Title bar controls** are on the right, Windows-style (section 3).
+- **Settings** open inside the main window, as in Windows 11's own apps (section 22).
 - **Code signing**: no Authenticode certificate yet, so SmartScreen warns on first run (section 1).
 - **Linked computers** use the protocol's `mac` device kind; the Mac app and Android app call the PC a "Mac" until their wording changes (section 20).
 - **Firewall**: phones can reach the PC only on networks Windows marks Private (section 1).
@@ -390,7 +394,7 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 ## 27. Phases
 
 1. **Engine on Windows**: toolchain, `cargo test`, clippy and fmt clean on Windows; paths, Git, files, cloud folders, Recycle Bin, hooks; named pipes for WavR, permissions and linked reads; MCP smoke tests; `verify-windows.ps1` (engine part); CI job. *You can try:* `editr-engine.exe mcp` in Claude Desktop and Claude Code on Windows.
-2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs.
+2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs. *App done and checked (3 Dec 2026); the installer build waits for your OK to download Tauri's NSIS tools.*
 3. **Atlas**: Orbit with momentum and direction, Canopy, Clusters, Map, List, links, Contents outline, mini atlas.
 4. **Devices**: companion server with CNG keys, DNS-SD, pairing, every phone method that doesn't need chats or requests, Away from home, linking computers (see, Add, Replace, AIs reading both), `companion-e2e.ps1` and the link test. *You can try:* pairing your Android phone, and linking with your Mac.
 5. **AIs EditR runs**: AI runner, Chat (Group, Council, seats, models, effort, web search, on air, invites, saved chats), permission requests and Explain, Reorganize, DreamR, Ask connected AIs, and the phone methods for chats and requests.
