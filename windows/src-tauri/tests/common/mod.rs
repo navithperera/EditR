@@ -41,3 +41,31 @@ pub fn stand_ins() -> (tempfile::TempDir, Vec<Tool>) {
     let tools = tools::installed_in(&[dir.path().to_path_buf()]);
     (dir, tools)
 }
+
+/// editr-engine as the app ships it, or as built in rust/ (release first, then debug).
+pub fn engine_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("EDITR_ENGINE") {
+        return PathBuf::from(path);
+    }
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    [
+        here.join(r"..\..\rust\target\release\editr-engine.exe"),
+        here.join(r"binaries\editr-engine-x86_64-pc-windows-msvc.exe"),
+        here.join(r"..\..\rust\target\debug\editr-engine.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .expect("Build the engine first: cargo build --release -p editr-engine in rust/")
+}
+
+/// Wait up to 30 seconds for something to become true, checking every 50 ms.
+pub async fn until(what: &str, mut check: impl FnMut() -> bool) {
+    let start = std::time::Instant::now();
+    while !check() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(30),
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}

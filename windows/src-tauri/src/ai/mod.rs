@@ -3,8 +3,10 @@
 //! the window, because named pipes, phones and the tray all reach it while the window may be
 //! closed; the window shows its state and sends the owner's actions.
 pub mod council;
+pub mod hub;
 mod job;
 pub mod lmstudio;
+pub mod room;
 pub mod setup;
 pub mod tools;
 
