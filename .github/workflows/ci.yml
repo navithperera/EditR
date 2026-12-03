@@ -1,5 +1,6 @@
 # Engine checks on every push and pull request that touches Rust or the scripts.
 # The macOS 26 app build and Apple Intelligence evaluation run locally: `make verify`, `make eval`.
+# On Windows, scripts/verify-windows.ps1 runs the same engine checks.
 name: CI
 
 on:
@@ -50,3 +51,26 @@ jobs:
         run: |
           python3 scripts/mcp-smoke.py rust/target/aarch64-apple-darwin/release/editr-engine
           python3 scripts/atlas-smoke.py rust/target/aarch64-apple-darwin/release/editr-engine
+
+  # The same engine on Windows: tests, format, Clippy, release build and smoke tests.
+  engine-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Verify
+        shell: pwsh
+        run: scripts/verify-windows.ps1

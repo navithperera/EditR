@@ -76,6 +76,9 @@ def verify(binary, root):
     offset = 14 if (utc + timedelta(hours=14)).date() != utc.date() else -12
     local_day = (utc + timedelta(hours=offset)).date()
     env["TZ"] = "Pacific/Kiritimati" if offset == 14 else "Etc/GMT+12"
+    if os.name == "nt":
+        # Windows programs take the time zone from Settings, not TZ: check against the PC's own day.
+        local_day = datetime.now().date()
     edge = "projects/calendar.md"
     call("notes", "create", "--path", edge, "--title", "Calendar")
     assert call("notes", "read", "--path", edge)["frontmatter"]["created"] == local_day.isoformat()

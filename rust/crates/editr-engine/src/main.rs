@@ -15,6 +15,10 @@ fn cli(args: Vec<String>) -> Result<Value> {
             "--content-stdin" | "--override-content-stdin" => {
                 let mut text = String::new();
                 std::io::stdin().read_to_string(&mut text)?;
+                // Windows shells and text-mode pipes send CRLF. Vault notes use LF, as on macOS.
+                if cfg!(windows) {
+                    text = text.replace("\r\n", "\n");
+                }
                 fields.insert("content".into(), text.into());
             }
             "--update-wikilinks" => {
