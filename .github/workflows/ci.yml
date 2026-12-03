@@ -1,14 +1,14 @@
-# Engine checks on every push and pull request that touches Rust or the scripts.
+# Engine and Windows app checks on every push and pull request that touches them.
 # The macOS 26 app build and Apple Intelligence evaluation run locally: `make verify`, `make eval`.
-# On Windows, scripts/verify-windows.ps1 runs the same engine checks.
+# On Windows, scripts/verify-windows.ps1 runs the same checks locally.
 name: CI
 
 on:
   push:
     branches: [main]
-    paths: ["rust/**", "scripts/**", ".github/workflows/**"]
+    paths: ["rust/**", "windows/**", "scripts/**", ".github/workflows/**"]
   pull_request:
-    paths: ["rust/**", "scripts/**", ".github/workflows/**"]
+    paths: ["rust/**", "windows/**", "scripts/**", ".github/workflows/**"]
   workflow_dispatch:
 
 concurrency:
@@ -52,10 +52,10 @@ jobs:
           python3 scripts/mcp-smoke.py rust/target/aarch64-apple-darwin/release/editr-engine
           python3 scripts/atlas-smoke.py rust/target/aarch64-apple-darwin/release/editr-engine
 
-  # The same engine on Windows: tests, format, Clippy, release build and smoke tests.
+  # The same engine on Windows, then the Windows app: checks, tests and a release build.
   engine-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -64,13 +64,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            windows/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'windows/src-tauri/Cargo.lock') }}
       - name: Verify
         shell: pwsh
         run: scripts/verify-windows.ps1

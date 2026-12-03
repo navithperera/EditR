@@ -50,6 +50,39 @@ try {
         throw 'The engine did not use EDITR_SUPPORT_DIR.'
     }
     Write-Host "Verified the engine on Windows ($tested)"
+
+    # The app: Svelte checks and tests, the Tauri shell's own checks, then a release build
+    # without the installer. The app bundles the very engine tested above.
+    $nodeDir = Join-Path $env:ProgramFiles 'nodejs'
+    if (Test-Path $nodeDir) { $env:PATH = "$nodeDir;$env:PATH" }
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw 'Node.js is required for the app checks.' }
+    $app = Join-Path $root 'windows'
+    Push-Location $app
+    try {
+        Invoke-Step 'App packages' { npm ci --no-audit --no-fund }
+        Invoke-Step 'App check' { npm run check }
+        Invoke-Step 'App tests' { npm test }
+        $bundled = Join-Path $app 'src-tauri\binaries'
+        New-Item -ItemType Directory -Force -Path $bundled | Out-Null
+        Copy-Item $tested (Join-Path $bundled 'editr-engine-x86_64-pc-windows-msvc.exe') -Force
+        Push-Location (Join-Path $app 'src-tauri')
+        try {
+            Invoke-Step 'App format' { cargo fmt --all -- --check }
+            Invoke-Step 'App Clippy' { cargo clippy --all-targets --locked -- -D warnings }
+            Invoke-Step 'App Rust tests' { cargo test --locked }
+        }
+        finally { Pop-Location }
+        Invoke-Step 'App build' { npm run tauri -- build --no-bundle }
+    }
+    finally { Pop-Location }
+
+    $shipped = Join-Path $app 'src-tauri\target\release\editr-engine.exe'
+    if ((Get-FileHash $shipped).Hash -ne (Get-FileHash $tested).Hash) {
+        throw 'The engine next to the app is not the engine that was tested.'
+    }
+    $exe = Get-Item (Join-Path $app 'src-tauri\target\release\editr-app.exe')
+    Write-Host ("editr-app.exe: {0:N1} MB" -f ($exe.Length / 1MB))
+    Write-Host 'Verified the app on Windows'
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
