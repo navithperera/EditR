@@ -1,0 +1,11 @@
+# Text files are LF on every system, so a vault, its fixtures and their hashes match on macOS
+# and Windows. Windows-only scripts keep CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.ico binary
+*.ttf binary
+*.jar binary
