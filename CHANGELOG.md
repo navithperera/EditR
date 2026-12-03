@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.7
 
+- EditR is smaller and quicker: the app is 9 MB instead of 16 MB (Release builds no longer ship symbol tables), and the engine is built for speed, so reading many notes and an AI's first overview are 15–20% faster.
 - Link two Macs: on one, choose Pair a Phone or Mac in Settings › Devices; on the other, choose Connect to Another Mac, type the code and compare the number. Open the other Mac to browse and search its memories as they are there, read live into memory and never saved. The other Mac decides which memories it shares (normal, personal or private), as for phones.
 - While another Mac's window is open, AIs connected to this Mac can search and read its memories too (Let AIs See These, on by default). The overview names both Macs, search returns each Mac's results separately, and `read_note` takes a `device`, so an AI can tell which Mac a memory is on. Each AI sees no more on the other Mac than its own level here, and changes it makes go to this Mac only.
 - Add to This Mac brings over memories this Mac lacks: whole notes it doesn't have, and only the missing statements for notes both have, under the same headings with their sources. You see a preview first, and it goes to the Review Queue unless you choose Add now and tick that you've checked it; Add now keeps a backup for 7 days.

@@ -176,7 +176,6 @@ struct Theme: Equatable {
 
   var controlRadius: CGFloat { style == .folio ? 8 : style == .bloom ? 20 : 8 }
   var cardRadius: CGFloat { style == .folio ? 12 : style == .bloom ? 20 : 12 }
-  var containerRadius: CGFloat { style == .folio ? 16 : style == .bloom ? 28 : 16 }
   var animation: Animation {
     switch style {
     case .native: .default

@@ -17,17 +17,9 @@ if [[ -d "$target" ]]; then
   old=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$target/Contents/Info.plist" 2>/dev/null || echo previous)
   rm -rf "$root/build/EditR-$old-backup.app"
   mv "$target" "$root/build/EditR-$old-backup.app"
-  # Keep the backup out of Launch Services, or the Dock may show its icon for EditR.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/build/EditR-$old-backup.app" || true
   echo "Previous version kept at build/EditR-$old-backup.app"
 fi
 mv "$target.installing" "$target"
-# ditto keeps the build's dates, so without this Finder and the Dock keep a cached icon.
-touch "$target"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target"
-# The Dock keeps its own copy of app icons; drop it so it draws EditR's current one.
-rm -f "$(getconf DARWIN_USER_CACHE_DIR)com.apple.dock.iconcache"
-killall Dock 2>/dev/null || true
 cmp "$app/Contents/Helpers/editr-engine" "$target/Contents/Helpers/editr-engine"
 version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$target/Contents/Info.plist")
 echo "Installed EditR $version. Restart AI clients to load the new MCP helper."
