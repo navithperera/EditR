@@ -74,7 +74,7 @@ export interface CompanionStatus {
     addresses: string[];
     remote: { address: string; tailscale: boolean }[];
     tailscale: string | null;
-    /** A connected network Windows treats as public, which its firewall keeps phones out of. */
+    /** A connected network Windows treats as public, when its firewall keeps phones out of EditR there. */
     public: string | null;
   };
   links: { links: LinkedComputer[]; sharing: string | null; nearby: NearbyComputer[]; number: string | null };

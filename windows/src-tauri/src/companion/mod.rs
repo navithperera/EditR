@@ -681,7 +681,10 @@ impl Inner {
             addresses: net::addresses(&self.name, &list, tailscale.as_deref()),
             remote,
             tailscale,
-            public: net::public_network(),
+            // Only when the firewall really keeps phones out there: a rule may already allow EditR.
+            public: net::public_network().filter(|_| {
+                !std::env::current_exe().is_ok_and(|exe| net::public_allows(&exe, self.port))
+            }),
         };
         self.state.lock().unwrap().network = network;
         (self.notify)(Notice::Changed);
