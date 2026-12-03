@@ -7,6 +7,7 @@
 | `macos/EditR/` | SwiftUI app: `App/` state, `Bridge/` engine client, `Intelligence/` Apple Intelligence organizer, `Views/` (flat), `Watcher/` |
 | `rust/crates/editr-core/` | Vault storage, index, shadow Git, review queue, relocation, vault templates in `resources/` |
 | `rust/crates/editr-engine/` | CLI and MCP server, Memory Atlas topology, memory organizer |
+| `rust/crates/editr-channel/` | The engine's local channel to the app on Windows: named pipes open only to the signed-in user |
 | `android/` | EditR for Android: Kotlin and Jetpack Compose, one `app` module (`net/` connection and keys, `data/` models and offline copy, `ui/` screens and the three styles) |
 | `scripts/` | Build, verification, smoke tests, install, version bump, organizer evaluation, phone end-to-end test |
 | `build/` | Build outputs and app backups (ignored) |
@@ -21,6 +22,16 @@ Use Xcode with the macOS 26 SDK on Apple Silicon, and Rust 1.88 or newer.
 make fetch
 make verify
 ```
+
+### Windows
+
+Use Windows 10 or 11 (x64), Rust 1.88 or newer through rustup (MSVC toolchain), the Visual Studio C++ Build Tools, Git for Windows and Python 3. SQLite is compiled in on Windows, so there's nothing else to install for the engine. Work on Windows happens on `feature/windows`; [docs/windows-parity.md](docs/windows-parity.md) is the checklist.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verify-windows.ps1
+```
+
+`verify-windows.ps1` is `make verify` for Windows: Rust tests, fmt, Clippy with warnings as errors, the SQL resource tests, a release build, and the MCP and Atlas smoke tests against a frozen copy of `editr-engine.exe`, all in a temporary support folder. CI runs it on `windows-latest`. Git checks files out with LF everywhere (`.gitattributes`), except `.bat`, `.cmd` and `.ps1`.
 
 ## Everyday loop
 
@@ -45,7 +56,8 @@ Open `macos/EditR.xcodeproj` and run the EditR scheme to debug the app.
 ## Rules that keep the vault safe
 
 - Test the engine against a temporary vault: set `EDITR_SUPPORT_DIR` to a temporary directory. Without it, every command syncs the owner's real vault.
-- Never create `.git` or `.sqlite` files in a vault folder. Index and history live in `~/Library/Application Support/EditR/VaultData/<uuid>/`.
+- Never create `.git` or `.sqlite` files in a vault folder. Index and history live in `~/Library/Application Support/EditR/VaultData/<uuid>/` (`%APPDATA%\EditR\VaultData\<uuid>\` on Windows).
+- Vault paths are `/`-separated in everything the engine stores or returns, on Windows too, so one vault and one phone protocol work on both. Note names must be valid on both systems.
 - Keep read-only locking disabled for cloud-synced folders.
 - `enable_menu_bar_utility` stays off by default, so closing the last window quits the app.
 - `editr-engine mcp` writes only JSON-RPC to stdout. Diagnostics go to stderr.

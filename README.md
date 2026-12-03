@@ -102,6 +102,20 @@ Settings › Devices also links two Macs. On one, choose **Pair a Phone or Mac**
 
 Build it with `make android`, or install it on a phone connected by USB with `make android-install` (turn on USB debugging in the phone's developer options first).
 
+## EditR on Windows (in progress)
+
+EditR for Windows is being built on the `feature/windows` branch, phase by phase; [docs/windows-parity.md](docs/windows-parity.md) lists every Mac feature and where it stands. So far the engine runs on Windows 10 and 11 (x64): the vault, search, the Review Queue, history and all 14 MCP tools, with the same vault format and the same channel to the app (named pipes in place of CFMessagePort). The app comes next.
+
+To try the engine with an AI app, build it (Rust 1.88 or newer with the Visual Studio C++ Build Tools), create a memory folder, then add it to your AI app:
+
+```powershell
+cd rust; cargo build --release -p editr-engine; cd ..
+rust\target\release\editr-engine.exe vault init --path "$env:USERPROFILE\EditR Test" --name "Test" --json
+claude mcp add editr -- "$PWD\rust\target\release\editr-engine.exe" mcp
+```
+
+For Claude Desktop, add `"editr": {"command": "C:\\path\\to\\editr-engine.exe", "args": ["mcp"]}` under `mcpServers` in `%APPDATA%\Claude\claude_desktop_config.json`. Settings and the index live in `%APPDATA%\EditR`. Until the app exists, review AI changes with `editr-engine.exe proposals list --json` and `proposals approve --id <id> --json`.
+
 ## Build and verify
 
 Use full Xcode with the macOS 26 or newer SDK, Apple Silicon, and Rust 1.88 or newer. The first dependency fetch needs network access.

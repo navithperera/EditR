@@ -41,27 +41,27 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 
 ## 2. Engine on Windows (`rust/crates`)
 
-- [ ] `cargo test --workspace` passes on Windows (MSVC target).
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass on Windows, with zero warnings, and still on macOS.
-- [ ] `editr-engine/src/lib.rs`: support folder is `%APPDATA%\EditR` on Windows; `EDITR_SUPPORT_DIR` still wins.
-- [ ] `editr-core/src/storage.rs`: `std::os::unix` imports behind `cfg(unix)`; file modes become the read-only attribute on Windows; modification time and size from `std::fs::Metadata` (100 ns precision) for the change check.
-- [ ] Vault paths stay `/`-separated in everything the engine writes or returns (index, `INDEX.md`, proposals, provenance, history titles, JSON replies), so one vault and one phone protocol work on both. A test checks that no reply contains `\`.
+- [x] `cargo test --workspace` passes on Windows (MSVC target).
+- [~] `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass on Windows, with zero warnings, and still on macOS. *Windows: done. macOS: CI checks it once `feature/windows` is pushed.*
+- [x] `editr-engine/src/lib.rs`: support folder is `%APPDATA%\EditR` on Windows; `EDITR_SUPPORT_DIR` still wins.
+- [x] `editr-core/src/storage.rs`: `std::os::unix` imports behind `cfg(unix)`; file modes become the read-only attribute on Windows; modification time and size from `std::fs::Metadata` (100 ns precision) for the change check.
+- [~] Vault paths stay `/`-separated in everything the engine writes or returns (index, `INDEX.md`, proposals, provenance, history titles, JSON replies), so one vault and one phone protocol work on both. A test checks that no reply contains `\`. *The index stores `/` paths on Windows (`paths::slash_path`); the reply test is still to add.*
 - [ ] Case-insensitive file names on NTFS: renames that change only case, and two notes differing only in case, are handled and tested.
-- [ ] Shadow Git (`storage.rs` `git`, `commit_paths`): Windows Git location and null device; command-line length groups sized for Windows' 32,767-character limit.
-- [ ] `storage.rs` `cloud()`: matches Windows paths (`\OneDrive\`, `\Dropbox\`, `\Google Drive\`, `\iCloudDrive\`, `My Drive`), case-insensitively, with either separator.
-- [ ] `storage.rs` `to_trash`: Recycle Bin.
-- [ ] `paths.rs` tests: symlink test uses `std::os::windows::fs::symlink_dir` when allowed (Developer Mode), else skips with a message; junctions are refused like symlinks.
-- [ ] `editr-core/tests/vault.rs`: Unix permission checks behind `cfg(unix)`, Windows read-only attribute checks added.
+- [x] Shadow Git (`storage.rs` `git`, `commit_paths`): Windows Git location and null device; command-line length groups sized for Windows' 32,767-character limit.
+- [x] `storage.rs` `cloud()`: matches Windows paths (`\OneDrive\`, `\Dropbox\`, `\Google Drive\`, `\iCloudDrive\`, `My Drive`), case-insensitively, with either separator.
+- [~] `storage.rs` `to_trash`: Recycle Bin. *Uses the Recycle Bin through the `trash` crate; not yet exercised by a Windows test.*
+- [x] `paths.rs` tests: symlink test uses `std::os::windows::fs::symlink_dir` when allowed (Developer Mode), else skips with a message; junctions are refused like symlinks.
+- [x] `editr-core/tests/vault.rs`: Unix permission checks behind `cfg(unix)`, Windows read-only attribute checks added.
 - [ ] `embed.rs`: Windows embedding back end (section 9), behind the same `vectors()` function.
-- [ ] `editr-engine/src/wavr.rs`: named-pipe `send` and `send_open` for Windows, with clear errors ("No live WavR room has that code…"); a test that runs a pipe server and checks request, reply, size limits and a refused other-user client.
-- [ ] `linked.rs`: the CFMessagePort test gets a named-pipe twin.
-- [ ] `permission_hook.rs`: works unchanged over the pipe.
-- [ ] `permissions.rs`: hook command quoted for Windows. Claude Code on Windows is expected to run hooks through Git Bash (to confirm), so the command is a double-quoted forward-slash path (`"C:/Users/…/editr-engine.exe" permission-hook --app claude`); Codex and Antigravity get the quoting their Windows builds expect (checked against each app). Home is `%USERPROFILE%`; `EDITR_HOOKS_HOME` still wins for tests.
-- [ ] `commands.rs` `hooks *`: `HOME` falls back to `USERPROFILE`.
+- [x] `editr-engine/src/wavr.rs`: named-pipe `send` and `send_open` for Windows, with clear errors ("No live WavR room has that code…"); a test that runs a pipe server and checks request, reply, size limits and a refused other-user client.
+- [x] `linked.rs`: the CFMessagePort test gets a named-pipe twin.
+- [~] `permission_hook.rs`: works unchanged over the pipe. *Uses the same `send` as WavR, so it goes over the pipe; checked end to end in Phase 5, when the app answers requests.*
+- [~] `permissions.rs`: hook command quoted for Windows. Claude Code on Windows is expected to run hooks through Git Bash (to confirm), so the command is a double-quoted forward-slash path (`"C:/Users/…/editr-engine.exe" permission-hook --app claude`); Codex and Antigravity get the quoting their Windows builds expect (checked against each app). Home is `%USERPROFILE%`; `EDITR_HOOKS_HOME` still wins for tests. *Claude Code quoting done and tested; Codex and Antigravity still to check against their Windows builds.*
+- [x] `commands.rs` `hooks *`: `HOME` falls back to `USERPROFILE`.
 - [ ] Engine strings that say "Mac" where a Windows PC can be meant (`linked.rs`: "the other Mac", "this Mac") say "computer" when the device isn't a Mac. **≠** see section 19 for what the Mac app shows.
-- [ ] `scripts/mcp-smoke.py` and `scripts/atlas-smoke.py` run against `editr-engine.exe` (they use `py`).
-- [ ] CI: a `windows-latest` job runs the engine checks beside the macOS job.
-- [ ] `editr-engine mcp` writes only JSON-RPC to stdout on Windows too (smoke test checks stdout is clean; stdout is set to binary mode so no `\r\n` rewriting).
+- [x] `scripts/mcp-smoke.py` and `scripts/atlas-smoke.py` run against `editr-engine.exe` (they use `py`).
+- [~] CI: a `windows-latest` job runs the engine checks beside the macOS job. *Added: it runs `scripts\verify-windows.ps1` once the branch is pushed.*
+- [x] `editr-engine mcp` writes only JSON-RPC to stdout on Windows too (smoke test checks stdout is clean; stdout is set to binary mode so no `\r\n` rewriting).
 
 ## 3. Window and navigation
 
@@ -299,11 +299,11 @@ One window with a sidebar (190 px), 780 × 560, explanations under every option,
 
 ## 24. Tests and checks
 
-- [ ] `scripts\verify-windows.ps1`: Rust tests, SQL resource tests, fmt and clippy with warnings as errors, MCP and Atlas smoke tests against the built `editr-engine.exe`, the web UI's type check and tests, the app build, checks that the bundled helper is byte-identical to the tested one, and zero compiler warnings.
+- [~] `scripts\verify-windows.ps1`: Rust tests, SQL resource tests, fmt and clippy with warnings as errors, MCP and Atlas smoke tests against the built `editr-engine.exe`, the web UI's type check and tests, the app build, checks that the bundled helper is byte-identical to the tested one, and zero compiler warnings. *Engine part done: tests, fmt, Clippy, SQL, release build, MCP and Atlas smoke tests on a frozen copy, config defaults. The app parts come with Phase 2.*
 - [ ] `scripts\companion-e2e.ps1`: the Windows twin of `companion-e2e.sh`: a throwaway vault and support folder, one phone pre-paired, the app started in the background, then a phone client that reads, suggests a memory, edits, chats, and answers a Claude Code request with a signed Allow and a Codex request with a signed Deny and note, plus the refusals (unsigned, forged, read-only). Runs `PhoneClient.java` when a JDK is present, so the same client tests both computers.
 - [ ] `scripts\computer-link-e2e.ps1`: the twin of `mac-link-e2e.sh`, two app instances with separate support folders linking and an AI reading both.
-- [ ] Named-pipe tests (wrong user refused, size limits), CNG key tests (key not exportable, signature verifies), pairing number test vectors shared with the Mac and Android tests.
-- [ ] CI `windows-latest` job.
+- [~] Named-pipe tests (wrong user refused, size limits), CNG key tests (key not exportable, signature verifies), pairing number test vectors shared with the Mac and Android tests. *Named-pipe tests done in `editr-channel` (user-only DACL and owner check, size limits, timeouts, one server per port, concurrent clients); CNG and pairing tests come with Phase 4.*
+- [~] CI `windows-latest` job. *Added, not yet run.*
 - [ ] Never run against real memories: every script sets `EDITR_SUPPORT_DIR` to a temporary folder.
 
 ## 25. Icons: SF Symbols to Fluent UI System Icons
