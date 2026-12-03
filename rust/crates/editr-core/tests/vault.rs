@@ -226,7 +226,7 @@ fn move_memories_copies_only_memories_and_keeps_history() {
     let dest = t.path().join("Memories");
     fs::create_dir(&dest).unwrap();
     s.relocate_memories(&dest).unwrap();
-    let dest = dest.canonicalize().unwrap();
+    let dest = editr_core::platform::canonicalize(&dest).unwrap();
     assert_eq!(s.root().unwrap(), dest);
     assert_eq!(s.vault().unwrap().id, id);
     assert_eq!(s.data().unwrap(), data);

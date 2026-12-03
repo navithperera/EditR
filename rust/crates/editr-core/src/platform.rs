@@ -120,6 +120,43 @@ pub fn git_program() -> std::path::PathBuf {
     }
 }
 
+/// The absolute, resolved form of a path, as `Path::canonicalize`, but on Windows without the
+/// `\\?\` prefix when the path doesn't need it, so vault paths read as people write them
+/// ("C:\Users\…", "\\server\share\…") in settings, setup code and File Explorer. Every place that
+/// compares canonical paths uses this, so they stay comparable. Rust adds the prefix itself when
+/// a path is too long for the plain form.
+pub fn canonicalize(path: &Path) -> io::Result<std::path::PathBuf> {
+    let resolved = path.canonicalize()?;
+    #[cfg(windows)]
+    {
+        if let Some(plain) = plain_path(&resolved) {
+            return Ok(plain);
+        }
+    }
+    Ok(resolved)
+}
+
+/// `\\?\C:\a` as `C:\a` and `\\?\UNC\server\share\a` as `\\server\share\a`, when every part is
+/// an ordinary name that means the same without the prefix.
+#[cfg(windows)]
+fn plain_path(path: &Path) -> Option<std::path::PathBuf> {
+    let text = path.to_str()?;
+    let (plain, rest) = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        (format!(r"\\{rest}"), rest)
+    } else {
+        let rest = text.strip_prefix(r"\\?\")?;
+        let bytes = rest.as_bytes();
+        if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || &bytes[1..3] != br":\" {
+            return None;
+        }
+        (rest.to_owned(), &rest[3..])
+    };
+    rest.split('\\')
+        .filter(|part| !part.is_empty())
+        .all(crate::paths::portable_name)
+        .then(|| plain.into())
+}
+
 /// A command for a helper program. On Windows it opens no console window, which a console
 /// program started from EditR's window would otherwise get.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
@@ -137,6 +174,22 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn canonical_paths_drop_the_verbatim_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = canonicalize(dir.path()).unwrap();
+        assert!(!path.to_string_lossy().starts_with(r"\\?\"), "{path:?}");
+        assert!(path.is_absolute() && path.is_dir());
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\server\share\notes")),
+            Some(r"\\server\share\notes".into())
+        );
+        assert_eq!(plain_path(Path::new(r"\\?\C:\a\CON")), None);
+        assert_eq!(plain_path(Path::new(r"\\?\C:\a\b.")), None);
+        assert_eq!(plain_path(Path::new(r"\\?\Volume{x}\a")), None);
+    }
 
     #[test]
     fn read_only_files_can_be_replaced_and_removed() {

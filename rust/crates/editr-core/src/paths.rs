@@ -7,7 +7,7 @@ pub fn checked_path(root: &Path, relative: &Path) -> io::Result<PathBuf> {
     if relative.as_os_str().is_empty() {
         return Err(io::Error::new(ErrorKind::InvalidInput, "Empty vault path"));
     }
-    let mut result = root.canonicalize()?;
+    let mut result = crate::platform::canonicalize(root)?;
     for part in relative.components() {
         let Component::Normal(name) = part else {
             return Err(io::Error::new(
@@ -136,7 +136,9 @@ mod tests {
         }
         assert_eq!(
             checked_path(&root, Path::new("knowledge/new.md")).unwrap(),
-            root.canonicalize().unwrap().join("knowledge/new.md")
+            crate::platform::canonicalize(&root)
+                .unwrap()
+                .join("knowledge/new.md")
         );
         // Removing a link removes the link, not what it points to.
         #[cfg(windows)]

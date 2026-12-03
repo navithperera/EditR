@@ -407,8 +407,8 @@ impl Store {
     }
     pub fn init(&mut self, path: &Path, name: &str) -> Result<Vault> {
         fs::create_dir_all(path)?;
-        let path = path.canonicalize()?;
-        let home = self.home.canonicalize()?;
+        let path = crate::platform::canonicalize(path)?;
+        let home = crate::platform::canonicalize(&self.home)?;
         ensure!(
             !home.starts_with(&path) && !path.starts_with(&home),
             "Vault and Application Support must be separate"

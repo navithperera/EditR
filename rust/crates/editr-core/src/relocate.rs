@@ -74,15 +74,13 @@ impl Store {
     }
     fn relocate_to(&mut self, dest: &Path, memories_only: bool) -> Result<()> {
         let old = self.root()?.to_owned();
-        let parent = dest
-            .parent()
-            .context("Destination requires a parent")?
-            .canonicalize()?;
+        let parent = dest.parent().context("Destination requires a parent")?;
+        let parent = crate::platform::canonicalize(parent)?;
         let dest = parent.join(
             dest.file_name()
                 .context("Destination folder name missing")?,
         );
-        let home = self.home.canonicalize()?;
+        let home = crate::platform::canonicalize(&self.home)?;
         ensure!(
             !dest.starts_with(&old)
                 && !old.starts_with(&dest)
