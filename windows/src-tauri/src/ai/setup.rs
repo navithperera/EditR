@@ -350,6 +350,57 @@ impl Setup {
         self.catalog.name(m)
     }
 
+    /// The models each command-line AI offers, for choosing one in a chat.
+    pub fn models(&self, kind: Kind) -> Vec<(String, String)> {
+        let default = || ("".to_owned(), "Default".to_owned());
+        let listed = |list: &[Model]| {
+            list.iter()
+                .map(|m| (m.slug.clone(), m.name.clone()))
+                .collect::<Vec<_>>()
+        };
+        match kind {
+            Kind::Claude => CLAUDE_MODELS
+                .iter()
+                .map(|(s, n)| (s.to_string(), n.to_string()))
+                .collect(),
+            Kind::Codex => std::iter::once(default())
+                .chain(listed(&self.catalog.codex))
+                .collect(),
+            Kind::Gemini if self.catalog.gemini.is_empty() => vec![default()],
+            Kind::Gemini => listed(&self.catalog.gemini),
+        }
+    }
+
+    /// The roster as the window shows it in Set Up AIs: each member with its name, models and
+    /// efforts.
+    pub fn view(&self, search_by_default: bool) -> serde_json::Value {
+        use serde_json::json;
+        let roster: Vec<Value> = self
+            .roster
+            .iter()
+            .map(|m| {
+                let models: Vec<Value> = match m.engine.kind() {
+                    Some(kind) => self.models(kind).into_iter().map(|(slug, name)| json!({"slug": slug, "name": name})).collect(),
+                    None => self.lm_models.iter().map(|x| json!({"slug": x, "name": x})).collect(),
+                };
+                json!({
+                    "member": m, "id": m.id(), "name": self.name(m), "baseName": self.catalog.base_name(m),
+                    "searches": m.searches(search_by_default), "canSearch": m.can_search(),
+                    "efforts": self.catalog.efforts(m), "models": models, "seats": self.seat_count(m),
+                })
+            })
+            .collect();
+        json!({
+            "roster": roster,
+            "budget": self.budget,
+            "leadership": self.leadership,
+            "summary": self.budget.summary(),
+            "levelName": self.budget.level_name(),
+            "tools": self.tools.iter().map(|t| t.kind.key()).collect::<Vec<_>>(),
+            "lmModels": self.lm_models,
+        })
+    }
+
     /// The seat that runs one member, if its AI is on this PC.
     pub fn seat(&self, m: &Member, search_by_default: bool) -> Option<Arc<dyn Seat>> {
         let name = self.name(m);

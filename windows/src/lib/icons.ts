@@ -83,7 +83,45 @@ import sync from "@fluentui/svg-icons/icons/arrow_sync_20_regular.svg?raw";
 import pairingClosed from "@fluentui/svg-icons/icons/shield_dismiss_20_regular.svg?raw";
 import openWindow from "@fluentui/svg-icons/icons/window_new_20_regular.svg?raw";
 
+import onAir from "@fluentui/svg-icons/icons/live_20_regular.svg?raw";
+import offAir from "@fluentui/svg-icons/icons/live_off_20_regular.svg?raw";
+import council from "@fluentui/svg-icons/icons/grid_dots_20_regular.svg?raw";
+import crown from "@fluentui/svg-icons/icons/crown_20_filled.svg?raw";
+import send from "@fluentui/svg-icons/icons/arrow_circle_up_20_filled.svg?raw";
+import stop from "@fluentui/svg-icons/icons/record_stop_20_filled.svg?raw";
+import options from "@fluentui/svg-icons/icons/options_20_regular.svg?raw";
+import addCircle from "@fluentui/svg-icons/icons/add_circle_20_regular.svg?raw";
+import subtractCircle from "@fluentui/svg-icons/icons/subtract_circle_20_regular.svg?raw";
+import personAdd from "@fluentui/svg-icons/icons/person_add_20_regular.svg?raw";
+import quick from "@fluentui/svg-icons/icons/top_speed_20_regular.svg?raw";
+import balanced from "@fluentui/svg-icons/icons/scales_20_filled.svg?raw";
+import deep from "@fluentui/svg-icons/icons/brain_circuit_20_regular.svg?raw";
+import sparkles from "@fluentui/svg-icons/icons/sparkle_20_filled.svg?raw";
+import boltFill from "@fluentui/svg-icons/icons/flash_20_filled.svg?raw";
+import moreCircle from "@fluentui/svg-icons/icons/more_circle_20_regular.svg?raw";
+import cpu from "@fluentui/svg-icons/icons/developer_board_20_regular.svg?raw";
+import person from "@fluentui/svg-icons/icons/person_20_filled.svg?raw";
+import reorder from "@fluentui/svg-icons/icons/re_order_dots_vertical_20_regular.svg?raw";
 export const icons = {
+  onAir,
+  offAir,
+  council,
+  crown,
+  send,
+  stop,
+  options,
+  addCircle,
+  subtractCircle,
+  personAdd,
+  quick,
+  balanced,
+  deep,
+  sparkles,
+  boltFill,
+  moreCircle,
+  cpu,
+  person,
+  reorder,
   home,
   globe,
   chat,

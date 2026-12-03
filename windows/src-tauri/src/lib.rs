@@ -72,6 +72,9 @@ fn settings_save(
     if let Some(companion) = handle.try_state::<Companion>() {
         companion.set_style(&settings);
     }
+    if let Some(chats) = handle.try_state::<ai::app::Chats>() {
+        chats.settings_changed(&settings);
+    }
     for (label, other) in handle.webview_windows() {
         if label != window.label() {
             let _ = other.emit("settings-changed", &settings);
@@ -81,7 +84,7 @@ fn settings_save(
 }
 
 /// Change one setting from the Rust side and tell both windows.
-fn set_setting(handle: &AppHandle, key: &str, value: Value) {
+pub(crate) fn set_setting(handle: &AppHandle, key: &str, value: Value) {
     let app = handle.state::<App>();
     let settings = {
         let mut settings = app.settings.lock().unwrap();
@@ -123,7 +126,12 @@ async fn companion_refresh(handle: AppHandle) {
 
 /// The main window's view of the vault, after each refresh.
 #[tauri::command]
-fn companion_sync(companion: State<'_, Companion>, context: Context) {
+fn companion_sync(
+    companion: State<'_, Companion>,
+    chats: State<'_, ai::app::Chats>,
+    context: Context,
+) {
+    chats.set_vault(context.vault_id.clone());
     companion.sync(context);
 }
 
@@ -335,6 +343,14 @@ fn open_main(handle: AppHandle) {
 fn quit(handle: AppHandle, window: tauri::WebviewWindow) {
     if window.label() == "main" {
         frame::remember(&handle.state::<App>().support, &window);
+        // Chats that save as they go save what is new before EditR ends.
+        if let Some(chats) = handle.try_state::<ai::app::Chats>() {
+            tauri::async_runtime::block_on(async {
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), chats.hub.end_all())
+                        .await;
+            });
+        }
         handle.exit(0);
     } else {
         request_quit(&handle);
@@ -505,7 +521,12 @@ pub fn run() {
             link_browse,
             link_call,
             link_notes,
-            link_share
+            link_share,
+            ai::app::chats_list,
+            ai::app::chat_show,
+            ai::app::chat_action,
+            ai::app::ai_setup,
+            ai::app::ai_setup_change
         ])
         .setup(|app| {
             let handle = app.handle();
@@ -529,6 +550,13 @@ pub fn run() {
             });
             let settings = state.settings.lock().unwrap().clone();
             companion.set_style(&settings);
+            // Chats and the AIs EditR runs, found in the background.
+            let chats = ai::app::Chats::start(handle, &settings, state.engine.clone());
+            handle.manage(chats);
+            let finder = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                finder.state::<ai::app::Chats>().discover().await;
+            });
             let enabled = settings.get("companionEnabled") == Some(&Value::Bool(true));
             handle.manage(companion);
             if enabled {

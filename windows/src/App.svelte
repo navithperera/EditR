@@ -5,6 +5,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { areaNames, brain, placeOf } from "./lib/brain.svelte";
   import { quit, quitCancel, tray } from "./lib/bridge";
+  import { chats } from "./lib/chats.svelte";
   import { count } from "./lib/format";
   import type { IconName } from "./lib/icons";
   import { look } from "./lib/look.svelte";
@@ -25,6 +26,10 @@
   import Settings from "./screens/Settings.svelte";
   import TimelineDetail from "./screens/TimelineDetail.svelte";
   import ReviewDetail from "./screens/ReviewDetail.svelte";
+  import ChatMembers from "./screens/chat/ChatMembers.svelte";
+  import ChatView from "./screens/chat/ChatView.svelte";
+  import SavedChatView from "./screens/chat/SavedChatView.svelte";
+  import SavedChatPrompts from "./components/chat/SavedChatPrompts.svelte";
   import AuditView from "./sheets/AuditView.svelte";
   import BridgeView from "./sheets/BridgeView.svelte";
   import NameSheet from "./sheets/NameSheet.svelte";
@@ -62,6 +67,14 @@
   });
   $effect(() => {
     document.title = title;
+  });
+  // The Chat tab reads its chat when shown, and the saved chats of the memory folder in use.
+  $effect(() => {
+    if (started && brain.area === "chat") void chats.refresh();
+  });
+  $effect(() => {
+    void vault?.id;
+    if (started) void chats.reloadSaved();
   });
   // The tray icon follows the engine's setting, as the Mac's menu bar extra does.
   $effect(() => {
@@ -111,6 +124,7 @@
       });
       brain.setVisible(true);
       await brain.start();
+      await chats.follow();
       started = true;
       // Shown once the first frame is drawn in the right look, so the window doesn't flash.
       requestAnimationFrame(() => void getCurrentWindow().show());
@@ -231,10 +245,15 @@
       {/if}
       <main class="detail">
         {#if brain.area === "chat"}
-          <div class="empty">
-            <Icon name="chat" size={40} />
-            <strong>Chat comes in a later update</strong>
-            <span>Talking with Claude Code, Codex, Gemini and EditR's own AI arrives in phase 5 of EditR for Windows.</span>
+          <div class="chat-area">
+            {#if chats.opened}
+              {#key chats.opened.id}<SavedChatView chat={chats.opened} />{/key}
+            {:else if chats.view}
+              <ChatView view={chats.view} />
+            {/if}
+            {#if prefs.values.chatShowsAIs && !chats.opened && chats.view}
+              <aside class="inspector">{#key chats.view.chat.id}<ChatMembers view={chats.view} />{/key}</aside>
+            {/if}
           </div>
         {:else if brain.area === "atlas"}
           {#key vault.id}<Atlas />{/key}
@@ -315,6 +334,18 @@
   </Dialog>
 {/if}
 
+<SavedChatPrompts />
+
+{#if chats.error}
+  <Dialog label="EditR" onclose={() => (chats.error = "")} width={460}>
+    <h2 class="t-title3">EditR</h2>
+    <p class="selectable error">{chats.error}</p>
+    {#snippet footer()}
+      <Button kind="primary" onclick={() => (chats.error = "")}>OK</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+
 {#if brain.error}
   <Dialog label="EditR" onclose={() => (brain.error = "")} width={460}>
     <h2 class="t-title3">EditR</h2>
@@ -376,6 +407,15 @@
   :global([data-style="folio"]) .detail,
   :global([data-style="bloom"]) .detail {
     background: var(--canvas);
+  }
+  .chat-area {
+    display: flex;
+    height: 100%;
+  }
+  .inspector {
+    flex: none;
+    width: 290px;
+    border-left: 1px solid var(--hairline);
   }
   .first-run {
     display: flex;

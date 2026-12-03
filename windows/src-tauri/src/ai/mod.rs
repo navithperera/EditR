@@ -2,6 +2,7 @@
 //! chats, permission requests, Reorganize and DreamR. The logic lives here in Rust rather than in
 //! the window, because named pipes, phones and the tray all reach it while the window may be
 //! closed; the window shows its state and sends the owner's actions.
+pub mod app;
 pub mod council;
 pub mod hub;
 mod job;

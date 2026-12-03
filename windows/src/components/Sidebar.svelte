@@ -5,7 +5,11 @@
   import { areaKind, areaNames, brain, placeOf } from "../lib/brain.svelte";
   import { clock, when } from "../lib/format";
   import { kindColour } from "../lib/theme";
+  import { chats, type ChatSummary, type SavedChat } from "../lib/chats.svelte";
+  import { savedChatItems, savedPrompts } from "../lib/savedChats.svelte";
+  import { savedWhen } from "../screens/chat/SavedChatView.svelte";
   import Button from "./Button.svelte";
+  import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import Menu, { type MenuItem } from "./Menu.svelte";
 
@@ -58,6 +62,40 @@
   const listsNotes = $derived(!["review", "conflicts", "timeline", "chat"].includes(brain.area));
   const current = $derived(listsNotes ? brain.selection : selected);
   const heading = $derived(brain.area === "home" ? "Recently updated" : brain.area === "atlas" ? "" : areaNames[brain.area]);
+
+  // The Chat tab's list, as the Mac's ChatList: the open chats, then saved chats by project.
+  const shownChat = $derived(chats.opened ? null : chats.shown);
+  const showsNewChat = $derived(chats.opened !== null || !chats.list.find((c) => c.id === chats.shown)?.unused);
+  const groups = $derived.by(() => {
+    const by = new Map<string, SavedChat[]>();
+    for (const chat of chats.saved) by.set(chat.project, [...(by.get(chat.project) ?? []), chat]);
+    return [...by.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+  });
+  let chatMenu = $state<{ x: number; y: number; items: MenuItem[]; label: string } | null>(null);
+  function chatStatus(chat: ChatSummary): string {
+    if (chat.running) return "Council working…";
+    if (chat.unused) return "New";
+    return `${chat.members.length + 1} in the chat` + (chat.onAir ? " · on air" : "") + (chat.autosave ? " · saving" : "");
+  }
+  function savedMenu(event: MouseEvent, chat: SavedChat) {
+    event.preventDefault();
+    chatMenu = {
+      x: event.clientX,
+      y: event.clientY,
+      label: chat.title,
+      items: [{ label: "Continue This Chat", icon: "onAir", action: () => void chats.continueSaved(chat.id) }, "separator", ...savedChatItems(chat)],
+    };
+  }
+  function projectMenu(event: MouseEvent, project: string) {
+    event.preventDefault();
+    if (!project) return;
+    chatMenu = {
+      x: event.clientX,
+      y: event.clientY,
+      label: project,
+      items: [{ label: "Rename Project…", icon: "rename", action: () => { savedPrompts.current = { kind: "renameProject", project }; } }],
+    };
+  }
 
   function pick(id: string) {
     if (listsNotes) brain.selection = id;
@@ -114,10 +152,65 @@
       <span class="t-caption secondary">Contradictions EditR cannot settle on its own appear here.</span>
     </div>
   {:else if brain.area === "chat"}
-    <div class="empty">
-      <Icon name="chat" size={28} />
-      <span class="t-headline">Chats come in a later update</span>
-      <span class="t-caption secondary">Chatting with your AIs arrives in phase 5 of EditR for Windows.</span>
+    <div class="list scroll" aria-label="Chats">
+      <div class="eyebrow section">Open chats</div>
+      {#each chats.list as chat (chat.id)}
+        <div
+          class="row-item chat-row"
+          class:selected={chat.id === shownChat}
+          role="button"
+          tabindex="0"
+          onclick={() => void chats.select(chat.id)}
+          onkeydown={(e) => e.key === "Enter" && void chats.select(chat.id)}
+        >
+          <span class="mode" class:on-air={chat.onAir} class:busy={chat.busy} title={chat.council ? "Council mode" : "Group mode"}>
+            <Icon name={chat.council ? "council" : "chat"} />
+          </span>
+          <span class="text">
+            <span class="title">{chat.title}</span>
+            <span class="t-caption secondary">{chatStatus(chat)}</span>
+          </span>
+          <button
+            type="button"
+            class="close"
+            aria-label="Close {chat.title}"
+            title={chat.autosave ? "Close this chat. Its history is saved." : "Close this chat"}
+            onclick={(e) => {
+              e.stopPropagation();
+              void chats.close(chat.id);
+            }}><Icon name="dismissCircle" /></button
+          >
+        </div>
+      {/each}
+      {#if showsNewChat}
+        <Button kind="subtle" icon="add" title="Open another chat. Several can run at once, each with its own AIs." onclick={() => void chats.open()}
+          >New Chat</Button
+        >
+      {/if}
+      {#if !chats.saved.length}
+        <div class="eyebrow section">Saved chats</div>
+        <p class="t-caption secondary hint">New chats, and chats you save, appear here.</p>
+      {/if}
+      {#each groups as [project, list] (project)}
+        <div class="eyebrow section" role="heading" aria-level="3" oncontextmenu={(e) => projectMenu(e, project)}>{project || "Saved chats"}</div>
+        {#each list as chat (chat.id)}
+          <div
+            class="row-item"
+            class:selected={chats.opened?.id === chat.id}
+            role="button"
+            tabindex="0"
+            title="Open this chat"
+            onclick={() => void chats.openSaved(chat.id)}
+            onkeydown={(e) => e.key === "Enter" && void chats.openSaved(chat.id)}
+            oncontextmenu={(e) => savedMenu(e, chat)}
+          >
+            <span class="text">
+              <span class="title saved-title">{chat.title}</span>
+              <span class="t-caption secondary title">{[chat.participants.join(", "), savedWhen(chat.updated)].filter(Boolean).join(" · ")}</span>
+            </span>
+          </div>
+        {/each}
+      {/each}
     </div>
   {:else}
     <div class="list scroll" role="listbox" aria-label={heading || "Memories"} tabindex="0" onkeydown={key}>
@@ -160,6 +253,10 @@
     </div>
   </footer>
 </nav>
+
+{#if chatMenu}
+  <ContextMenu items={chatMenu.items} label={chatMenu.label} x={chatMenu.x} y={chatMenu.y} onclose={() => (chatMenu = null)} />
+{/if}
 
 <style>
   .sidebar {
@@ -259,6 +356,56 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  .chat-row {
+    align-items: center;
+  }
+  .mode {
+    display: inline-flex;
+    color: var(--text-2);
+  }
+  .mode.on-air {
+    color: #30b0c7;
+  }
+  .mode.busy {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .close {
+    display: inline-flex;
+    margin-left: auto;
+    padding: 2px;
+    border: none;
+    background: none;
+    border-radius: 999px;
+    color: var(--text-2);
+    opacity: 0.6;
+  }
+  .close:hover {
+    opacity: 1;
+  }
+  .chat-row .text {
+    flex: 1;
+  }
+  .saved-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .hint {
+    margin: 0;
+    padding: 0 10px;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mode.busy {
+      animation: none;
+    }
   }
   .empty {
     flex: 1;

@@ -1623,10 +1623,12 @@ impl Room {
     pub fn summary(&self) -> Value {
         let title = self.title();
         let busy = self.busy();
+        let unused = self.is_unused();
         let s = self.state.lock().unwrap();
         json!({
             "id": self.id, "title": title, "council": s.council.on,
             "live": s.live || s.council.running, "onAir": s.on_air, "busy": busy,
+            "unused": unused, "running": s.council.running, "autosave": s.autosave,
             "members": s.participants.iter().map(|p| &p.name).collect::<Vec<_>>(),
             "typing": s.typing, "latest": s.posts.last().map_or(0, |p| p.id),
         })
@@ -1643,6 +1645,8 @@ impl Room {
                     "name": who.name, "onDevice": who.on_device, "hosted": who.hosted, "posts": who.posts,
                     "typing": s.typing.contains(&who.name), "listening": s.stay_tuned && who.listening(),
                     "leads": s.council.on && s.members.first().is_some_and(|m| m.id() == who.id()),
+                    "read": who.last_read.map(|t| t.elapsed().as_secs()),
+                    "posted": who.last_post.map(|t| t.elapsed().as_secs()),
                 });
                 if let Some(member) = s.members.iter().find(|m| m.id() == who.id()) {
                     row["member"] = match &member.engine {

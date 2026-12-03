@@ -1,8 +1,10 @@
 //! The Chat tab's open chats, as on the Mac (`ChatHub`). Each is a room with the AIs EditR runs
 //! and any AI chats invited in, and a council that answers in it in Council mode. Several can run
 //! at once. They outlive the window when EditR stays in the tray, and end when EditR quits.
-use super::room::{Room, Shared};
-use serde_json::Value;
+use super::room::{Engine, Room, Shared};
+use super::setup::Engine as SetupEngine;
+use super::tools::Kind;
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 pub struct Hub {
@@ -146,5 +148,88 @@ impl Hub {
             room.stop_council();
             room.end().await;
         }
+    }
+
+    /// What a new AI of this kind starts as: Set Up AIs' model and effort (or the model chosen),
+    /// web search as Settings says new AIs have it. None when that AI isn't on this PC.
+    pub fn fresh(&self, kind: &str, model: Option<&str>) -> Option<Engine> {
+        let setup = self.shared.setup.read().unwrap();
+        if let Some(listed) = kind.strip_prefix("lmstudio:") {
+            return Some(Engine::LmStudio {
+                model: model.unwrap_or(listed).to_owned(),
+            });
+        }
+        let kind = Kind::from_key(kind)?;
+        setup.tools.iter().find(|t| t.kind == kind)?;
+        let engine = match kind {
+            Kind::Claude => SetupEngine::Claude,
+            Kind::Codex => SetupEngine::Codex,
+            Kind::Gemini => SetupEngine::Gemini,
+        };
+        let set = setup.roster.iter().find(|m| m.engine == engine);
+        Some(Engine::Command {
+            kind,
+            model: model
+                .map(str::to_owned)
+                .or_else(|| set.map(|m| m.model.clone()))
+                .unwrap_or_default(),
+            effort: set.map(|m| m.effort.clone()).unwrap_or_default(),
+            search: self.shared.search_by_default(),
+        })
+    }
+
+    /// Everyone in a chat, the AIs that can join it, and how to invite AI chats, as the Mac sends
+    /// it to phones and as the window shows it beside the chat.
+    pub fn members(&self, room: &Room) -> Value {
+        let setup = self.shared.setup.read().unwrap();
+        let models = |kind: Kind| -> Vec<Value> {
+            setup
+                .models(kind)
+                .into_iter()
+                .map(|(slug, name)| json!({"slug": slug, "name": name}))
+                .collect()
+        };
+        let lm: Vec<Value> = setup
+            .lm_models
+            .iter()
+            .map(|m| json!({"slug": m, "name": m}))
+            .collect();
+        let mut people = room.people();
+        for row in &mut people {
+            let member = &mut row["member"];
+            match member["kind"].as_str().and_then(Kind::from_key) {
+                Some(kind) => member["models"] = json!(models(kind)),
+                None if member.is_object() => member["models"] = json!(lm),
+                None => {}
+            }
+        }
+        let mut kinds = Vec::new();
+        let mut addable = Vec::new();
+        for tool in &setup.tools {
+            let title = match tool.kind {
+                Kind::Claude => "Claude",
+                Kind::Codex => "Codex",
+                Kind::Gemini => "Gemini",
+            };
+            let key = tool.kind.key();
+            kinds.push(
+                json!({"key": key, "title": title, "onDevice": false, "count": room.count(key)}),
+            );
+            addable.push(json!({"key": key, "title": title, "models": models(tool.kind)}));
+        }
+        for model in &setup.lm_models {
+            let engine = Engine::LmStudio {
+                model: model.clone(),
+            };
+            let title = setup.catalog.base_name(&engine.as_member());
+            kinds.push(json!({"key": engine.kind(), "title": title, "onDevice": true, "count": room.count(&engine.kind())}));
+        }
+        let on_air = room.on_air();
+        json!({
+            "chat": room.summary(), "people": people, "kinds": kinds, "addable": addable,
+            "maxSeats": super::room::MAX_SEATS, "onAir": on_air,
+            "invite": if on_air { room.invite() } else { String::new() },
+            "removed": room.snapshot()["removed"], "lmStudio": !setup.lm_models.is_empty(),
+        })
     }
 }

@@ -1,0 +1,434 @@
+<script lang="ts">
+  // One chat, as the Mac's ChatView: the owner, the AIs EditR runs and any AI chats invited in.
+  // In Group mode each AI answers in turn; in Council mode they work each question out together
+  // and answer as MixR, with how the council worked folded under each answer.
+  import { tick } from "svelte";
+  import { budgetSummary, bytes, colourOf } from "../../lib/chat";
+  import { chats, type ChatView } from "../../lib/chats.svelte";
+  import Avatar from "../../components/chat/Avatar.svelte";
+  import Bubble from "../../components/chat/Bubble.svelte";
+  import CouncilMore from "../../components/chat/CouncilMore.svelte";
+  import CouncilWork from "../../components/chat/CouncilWork.svelte";
+  import EffortSlider from "../../components/chat/EffortSlider.svelte";
+  import MixRMark from "../../components/chat/MixRMark.svelte";
+  import SaveChat from "../../components/chat/SaveChat.svelte";
+  import Signal from "../../components/chat/Signal.svelte";
+  import Button from "../../components/Button.svelte";
+  import Icon from "../../components/Icon.svelte";
+  import Menu, { type MenuItem } from "../../components/Menu.svelte";
+  import Segmented from "../../components/Segmented.svelte";
+
+  let { view }: { view: ChatView } = $props();
+
+  let draft = $state("");
+  let saving = $state(false);
+  let more = $state(false);
+  let scroller: HTMLDivElement | undefined = $state();
+  let field: HTMLTextAreaElement | undefined = $state();
+  let shownId = "";
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  // Each chat keeps its unsent draft while you look at others.
+  $effect(() => {
+    if (view.chat.id !== shownId) {
+      shownId = view.chat.id;
+      draft = view.draft;
+    }
+  });
+  function typed() {
+    clearTimeout(draftTimer);
+    const id = view.chat.id;
+    const text = draft;
+    draftTimer = setTimeout(() => void chats.keepDraft(id, text), 300);
+    fit();
+  }
+  function fit() {
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 5 * 22 + 16)}px`;
+  }
+
+  const council = $derived(view.council);
+  const people = $derived(view.members.people);
+  const tooLong = $derived(bytes(draft) > view.messageLimit);
+  const title = $derived(view.chat.live && view.posts.length ? view.chat.title : "Chat");
+  const status = $derived.by(() => {
+    if (council.running) {
+      const round = council.live.at(-1)?.round ?? 0;
+      const lead = [...council.live].reverse().find((e) => e.role === "leader")?.speaker ?? people.find((p) => p.member)?.name ?? "";
+      return `The council is working · round ${Math.max(round, 1)} · ${lead} leads`;
+    }
+    const mode = council.on ? "Council" : "Group";
+    if (!view.chat.live) return mode;
+    const saved = view.autosave
+      ? view.chatId
+        ? `saved as “${view.chatTitle}”`
+        : "saves as it goes"
+      : view.chatId
+        ? `continuing “${view.chatTitle}”`
+        : "not saved";
+    return `${mode} · ${view.chat.onAir ? "on air" : "off air"} · ${saved}`;
+  });
+  const menu: MenuItem[] = $derived([
+    { label: "Stay Tuned", checked: view.stayTuned, action: () => void chats.act("stayTuned", { on: !view.stayTuned }) },
+    { label: "Save History", checked: view.autosave, action: () => void chats.act("history", { on: !view.autosave }) },
+    "separator",
+    {
+      label: view.chatId ? "Name…" : "Save…",
+      icon: view.chatId ? "edit" : "save",
+      disabled: !view.posts.length,
+      action: () => (saving = true),
+    },
+  ]);
+
+  // The council's clock, ticking between updates.
+  let started = $state<number | null>(null);
+  let now = $state(Date.now());
+  $effect(() => {
+    started = council.running && council.seconds !== null ? Date.now() - council.seconds * 1000 : null;
+  });
+  $effect(() => {
+    if (!council.running) return;
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  const elapsed = $derived(started ? Math.max(0, Math.floor((now - started) / 1000)) : 0);
+
+  // Follow the latest message, and the council's steps while it works.
+  $effect(() => {
+    void view.posts.at(-1)?.id;
+    void council.live.length;
+    void view.chat.typing.length;
+    void tick().then(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }));
+  });
+
+  async function send() {
+    if (council.running || tooLong || !draft.trim()) return;
+    const text = draft;
+    draft = "";
+    clearTimeout(draftTimer);
+    void chats.keepDraft(view.chat.id, "");
+    await tick();
+    fit();
+    const sent = await chats.act("say", { text });
+    if (sent === undefined) draft = text;
+  }
+  function key(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void send();
+    }
+  }
+</script>
+
+<div class="chat">
+  <header>
+    {#if council.on}<MixRMark active={council.running} />{:else}<Signal live={view.chat.onAir} />{/if}
+    <div class="heading">
+      <h1 class="t-title title">{title}</h1>
+      <div class="status t-callout secondary">
+        {#if view.chat.onAir}<span class="on-air" aria-hidden="true"></span>{/if}
+        <span class="status-text">{status}</span>
+      </div>
+      <div class="controls">
+        <span title="Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).">
+          <Segmented
+            label="Mode"
+            value={council.on}
+            disabled={council.running}
+            onchange={(on) => void chats.act("mode", { council: on })}
+            options={[
+              { value: false, label: "Group" },
+              { value: true, label: "Council" },
+            ]}
+          />
+        </span>
+        {#if view.chat.live}
+          <Menu items={menu} label="Chat" title="Stay Tuned for invited AI chats, saving and the chat's name">
+            {#snippet trigger()}<Icon name="moreCircle" /><span>Chat</span>{/snippet}
+          </Menu>
+        {/if}
+      </div>
+    </div>
+  </header>
+
+  {#if view.issue}
+    <div class="issue t-callout">
+      <span class="warning"><Icon name="warning" /></span>
+      <span class="selectable">{view.issue}</span>
+      <Button kind="subtle" onclick={() => void chats.act("dismiss")}>Dismiss</Button>
+    </div>
+  {/if}
+
+  <div class="posts scroll" bind:this={scroller}>
+    {#if !view.posts.length}
+      <div class="empty">
+        <Icon name={council.on ? "council" : "onAir"} size={28} />
+        <span class="secondary">
+          {!people.length
+            ? "Add AIs EditR runs, or invite AI chats you already have, from the list beside the chat."
+            : council.on
+              ? "Ask anything. The council works it out together and replies as one."
+              : "Say hello. Each AI answers in turn; @Name one to hear only from it."}
+        </span>
+      </div>
+    {/if}
+    {#each view.posts as post, i (post.id)}
+      <div class="post">
+        <Bubble {post} showName={i === 0 || view.posts[i - 1].sender !== post.sender} />
+        {#if council.outcomes[String(post.id)]}<CouncilWork outcome={council.outcomes[String(post.id)]} />{/if}
+      </div>
+    {/each}
+    {#each view.chat.typing as name (name)}
+      <div class="typing">
+        <span class="hop"><Avatar {name} onDevice size={28} /></span>
+        <span class="dots" style:--tint={colourOf(name)}><span></span><span></span><span></span></span>
+        <span class="t-caption secondary">{name} is writing…</span>
+      </div>
+    {/each}
+    {#if council.running}
+      <div class="card working">
+        <MixRMark active size={28} />
+        <div class="working-text">
+          <span class="t-caption secondary"
+            >Working it out · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")} · {chats.setup
+              ? budgetSummary(chats.setup.budget)
+              : ""}</span
+          >
+          <CouncilWork events={council.live.slice(-3)} />
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <div class="composer">
+    <div class="line">
+      <textarea
+        class="field message"
+        rows="1"
+        placeholder={council.on ? "Ask the council…" : "Message the chat · @Name to address an AI"}
+        aria-label="Message"
+        bind:this={field}
+        bind:value={draft}
+        oninput={typed}
+        onkeydown={key}
+      ></textarea>
+      {#if tooLong}<span class="t-caption too-long">{bytes(draft)} / {view.messageLimit} bytes</span>{/if}
+      {#if council.running}
+        <Button kind="primary" icon="stop" title="Stop the council" onclick={() => void chats.act("stop")}>Stop</Button>
+      {:else}
+        <button type="button" class="send" title="Send (Enter)" aria-label="Send" disabled={tooLong || !draft.trim()} onclick={send}>
+          <Icon name="send" size={28} />
+        </button>
+      {/if}
+    </div>
+    {#if council.on && chats.setup}
+      <div class="line effort-line">
+        <EffortSlider budget={chats.setup.budget} onchange={(budget) => void chats.changeSetup("budget", { budget })} />
+        <Button icon="options" title="Budget by rounds, time or usage, and how readily the council changes its lead" onclick={() => (more = true)}
+          >More</Button
+        >
+      </div>
+    {/if}
+  </div>
+</div>
+
+{#if saving}<SaveChat {view} onclose={() => (saving = false)} />{/if}
+{#if more}<CouncilMore onclose={() => (more = false)} />{/if}
+
+<style>
+  .chat {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 22px 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .heading {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .title {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .on-air {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #ff3b30;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 4px;
+  }
+  .issue {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 22px 0;
+  }
+  .warning {
+    display: inline-flex;
+    color: var(--caution);
+  }
+  .posts {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 22px;
+  }
+  .post {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding-top: 60px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .typing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hop {
+    display: inline-flex;
+    animation: hop 0.9s ease-in-out infinite;
+  }
+  .dots {
+    display: inline-flex;
+    gap: 4px;
+    padding: 9px 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--tint) 14%, transparent);
+  }
+  .dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--tint);
+    animation: dot 1.2s ease-in-out infinite;
+  }
+  .dots span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .dots span:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  .working {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+  }
+  .working-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--hairline);
+    background: var(--surface);
+  }
+  :global([data-style="native"]) .composer {
+    background: transparent;
+  }
+  .line {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .effort-line {
+    align-items: center;
+    gap: 14px;
+  }
+  .message {
+    flex: 1;
+    resize: none;
+    min-height: 36px;
+    max-height: 126px;
+    padding: 8px 12px;
+    line-height: 20px;
+  }
+  .too-long {
+    color: var(--caution);
+    align-self: center;
+  }
+  .send {
+    display: inline-flex;
+    padding: 2px;
+    border: none;
+    background: none;
+    color: var(--primary);
+    border-radius: 999px;
+  }
+  .send:disabled {
+    color: var(--text-2);
+    opacity: 0.45;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes hop {
+    50% {
+      translate: 0 -2px;
+    }
+  }
+  @keyframes dot {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    40% {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .on-air,
+    .hop,
+    .dots span {
+      animation: none;
+    }
+  }
+</style>
