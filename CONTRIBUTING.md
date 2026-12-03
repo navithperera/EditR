@@ -8,7 +8,7 @@
 | `rust/crates/editr-core/` | Vault storage, index, shadow Git, review queue, relocation, vault templates in `resources/` |
 | `rust/crates/editr-engine/` | CLI and MCP server, Memory Atlas topology, memory organizer |
 | `rust/crates/editr-channel/` | The engine's local channel to the app on Windows: named pipes open only to the signed-in user |
-| `windows/` | EditR for Windows: Tauri 2 app, Svelte 5 and TypeScript in `src/` (`lib/` engine bridge, theme and state, `components/`, `screens/`, `sheets/`), Rust shell in `src-tauri/` (engine calls, settings, Mica, tray, window) |
+| `windows/` | EditR for Windows: Tauri 2 app, Svelte 5 and TypeScript in `src/` (`lib/` engine bridge, theme and state, `components/`, `screens/`, `sheets/`), Rust shell in `src-tauri/` (engine calls, settings, Mica, tray, window, and `companion/` for phones and linked computers) |
 | `android/` | EditR for Android: Kotlin and Jetpack Compose, one `app` module (`net/` connection and keys, `data/` models and offline copy, `ui/` screens and the three styles) |
 | `scripts/` | Build, verification, smoke tests, install, version bump, organizer evaluation, phone end-to-end test |
 | `build/` | Build outputs and app backups (ignored) |
@@ -47,6 +47,7 @@ npm run tauri dev
 
 - With `EDITR_SUPPORT_DIR` set, the dev app runs beside an installed EditR instead of handing over to it. Don't run `scripts\verify-windows.ps1` while it's open: the script reinstalls `node_modules` under the running Vite server.
 
+- The first time the dev app lets phones connect, Windows asks whether it may use the network; choose Allow for private networks. Tests listen on 127.0.0.1 only, so they never ask. Each support folder gets its own CNG key (named after a hash of the folder), so a test PC key never replaces the real one.
 - Keep `@tauri-apps/api` and the `@tauri-apps/plugin-*` packages on the same minor version as the `tauri` and `tauri-plugin-*` crates in `src-tauri/Cargo.lock` (pinned with `~`); `tauri build` refuses a mismatch.
 - Run tools through `npm run`, not `npx`, so nothing is downloaded behind your back.
 - Runes live in `.svelte.ts` files. Icons are Fluent UI System Icons imported in `src/lib/icons.ts`; `npm run icons` redraws the app and tray icons from `src-tauri/icons/logo.svg`.
@@ -82,13 +83,13 @@ Open `macos/EditR.xcodeproj` and run the EditR scheme to debug the app.
 - `editr-engine mcp` writes only JSON-RPC to stdout. Diagnostics go to stderr.
 - Swift 6 strict concurrency with zero warnings. Use native Liquid Glass styling and SF Symbols.
 - Keep `macos/EditR/Views/` flat.
-- Phone keys, devices and the Mac's companion identity live in Application Support (`Companion/`), never in a vault. Nothing a phone sends is trusted as an instruction: permission answers must carry the phone's answer-key signature.
+- Phone keys, devices and the Mac's companion identity live in Application Support (`Companion/`), never in a vault. On Windows they live in `%APPDATA%\EditR\Companion\`, and the PC's private key is a CNG key that can't be exported. Nothing a phone sends is trusted as an instruction: permission answers must carry the phone's answer-key signature.
 
 ## Android
 
 Install JDK 17 or later (`brew install openjdk@21`) and the Android SDK command-line tools in `~/Library/Android/sdk`, with `platform-tools`, `platforms;android-37.2` and `build-tools;37.0.0`. `android/local.properties` points Gradle at the SDK and is not committed. `make verify` builds and tests the app when the SDK is present and skips it otherwise.
 
-The phone talks only to the app's companion server (`macos/EditR/App/Companion.swift`), never to the vault. The server runs every read and write through the engine as the client `device:<id>`, so access levels and `.editrignore` apply as for MCP clients. Keep it that way: no reply built from vault files by hand. The protocol is JSON over a WebSocket; a new method needs a handler there, a call in `AppModel.kt`, and a check in `scripts/companion-e2e/PhoneClient.java` when it changes what a phone may see or do.
+The phone talks only to the app's companion server (`macos/EditR/App/Companion.swift`), never to the vault. The server runs every read and write through the engine as the client `device:<id>`, so access levels and `.editrignore` apply as for MCP clients. Keep it that way: no reply built from vault files by hand. The protocol is JSON over a WebSocket; a new method needs a handler there, a call in `AppModel.kt`, and a check in `scripts/companion-e2e/PhoneClient.java` when it changes what a phone may see or do. The Windows server is `windows/src-tauri/src/companion/`; give a new method a handler there too, and a check in `windows/src-tauri/tests/companion_e2e.rs`.
 
 ## Changing the organizer
 

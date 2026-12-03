@@ -8,6 +8,7 @@
 - The Windows app has the Memory Atlas: Orbit (with momentum, and a setting for whether it turns with the pointer or against it), Canopy, Clusters and Map, as on the Mac, and a List view from EditR for Android. Select a memory to see its links and statements, connect it to another, add a branch, edit it or move it to the Recycle Bin, and open Contents to add, edit, move and remove its sections and statements. The tray panel has the mini atlas.
 - On Windows, Daylight and Midnight now set the window's Mica backdrop too, so the sidebar and title bar match the chosen appearance when Windows uses the other mode. The sidebar's Find a memory box no longer runs past the sidebar's edge.
 - A copy of the Windows app started with its own `EDITR_SUPPORT_DIR` runs beside the installed app instead of handing over to it.
+- The Windows app has Settings › Devices: pair the Android app with a QR code or code and the number check, set what each phone may do and see, see whether phones can reach the PC away from home, and link the PC with a Mac or another PC. Open a linked computer to browse and search its memories without saving them, let AIs here read them, and Add or Replace after a preview. The PC's key is a CNG key that can't be exported. Windows asks once whether EditR may use the network, and Settings › Devices warns when the network is Public. Chats and permission requests from phones come later.
 
 ## 0.5.7
 
