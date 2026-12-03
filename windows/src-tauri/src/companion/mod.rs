@@ -493,7 +493,11 @@ impl Inner {
             }
         };
         // Any free port (tests) listens on this PC only, so Windows' firewall doesn't ask.
-        let all = if self.port == 0 { "127.0.0.1" } else { "0.0.0.0" };
+        let all = if self.port == 0 {
+            "127.0.0.1"
+        } else {
+            "0.0.0.0"
+        };
         let v4 = TcpListener::bind((all, self.port)).await.map_err(busy)?;
         let port = v4.local_addr().map_err(|e| e.to_string())?.port();
         // IPv6 too, on the same port, where Windows allows it.
