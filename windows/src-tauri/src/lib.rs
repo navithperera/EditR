@@ -1,12 +1,14 @@
 //! EditR for Windows. The window is a web view (Svelte, in `windows/src`); this crate gives it
 //! the engine, the app's settings, Windows' accent colour and Mica, a watcher on the memory
-//! folder, and the tray icon with its panel, the counterpart of the Mac's menu bar extra.
+//! folder, the tray icon with its panel (the counterpart of the Mac's menu bar extra), and the
+//! companion server for phones and other computers.
 mod appearance;
 pub mod companion;
 pub mod engine;
 mod frame;
 mod settings;
 
+use companion::{Companion, Context, Notice};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -66,12 +68,155 @@ fn settings_save(
 ) -> Result<(), String> {
     settings::save(&app.support, &settings).map_err(|e| e.to_string())?;
     *app.settings.lock().unwrap() = settings.clone();
+    if let Some(companion) = handle.try_state::<Companion>() {
+        companion.set_style(&settings);
+    }
     for (label, other) in handle.webview_windows() {
         if label != window.label() {
             let _ = other.emit("settings-changed", &settings);
         }
     }
     Ok(())
+}
+
+/// Change one setting from the Rust side and tell both windows.
+fn set_setting(handle: &AppHandle, key: &str, value: Value) {
+    let app = handle.state::<App>();
+    let settings = {
+        let mut settings = app.settings.lock().unwrap();
+        if settings.get(key) == Some(&value) {
+            return;
+        }
+        settings.insert(key.into(), value);
+        settings.clone()
+    };
+    let _ = settings::save(&app.support, &settings);
+    let _ = handle.emit("settings-changed", &settings);
+}
+
+// MARK: Devices
+
+/// Everything Settings › Devices shows: the server, paired devices, pairing, linked computers.
+#[tauri::command]
+fn companion_status(companion: State<'_, Companion>) -> Value {
+    let mut status = companion.status();
+    status["links"] = companion.links_status();
+    status
+}
+
+/// Let paired devices connect, or stop. Remembered for the next launch.
+#[tauri::command]
+fn companion_enable(handle: AppHandle, companion: State<'_, Companion>, on: bool) {
+    companion.set_enabled(on);
+    set_setting(&handle, "companionEnabled", Value::Bool(on));
+}
+
+/// Look up this PC's addresses again (Settings › Devices does every few seconds while open).
+#[tauri::command]
+async fn companion_refresh(handle: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<Companion>().refresh_network();
+    })
+    .await;
+}
+
+/// The main window's view of the vault, after each refresh.
+#[tauri::command]
+fn companion_sync(companion: State<'_, Companion>, context: Context) {
+    companion.sync(context);
+}
+
+/// Show a pairing code for five minutes. Turns device connections on.
+#[tauri::command]
+fn companion_pair(handle: AppHandle, companion: State<'_, Companion>) -> String {
+    let code = companion.begin_pairing();
+    set_setting(&handle, "companionEnabled", Value::Bool(true));
+    code
+}
+
+#[tauri::command]
+fn companion_pair_end(companion: State<'_, Companion>) {
+    companion.end_pairing();
+}
+
+#[tauri::command]
+async fn companion_pair_confirm(companion: State<'_, Companion>) -> Result<(), String> {
+    companion.confirm_pairing().await
+}
+
+/// Change what a device may do: its memory changes and whether it may approve.
+#[tauri::command]
+fn companion_device(
+    companion: State<'_, Companion>,
+    id: String,
+    changes: Option<String>,
+    approve: Option<bool>,
+) {
+    companion.update(&id, changes, approve);
+}
+
+#[tauri::command]
+async fn companion_level(
+    companion: State<'_, Companion>,
+    id: String,
+    level: String,
+) -> Result<(), String> {
+    companion.set_level(id, level).await
+}
+
+#[tauri::command]
+async fn companion_remove(companion: State<'_, Companion>, id: String) -> Result<(), String> {
+    companion.remove(id).await
+}
+
+/// Pair with another computer at `host` with the code it shows; waits for its owner to confirm.
+#[tauri::command]
+async fn link_pair(
+    companion: State<'_, Companion>,
+    host: String,
+    name: Option<String>,
+    code: String,
+) -> Result<Value, String> {
+    let link = companion.link_pair(host, name, code).await?;
+    serde_json::to_value(link).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn link_forget(companion: State<'_, Companion>, id: String) {
+    companion.link_forget(&id);
+}
+
+/// Look for other computers with EditR on this network while the Connect sheet is open.
+#[tauri::command]
+fn link_browse(companion: State<'_, Companion>, on: bool) {
+    companion.browse(on);
+}
+
+/// One read from a linked computer.
+#[tauri::command]
+async fn link_call(
+    companion: State<'_, Companion>,
+    id: String,
+    method: String,
+    params: Value,
+) -> Result<Value, String> {
+    companion.link_call(id, method, params).await
+}
+
+/// Every note a linked computer shares with this PC, read into memory for Add or Replace.
+#[tauri::command]
+async fn link_notes(
+    companion: State<'_, Companion>,
+    id: String,
+    cap: Option<String>,
+) -> Result<Vec<Value>, String> {
+    companion.link_notes(id, cap).await
+}
+
+/// Let AIs on this PC read a linked computer's memories while its screen is open, or stop.
+#[tauri::command]
+fn link_share(companion: State<'_, Companion>, id: Option<String>, closing: Option<String>) {
+    companion.link_share(id.as_deref(), closing.as_deref());
 }
 
 /// Google Drive for desktop's folder, when it's there, for the first-run screen's button.
@@ -343,10 +488,51 @@ pub fn run() {
             open_main,
             panel_fit,
             quit,
-            quit_cancel
+            quit_cancel,
+            companion_status,
+            companion_enable,
+            companion_refresh,
+            companion_sync,
+            companion_pair,
+            companion_pair_end,
+            companion_pair_confirm,
+            companion_device,
+            companion_level,
+            companion_remove,
+            link_pair,
+            link_forget,
+            link_browse,
+            link_call,
+            link_notes,
+            link_share
         ])
         .setup(|app| {
             let handle = app.handle();
+            // The companion server for phones and other computers. Its notices become events:
+            // `companion-changed` redraws Settings › Devices; `vault-changed` refreshes after a
+            // device changed memories.
+            let target = handle.clone();
+            let state = handle.state::<App>();
+            let companion = Companion::new(companion::Options {
+                engine: state.engine.clone(),
+                support: state.support.clone(),
+                name: companion::net::computer_name(),
+                port: companion::PORT,
+                advertise: true,
+                notify: std::sync::Arc::new(move |notice| {
+                    let _ = match notice {
+                        Notice::Changed => target.emit("companion-changed", ()),
+                        Notice::Vault => target.emit("vault-changed", ()),
+                    };
+                }),
+            });
+            let settings = state.settings.lock().unwrap().clone();
+            companion.set_style(&settings);
+            let enabled = settings.get("companionEnabled") == Some(&Value::Bool(true));
+            handle.manage(companion);
+            if enabled {
+                handle.state::<Companion>().set_enabled(true);
+            }
             if let Some(main) = handle.get_webview_window("main") {
                 frame::restore(&handle.state::<App>().support, &main);
             }

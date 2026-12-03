@@ -70,7 +70,7 @@ pub struct Options {
     pub support: PathBuf,
     /// The name devices show for this PC.
     pub name: String,
-    /// 47820, or 0 for any free port (tests).
+    /// 47820, or 0 for any free port on 127.0.0.1 (tests).
     pub port: u16,
     /// Advertise with DNS-SD (off in tests).
     pub advertise: bool,
@@ -492,9 +492,9 @@ impl Inner {
                 format!("Phones can't connect: {e}")
             }
         };
-        let v4 = TcpListener::bind(("0.0.0.0", self.port))
-            .await
-            .map_err(busy)?;
+        // Any free port (tests) listens on this PC only, so Windows' firewall doesn't ask.
+        let all = if self.port == 0 { "127.0.0.1" } else { "0.0.0.0" };
+        let v4 = TcpListener::bind((all, self.port)).await.map_err(busy)?;
         let port = v4.local_addr().map_err(|e| e.to_string())?.port();
         // IPv6 too, on the same port, where Windows allows it.
         let v6 = if self.port == 0 {
