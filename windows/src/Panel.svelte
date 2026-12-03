@@ -11,6 +11,8 @@
   import Button from "./components/Button.svelte";
   import Icon from "./components/Icon.svelte";
   import MiniAtlas from "./components/atlas/MiniAtlas.svelte";
+  import PermissionCards from "./components/permissions/PermissionCards.svelte";
+  import { permissions } from "./lib/permissions.svelte";
 
   look.apply(true);
 
@@ -28,6 +30,7 @@
       // The mini atlas draws links too.
       brain.menuAtlas = true;
       await brain.start();
+      await permissions.follow();
       // Fresh each time the panel opens.
       await getCurrentWindow().onFocusChanged(({ payload }) => payload && void brain.refresh());
       await listen("panel-refresh", () => void brain.refresh());
@@ -105,6 +108,8 @@
     <span class="spacer"></span>
     <span class="row t-caption secondary" title="Chats arrive in phase 5 of EditR for Windows">WavR off</span>
   </div>
+
+  <PermissionCards compact />
 
   {#if brain.vault}
     <MiniAtlas open={(path) => void open({ path })} />

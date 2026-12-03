@@ -81,6 +81,9 @@ fn settings_save(
     if let Some(chats) = handle.try_state::<ai::app::Chats>() {
         chats.settings_changed(&settings);
     }
+    if let Some(center) = handle.try_state::<std::sync::Arc<ai::permissions::Center>>() {
+        center.set_auto(settings.get("explainAutomatically") == Some(&Value::Bool(true)));
+    }
     for (label, other) in handle.webview_windows() {
         if label != window.label() {
             let _ = other.emit("settings-changed", &settings);
@@ -363,6 +366,25 @@ fn quit(handle: AppHandle, window: tauri::WebviewWindow) {
     }
 }
 
+/// The tray icon: a shield while AI apps' permission requests wait, as the Mac's menu bar shows,
+/// else the logo.
+fn tray_icon(handle: &AppHandle) {
+    let waiting = handle
+        .try_state::<std::sync::Arc<ai::permissions::Center>>()
+        .is_some_and(|c| !c.pending().is_empty());
+    let bytes: &[u8] = if waiting {
+        include_bytes!("../icons/tray-shield.png")
+    } else {
+        include_bytes!("../icons/tray-dark.png")
+    };
+    if let (Some(tray), Ok(image)) = (
+        handle.tray_by_id("main"),
+        tauri::image::Image::from_bytes(bytes),
+    ) {
+        let _ = tray.set_icon(Some(image));
+    }
+}
+
 fn show_main(handle: &AppHandle) {
     if let Some(panel) = handle.get_webview_window("panel") {
         let _ = panel.hide();
@@ -532,7 +554,12 @@ pub fn run() {
             ai::app::chat_show,
             ai::app::chat_action,
             ai::app::ai_setup,
-            ai::app::ai_setup_change
+            ai::app::ai_setup_change,
+            ai::app::permissions_list,
+            ai::app::permission_answer,
+            ai::app::permission_dismiss,
+            ai::app::permission_explain,
+            ai::app::permissions_configure
         ])
         .setup(|app| {
             let handle = app.handle();
@@ -563,6 +590,27 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 finder.state::<ai::app::Chats>().discover().await;
             });
+            // AI apps can hand EditR their permission requests whenever it runs.
+            let target = handle.clone();
+            let center = ai::permissions::Center::new(move |notice| match notice {
+                ai::permissions::Notice::Changed => {
+                    let _ = target.emit("permissions-changed", ());
+                    tray_icon(&target);
+                }
+                ai::permissions::Notice::Submitted(id) => {
+                    if let Some(main) = target.get_webview_window("main") {
+                        let _ =
+                            main.request_user_attention(Some(tauri::UserAttentionType::Critical));
+                    }
+                    let center = target.state::<std::sync::Arc<ai::permissions::Center>>();
+                    if center.auto() {
+                        tauri::async_runtime::spawn(ai::app::explain(target.clone(), id));
+                    }
+                }
+            });
+            center.set_auto(settings.get("explainAutomatically") == Some(&Value::Bool(true)));
+            center.open(&ai::permissions::port());
+            handle.manage(center);
             let enabled = settings.get("companionEnabled") == Some(&Value::Bool(true));
             handle.manage(companion);
             if enabled {

@@ -12,6 +12,7 @@
   import CountControl from "../../components/chat/CountControl.svelte";
   import SeatControls from "../../components/chat/SeatControls.svelte";
   import SetUpAIs from "../../components/chat/SetUpAIs.svelte";
+  import PermissionBadge from "../../components/permissions/PermissionBadge.svelte";
 
   let { view }: { view: ChatView } = $props();
   const m = $derived(view.members);
@@ -73,13 +74,14 @@
   }
 </script>
 
-{#snippet row(name: string, line: string, onDevice: boolean, removable: boolean, leads: boolean)}
+{#snippet row(name: string, line: string, onDevice: boolean, removable: boolean, leads: boolean, invited = false)}
   <div class="person">
     <Avatar {name} {onDevice} size={28} />
     <span class="who">
       <span class="name-line">
         <span class="t-headline name">{name}</span>
         {#if leads}<span class="crown" title="{name} leads the council"><Icon name="crown" size={14} /></span>{/if}
+        {#if invited}<PermissionBadge {name} />{/if}
       </span>
       <span class="t-caption secondary status">{line}</span>
     </span>
@@ -108,7 +110,7 @@
           menu = { x: e.clientX, y: e.clientY, who };
         }}
       >
-        {@render row(who.name, status(who), who.onDevice, true, who.leads)}
+        {@render row(who.name, status(who), who.onDevice, true, who.leads, !who.onDevice && !who.hosted)}
         {#if who.member}
           {@const member = who.member}
           <div class="controls">

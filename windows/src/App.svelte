@@ -6,6 +6,8 @@
   import { areaNames, brain, placeOf } from "./lib/brain.svelte";
   import { quit, quitCancel, tray } from "./lib/bridge";
   import { chats } from "./lib/chats.svelte";
+  import { permissions } from "./lib/permissions.svelte";
+  import PermissionCards from "./components/permissions/PermissionCards.svelte";
   import { count } from "./lib/format";
   import type { IconName } from "./lib/icons";
   import { look } from "./lib/look.svelte";
@@ -68,6 +70,12 @@
   $effect(() => {
     document.title = title;
   });
+  // How long AI apps wait for an answer, and what explains their requests (Settings › Connected
+  // AIs), for the request centre.
+  $effect(() => {
+    const c = brain.config;
+    if (c) permissions.configure(c.permission_wait ?? 60, c.explainer ?? "apple");
+  });
   // The Chat tab reads its chat when shown, and the saved chats of the memory folder in use.
   $effect(() => {
     if (started && brain.area === "chat") void chats.refresh();
@@ -125,6 +133,7 @@
       brain.setVisible(true);
       await brain.start();
       await chats.follow();
+      await permissions.follow();
       started = true;
       // Shown once the first frame is drawn in the right look, so the window doesn't flash.
       requestAnimationFrame(() => void getCurrentWindow().show());
@@ -230,6 +239,8 @@
       {/if}
     {/snippet}
   </TitleBar>
+
+  <div class="requests"><PermissionCards /></div>
 
   {#if brain.settingsOpen}
     <Settings />
@@ -407,6 +418,12 @@
   :global([data-style="folio"]) .detail,
   :global([data-style="bloom"]) .detail {
     background: var(--canvas);
+  }
+  .requests {
+    flex: none;
+    width: 100%;
+    max-width: 820px;
+    align-self: center;
   }
   .chat-area {
     display: flex;

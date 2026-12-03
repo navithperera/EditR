@@ -332,3 +332,127 @@ pub fn ai_setup_change(
     let search = chats.hub.shared.search_by_default();
     Ok(chats.hub.shared.setup.read().unwrap().view(search))
 }
+
+// Permission requests from AI apps (see permissions.rs). The window follows
+// `permissions-changed`.
+
+type Center = Arc<super::permissions::Center>;
+
+/// Every waiting request.
+#[tauri::command]
+pub fn permissions_list(center: State<'_, Center>) -> Value {
+    center.view()
+}
+
+/// Allow, deny (with an optional note) or hand back (`allow` unset) a request.
+#[tauri::command]
+pub fn permission_answer(
+    center: State<'_, Center>,
+    id: String,
+    allow: Option<bool>,
+    note: Option<String>,
+) {
+    center.answer(&id, allow, note.as_deref().unwrap_or(""));
+}
+
+/// Put a request aside, as a badge beside its AI.
+#[tauri::command]
+pub fn permission_dismiss(center: State<'_, Center>, id: String) {
+    center.dismiss(&id);
+}
+
+/// Explain a request in plain words.
+#[tauri::command]
+pub async fn permission_explain(handle: AppHandle, id: String) -> Result<(), String> {
+    explain(handle, id).await;
+    Ok(())
+}
+
+/// Settings › Connected AIs: how long apps wait, and what explains requests.
+#[tauri::command]
+pub fn permissions_configure(center: State<'_, Center>, wait: u64, explainer: String) {
+    center.set_wait(wait);
+    center.set_explainer(&explainer);
+}
+
+/// Explain a request with the explainer chosen in Settings, as the Mac does: the AI app that
+/// asked (or any installed one), or an AI in the chat shown. The Mac's on-device choice is EditR's
+/// own AI on Windows, which arrives with Phase 6; until then the AI apps explain.
+pub async fn explain(handle: AppHandle, id: String) {
+    use tauri::Manager;
+    let center = handle.state::<Center>().inner().clone();
+    let Some(request) = center.start_explaining(&id) else {
+        return;
+    };
+    let chats = handle.state::<Chats>();
+    let prompt = super::permissions::prompt(&request);
+    let text = match center.explainer().as_str() {
+        "wavr" => explain_in_chat(&chats.hub, &request, &prompt).await,
+        _ => explain_with_app(&chats, &request, &prompt).await,
+    };
+    let text = text.unwrap_or_else(|e| format!("Couldn't explain this: {e}"));
+    center.explained(&id, &text);
+}
+
+async fn explain_with_app(
+    chats: &Chats,
+    request: &super::permissions::Request,
+    prompt: &str,
+) -> Result<String, String> {
+    let installed = chats.hub.shared.setup.read().unwrap().tools.clone();
+    let wanted = match request.app.as_str() {
+        "claude" => tools::Kind::Claude,
+        "codex" => tools::Kind::Codex,
+        _ => tools::Kind::Gemini,
+    };
+    let tool = installed
+        .iter()
+        .find(|t| t.kind == wanted)
+        .or(installed.first())
+        .ok_or("No Claude Code, Codex or Antigravity command-line tool was found on this PC.")?;
+    let ask = tools::Ask {
+        seconds: 120,
+        ..Default::default()
+    };
+    tools::ask(tool, prompt, &ask).await
+}
+
+/// Ask in the chat shown, addressed to the AI that made the request when it's there.
+async fn explain_in_chat(
+    hub: &Hub,
+    request: &super::permissions::Request,
+    prompt: &str,
+) -> Result<String, String> {
+    let room = hub.shown();
+    let people = room.people();
+    if !room.live() || people.is_empty() {
+        return Err("No chat has AIs in it. Add an AI to a chat, or choose another explainer in Settings › Connected AIs.".into());
+    }
+    let wanted = super::permissions::app_name(&request.app)
+        .split(' ')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    let name = |p: &Value| p["name"].as_str().unwrap_or("").to_owned();
+    let ai = people
+        .iter()
+        .find(|p| name(p).to_lowercase().contains(&wanted))
+        .or_else(|| people.iter().find(|p| p["onDevice"] != true))
+        .map(name)
+        .ok_or("No AI is in the chat yet.")?;
+    let asked = room.posts().last().map_or(0, |p| p.id);
+    if !room.say(&format!("@{ai} {prompt}")) {
+        return Err("Couldn't post in the chat.".into());
+    }
+    for _ in 0..180 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if let Some(reply) = room
+            .posts()
+            .into_iter()
+            .find(|p| p.id > asked + 1 && p.sender == ai)
+        {
+            return Ok(reply.message);
+        }
+    }
+    Err(format!("{ai} didn't reply in the chat within 90 seconds."))
+}

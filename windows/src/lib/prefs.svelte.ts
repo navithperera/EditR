@@ -31,6 +31,8 @@ export const defaults = {
   chatsStartOnAir: false,
   aiWebSearchDefault: true,
   chatShowsAIs: true,
+  /** Explain every AI permission request as it arrives. */
+  explainAutomatically: false,
 };
 export type Prefs = typeof defaults;
 

@@ -11,6 +11,7 @@
   import Avatar from "./Avatar.svelte";
   import CountControl from "./CountControl.svelte";
   import SeatControls from "./SeatControls.svelte";
+  import PermissionBadge from "../permissions/PermissionBadge.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
   const MAX_SEATS = 6;
@@ -106,6 +107,9 @@
             </label>
             <Avatar name={row.baseName} onDevice={local(row)} size={22} />
             <span class="name t-headline">{row.name}</span>
+            {#if !local(row)}
+              <PermissionBadge name={row.member.engine === "codex" ? "Codex" : row.member.engine === "gemini" ? "Gemini" : row.baseName} />
+            {/if}
             {#if row.id === leader}<span class="crown" title="Leads first"><Icon name="crown" size={14} /></span>{/if}
             <span class="spacer"></span>
             <span class="order">

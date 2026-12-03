@@ -17,6 +17,7 @@
   import Icon from "../../components/Icon.svelte";
   import Menu, { type MenuItem } from "../../components/Menu.svelte";
   import Segmented from "../../components/Segmented.svelte";
+  import PermissionBadge from "../../components/permissions/PermissionBadge.svelte";
 
   let { view }: { view: ChatView } = $props();
 
@@ -124,7 +125,10 @@
   <header>
     {#if council.on}<MixRMark active={council.running} />{:else}<Signal live={view.chat.onAir} />{/if}
     <div class="heading">
-      <h1 class="t-title title">{title}</h1>
+      <div class="title-line">
+        <h1 class="t-title title">{title}</h1>
+        <PermissionBadge />
+      </div>
       <div class="status t-callout secondary">
         {#if view.chat.onAir}<span class="on-air" aria-hidden="true"></span>{/if}
         <span class="status-text">{status}</span>
@@ -254,6 +258,12 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
+  }
+  .title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-width: 0;
   }
   .title {

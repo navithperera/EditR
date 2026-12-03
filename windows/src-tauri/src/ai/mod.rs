@@ -7,6 +7,7 @@ pub mod council;
 pub mod hub;
 mod job;
 pub mod lmstudio;
+pub mod permissions;
 pub mod room;
 pub mod setup;
 pub mod tools;

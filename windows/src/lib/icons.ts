@@ -102,7 +102,13 @@ import moreCircle from "@fluentui/svg-icons/icons/more_circle_20_regular.svg?raw
 import cpu from "@fluentui/svg-icons/icons/developer_board_20_regular.svg?raw";
 import person from "@fluentui/svg-icons/icons/person_20_filled.svg?raw";
 import reorder from "@fluentui/svg-icons/icons/re_order_dots_vertical_20_regular.svg?raw";
+import hand from "@fluentui/svg-icons/icons/hand_right_20_filled.svg?raw";
+import shieldAlert from "@fluentui/svg-icons/icons/shield_error_20_filled.svg?raw";
+import folder from "@fluentui/svg-icons/icons/folder_20_regular.svg?raw";
 export const icons = {
+  hand,
+  shieldAlert,
+  folder,
   onAir,
   offAir,
   council,

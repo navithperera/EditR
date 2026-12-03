@@ -2,13 +2,15 @@
   // Settings › Connected AIs: setup code for each AI app, what each AI may see, chats, and the
   // prompt for AIs on the web.
   import { brain } from "../../lib/brain.svelte";
-  import { enginePath } from "../../lib/bridge";
+  import { engine as runEngine, enginePath, message } from "../../lib/bridge";
+  import { chats } from "../../lib/chats.svelte";
+  import { permissions } from "../../lib/permissions.svelte";
+  import PermissionCards from "../../components/permissions/PermissionCards.svelte";
   import { setupInstructions, setupSnippet, setupClients } from "../../lib/setup";
   import { prefs } from "../../lib/prefs.svelte";
   import Button from "../../components/Button.svelte";
   import Switch from "../../components/Switch.svelte";
   import Labeled from "./Labeled.svelte";
-  import Later from "./Later.svelte";
   import Section from "./Section.svelte";
 
   let { notice = $bindable() }: { notice: string } = $props();
@@ -36,6 +38,31 @@
     { title: "New AIs", key: "default", access: brain.config?.default_access, detail: brain.config?.default_detail },
     ...clients.map((c) => ({ title: c, key: c, access: brain.config?.clients?.[c], detail: brain.config?.detail?.[c] })),
   ]);
+
+  // Permission requests: which apps hand theirs to EditR, how long they wait, and what explains them.
+  const hookApps = [
+    { key: "claude", name: "Claude Code", detail: "Every permission prompt, in the terminal, desktop app and VS Code." },
+    { key: "codex", name: "Codex (ChatGPT)", detail: "Approval requests. The first time, approve EditR's hook in Codex with /hooks." },
+    { key: "antigravity", name: "Antigravity", detail: "Terminal commands only. Antigravity's hooks can't tell which other actions would ask." },
+  ];
+  const appNames: Record<string, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+  let hooks = $state<Record<string, boolean>>({});
+  $effect(() => {
+    runEngine<Record<string, boolean>>(["hooks", "status"])
+      .then((h) => (hooks = h))
+      .catch((e) => (notice = message(e)));
+  });
+  async function setHook(key: string, on: boolean) {
+    try {
+      hooks = await runEngine<Record<string, boolean>>(["hooks", on ? "install" : "remove", "--app", key]);
+      notice = on ? `${appNames[key]} will ask in EditR from its next session.` : `${appNames[key]} asks you itself again from its next session.`;
+    } catch (e) {
+      notice = message(e);
+    }
+  }
+  const installed = $derived(
+    (chats.setup?.tools ?? []).map((t) => ({ claude: "Claude Code", codex: "Codex", gemini: "Antigravity" })[t] ?? t),
+  );
 
   async function copy(text: string, status: string) {
     await brain.copy(text);
@@ -104,10 +131,50 @@
   />
 </Section>
 
-<Section header="Permission requests">
-  <Later
-    title="Comes in phase 5"
-    detail="Answering Claude Code, Codex and Antigravity's permission requests from EditR arrives with the AIs EditR runs, in phase 5."
+<Section
+  header="Permission requests"
+  footer="When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Dismiss. Dismiss puts a request aside as a red badge beside that AI in chats and Set Up AIs, where you can still answer it. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
+>
+  <PermissionCards compact />
+  {#if permissions.issue}<p class="t-callout issue">{permissions.issue}</p>{/if}
+  {#each hookApps as app (app.key)}
+    <Switch title={app.name} detail={app.detail} checked={hooks[app.key] ?? false} onchange={(on) => void setHook(app.key, on)} />
+  {/each}
+  <Labeled title="Wait for my answer">
+    <select
+      class="field"
+      aria-label="Wait for my answer"
+      value={String(brain.config?.permission_wait ?? 60)}
+      onchange={(e) => void brain.setting("permission_wait", e.currentTarget.value)}
+    >
+      <option value="30">30 seconds</option>
+      <option value="60">1 minute</option>
+      <option value="120">2 minutes</option>
+      <option value="300">5 minutes</option>
+    </select>
+  </Labeled>
+  <Labeled
+    title="Explain requests with"
+    detail={(brain.config?.explainer ?? "apple") === "apple"
+      ? "EditR's own AI on this PC arrives in a later update. Until then your AI apps explain requests."
+      : undefined}
+  >
+    <select
+      class="field"
+      aria-label="Explain requests with"
+      value={brain.config?.explainer ?? "apple"}
+      onchange={(e) => void brain.setting("explainer", e.currentTarget.value)}
+    >
+      <option value="apple">EditR's AI on this PC</option>
+      <option value="apps">{installed.length ? `Your AI apps: ${installed.join(", ")}` : "Your AI apps (none found)"}</option>
+      <option value="wavr">An AI in the chat</option>
+    </select>
+  </Labeled>
+  <Switch
+    title="Explain every request automatically"
+    detail="Each request arrives with a plain-words explanation, so you don't need to press Explain. With an AI app or an AI in the chat as the explainer, each explanation uses a little of that AI's usage."
+    checked={prefs.values.explainAutomatically}
+    onchange={(value) => prefs.set("explainAutomatically", value)}
   />
 </Section>
 
@@ -121,6 +188,10 @@
 </Section>
 
 <style>
+  .issue {
+    margin: 0;
+    color: var(--danger);
+  }
   select {
     width: 260px;
   }
