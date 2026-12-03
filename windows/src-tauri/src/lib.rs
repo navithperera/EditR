@@ -67,8 +67,14 @@ fn settings_save(
     app: State<'_, App>,
     settings: Map<String, Value>,
 ) -> Result<(), String> {
+    // Merged into what's there: the window only knows its own keys, and the Rust side keeps
+    // others in the same file (Set Up AIs' roster, budget and leadership).
+    let settings = {
+        let mut all = app.settings.lock().unwrap();
+        all.extend(settings);
+        all.clone()
+    };
     settings::save(&app.support, &settings).map_err(|e| e.to_string())?;
-    *app.settings.lock().unwrap() = settings.clone();
     if let Some(companion) = handle.try_state::<Companion>() {
         companion.set_style(&settings);
     }
