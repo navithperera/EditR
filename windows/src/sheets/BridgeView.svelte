@@ -7,6 +7,7 @@
   import Button from "../components/Button.svelte";
   import Dialog from "../components/Dialog.svelte";
   import Segmented from "../components/Segmented.svelte";
+  import AskConnected from "./AskConnected.svelte";
 
   const exportPrompt =
     'Prepare a Markdown memory export for my EditR vault. Begin with one line naming yourself, for example "Memory export from ChatGPT". Then use the saved memories and conversation context you can access. Group it under Profile, Preferences & standing instructions, Projects, People, Knowledge, and Dated journal. Use one self-contained fact or instruction per bullet. Preserve my own wording for instructions and preferences. Name the person each fact concerns, especially when I work on someone else\'s behalf. Include the source and known date where available. Label inferences and uncertainties, keep dated changes in sequence, and flag conflicting versions. Omit guesses, passwords, tokens and duplicate entries. Briefly state which context you could access.';
@@ -68,10 +69,7 @@
       onchange={(value) => (tab = value)}
     />
     {#if tab === "ask"}
-      <div class="empty">
-        <strong>Asking connected AIs comes in a later update</strong>
-        <span>EditR for Windows will ask Claude Code, Codex and Gemini for what they know about you once chats arrive in phase 5.</span>
-      </div>
+      <AskConnected />
     {:else if tab === "export"}
       <p class="t-callout">Copy a summary of your memories and paste it into a chat with any AI, such as ChatGPT on the web.</p>
       <div class="row wrap">

@@ -565,6 +565,8 @@ pub fn run() {
             ai::app::chats_list,
             ai::app::chat_show,
             ai::app::chat_status,
+            ai::ask::memory_ask_view,
+            ai::ask::memory_ask,
             ai::app::chat_action,
             ai::app::ai_setup,
             ai::app::ai_setup_change,

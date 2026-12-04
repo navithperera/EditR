@@ -121,3 +121,9 @@ export function ago(seconds: number): string {
   const hours = Math.floor(minutes / 60);
   return `${hours} h ago`;
 }
+
+/** Whether a change's source names this AI, ignoring case, spaces and punctuation (the Mac's MemoryAsk.same). */
+export function sameAI(a: string, b: string): boolean {
+  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return key(a) !== "" && key(a) === key(b);
+}

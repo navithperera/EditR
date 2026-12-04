@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, band, budgetSummary, bytes, colourOf, councilSummary, levelName, lookOf } from "./chat";
+import { ago, band, budgetSummary, bytes, colourOf, councilSummary, levelName, lookOf, sameAI } from "./chat";
 
 describe("chat helpers", () => {
   it("colours known AIs as the Mac does and others from their name", () => {
@@ -39,5 +39,10 @@ describe("chat helpers", () => {
     expect(bytes("héllo")).toBe(6);
     expect(ago(3)).toBe("just now");
     expect(ago(150)).toBe("2 min ago");
+  });
+  it("matches a change's source to an AI's name", () => {
+    expect(sameAI("Claude Opus #2", "claude-opus 2")).toBe(true);
+    expect(sameAI("ChatGPT", "Claude")).toBe(false);
+    expect(sameAI("!!", "??")).toBe(false);
   });
 });
