@@ -264,6 +264,12 @@ impl Companion {
         self.inner.status()
     }
 
+    /// Changes or conflicts wait for review, as the window last said: for the tray icon.
+    pub fn changes_waiting(&self) -> bool {
+        let state = self.inner.state.lock().unwrap();
+        state.context.proposals + state.context.conflicts > 0
+    }
+
     /// Show a pairing code for five minutes. Turns device connections on.
     pub fn begin_pairing(&self) -> String {
         let code = {

@@ -55,7 +55,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [ ] `embed.rs`: Windows embedding back end (section 9), behind the same `vectors()` function.
 - [x] `editr-engine/src/wavr.rs`: named-pipe `send` and `send_open` for Windows, with clear errors ("No live WavR room has that code…"); a test that runs a pipe server and checks request, reply, size limits and a refused other-user client.
 - [x] `linked.rs`: the CFMessagePort test gets a named-pipe twin.
-- [~] `permission_hook.rs`: works unchanged over the pipe. *Uses the same `send` as WavR, so it goes over the pipe; checked end to end in Phase 5, when the app answers requests.*
+- [x] `permission_hook.rs`: works unchanged over the pipe. *Uses the same `send` as WavR; the app's tests run the real hook against its request centre end to end (`EDITR_PERMISSIONS_PORT` moves the pipe for tests).*
 - [~] `permissions.rs`: hook command quoted for Windows. Claude Code on Windows is expected to run hooks through Git Bash (to confirm), so the command is a double-quoted forward-slash path (`"C:/Users/…/editr-engine.exe" permission-hook --app claude`); Codex and Antigravity get the quoting their Windows builds expect (checked against each app). Home is `%USERPROFILE%`; `EDITR_HOOKS_HOME` still wins for tests. *Claude Code quoting done and tested; Codex and Antigravity still to check against their Windows builds.*
 - [x] `commands.rs` `hooks *`: `HOME` falls back to `USERPROFILE`.
 - [ ] Engine strings that say "Mac" where a Windows PC can be meant (`linked.rs`: "the other Mac", "this Mac") say "computer" when the device isn't a Mac. **≠** see section 19 for what the Mac app shows.
@@ -69,7 +69,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [x] One main window, default 1120 × 720, title "EditR", remembers size and position. *Size and place kept in `%APPDATA%\EditR\window.json`; a place that's off every screen is dropped (tested).*
 - [x] **Home / Atlas / Chat switch** at the top centre of the window, in the title bar, staying put whatever the sidebar or side panel does. Plain titles, a light pill behind the chosen place, a glass capsule around them.
 - [x] Click a place, or press and slide across the switch: the pill follows the pointer, holds at the ends, and the place under it opens on release once the pill has arrived. Dragging on the switch never moves the window.
-- [~] One sidebar with the list for where you are: recent memories on Home, every memory in Atlas ("Find a memory" filter), chats in Chat; Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline lists when opened from Home. **‹ Home** at the top of the sidebar goes back; **Approve All** sits there in the Review Queue. *Home lists and the Atlas list with its filter done; the Chat list comes with Phase 5.*
+- [~] One sidebar with the list for where you are: recent memories on Home, every memory in Atlas ("Find a memory" filter), chats in Chat; Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline lists when opened from Home. **‹ Home** at the top of the sidebar goes back; **Approve All** sits there in the Review Queue. *Done: Home lists, the Atlas list with its filter, and the Chat list.*
 - [x] Sidebar keeps the folder menu, status line ("Up to date as of …"), the AI changes mode and Settings.
 - [x] Toolbar: the same buttons everywhere: sidebar toggle, New Note, Search, Share with Other AIs, and one panel button at the right that shows a chat's AIs in Chat and an open note's details elsewhere. Every icon button has a tooltip.
 - [x] Wide pane says what to do when nothing is selected, specific to each area.
@@ -113,10 +113,10 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 ## 6. Home
 
 - [x] Cards: Review Queue, Conflicts, Profile, Projects, Knowledge, Journal, Timeline, each with its count and its list in the sidebar.
-- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Done except Reorganize with AI and Start a Chat (Phase 5) and Organize Inbox (Phase 6, needs the on-device model).*
+- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Done except Organize Inbox (Phase 6, needs the on-device model).*
 - [x] Memory check: findings with note and line, **Suggest Fixes** (stage fixes for review), "No problems found."
 - [x] "Projects not updated in a month" / "Every active project was updated recently."
-- [ ] DreamR card: "DreamR is reorganizing your memories…" with progress, or "A dream is ready to review" with **Review…**.
+- [x] DreamR card: "DreamR is reorganizing your memories…" with progress, or "A dream is ready to review" with **Review…**.
 
 ## 7. Notes
 
@@ -124,7 +124,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [x] Markdown editor with fixed-width or system font and size 10–30 pt; preview rendering matching the Mac's.
 - [x] Debounced save with the loaded content hash and vault id; conflicts reported; **Ctrl+S** saves; **Recover Unsaved Draft** (Memory menu and note menu).
 - [x] Note details panel ("About this note"): Title, Status (active, completed or archived), How sure (verified or inferred), Tags, Came from; **Save Details**; "Linked from"; "Earlier versions" with **Restore This Version**.
-- [~] Note menu: Rename… (with "Also update links to it in other notes"), Reorganize with AI…, Show File in File Explorer, Move to Recycle Bin… (confirmation). *Done except Reorganize with AI… (Phase 5).*
+- [x] Note menu: Rename… (with "Also update links to it in other notes"), Reorganize with AI…, Show File in File Explorer, Move to Recycle Bin… (confirmation).
 - [x] New Note (Ctrl+N): name, kind of note, and where it will be saved.
 
 ## 8. Search
@@ -171,7 +171,7 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 ## 12. Share with Other AIs (Ctrl+Shift+B)
 
 - [~] **Bring in memories from an AI**: copy the export prompt, paste the reply, From (detected AI or chosen), conversation title or ID, **Add to My Memories** (organizer) or **Save for Later** (inbox). *Copy prompt, paste, From and Save for Later work; Add to My Memories needs the on-device model (Phase 6).*
-- [ ] **Ask connected AIs**: tick AIs in the chat, optional focus, **Ask N AIs**, each AI shows whether it replied and how many changes wait (`AskForMemories`); Go on Air / Copy Invitation when off air.
+- [x] **Ask connected AIs**: tick AIs in the chat, optional focus, **Ask N AIs**, each AI shows whether it replied and how many changes wait (`AskForMemories`); Go on Air / Copy Invitation when off air. *Uses the chat other features use: the one shown when AIs are in it, else any chat with AIs.*
 - [x] **Give an AI your memories**: choose folders, Shorter–Longer with word estimate, **Copy Summary**.
 - [x] Settings › Connected AIs › AIs on the web: **Copy Prompt**.
 
@@ -191,18 +191,18 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 
 ## 14. Reorganize with AI (Ctrl+Shift+R)
 
-- [ ] Choose memories (filter, "N chosen"), instruction (typed or spoken), AI choice (Claude Sonnet default, Codex at medium effort without Claude Code, **More**: another AI, model and effort, the on-device model, LM Studio or the MixR council), **Use the Recommended AI**.
-- [ ] Preview: each change with a line diff (unchanged runs over six lines shortened), skipped notes listed; **Apply N changes**, **Discard**, **Try Again**, **Reorganize More**, **Hide** (keeps working in the background), **Stop**.
-- [ ] Backups for a day; Recent reorganizations with **Revert** (and **Revert Anyway** when notes changed) and **Keep Changes**.
+- [~] Choose memories (filter, "N chosen"), instruction (typed or spoken), AI choice (Claude Sonnet default, Codex at medium effort without Claude Code, **More**: another AI, model and effort, the on-device model, LM Studio or the MixR council), **Use the Recommended AI**. *Done except speaking the instruction (Whisper, Phase 6) and the on-device model (Phase 6). Tested with stand-in apps and the real engine; still to try with the real Claude Code, Codex and Antigravity.*
+- [x] Preview: each change with a line diff (unchanged runs over six lines shortened), skipped notes listed; **Apply N changes**, **Discard**, **Try Again**, **Reorganize More**, **Hide** (keeps working in the background), **Stop**.
+- [x] Backups for a day; Recent reorganizations with **Revert** (and **Revert Anyway** when notes changed) and **Keep Changes**.
 
 ## 15. DreamR
 
-- [ ] Settings › DreamR: how often (off, daily, weekly, monthly), with which AI (including the council and the on-device model), **Dream Now**, Dreams list with **Revert** for 7 days.
-- [ ] Scheduled dreams once the PC has been idle 15 minutes while EditR runs (window or tray), checked every 5 minutes.
-- [ ] Dream progress ("done of total · time"), DreamR's moon mark with twinkling stars, **Stop**.
-- [ ] Review Dream: change by change, **Apply N changes**, **Discard Dream**, **Later**; batches that didn't finish and private notes left out are reported.
-- [ ] Toast notification when a dream is ready.
-- [ ] Memory menu: Dream Now, Review Dream….
+- [~] Settings › DreamR: how often (off, daily, weekly, monthly), with which AI (including the council and the on-device model), **Dream Now**, Dreams list with **Revert** for 7 days. *Done except the on-device model (Phase 6).*
+- [x] Scheduled dreams once the PC has been idle 15 minutes while EditR runs (window or tray), checked every 5 minutes. *Idle time from `GetLastInputInfo`; the schedule lives in the app's Rust side, so it keeps going with the window closed.*
+- [x] Dream progress ("done of total · time"), DreamR's moon mark with twinkling stars, **Stop**.
+- [x] Review Dream: change by change, **Apply N changes**, **Discard Dream**, **Later**; batches that didn't finish and private notes left out are reported.
+- [~] Toast notification when a dream is ready. *Sent through WinRT with the installer's app ID (`com.editr.app`); Windows shows it only for the installed app, so it's still to see once Phase 5 is installed.*
+- [x] Memory menu: Dream Now, Review Dream….
 
 ## 16. Dictation
 
@@ -226,28 +226,28 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 
 ## 18. Chat (WavR and MixR)
 
-- [ ] Chat tab list: open chats (mode, on air, working, ✕ to close) and saved chats by project; **New Chat** (shown only while in a started chat; an empty chat is reused).
-- [ ] Several chats at once, each with its own room code, AIs and council; each keeps its unsent draft.
-- [ ] Modes **Group** and **Council**, switched any time; Council answers as **MixR** with **How the council worked** (lead, time, steps folded away) while the chat is open.
-- [ ] AIs EditR runs: counts with − and + per AI (Claude, Codex, Gemini, the on-device model, each LM Studio model; "Start LM Studio's local server to add its models"), **Add AI with a Model…**, per AI model (renames it and starts a new conversation), effort, **Web search**, − to remove; **Lead the Council** (right-click); **Set Up AIs…** (models, effort and which AIs new chats start with, and the AIs DreamR and Reorganize use).
-- [ ] Claude Code (`claude -p --tools ""`, or only `WebSearch,WebFetch`), Codex (`codex exec --sandbox read-only --ephemeral -c web_search=…`), Gemini through Antigravity (`agy --sandbox -p`), in an empty folder, with `EDITR_EXPLAINING`; one conversation per chat resumed with only the new posts (`--session-id`/`--resume`, Codex thread, `--conversation`), new conversation if resuming fails, folder deleted when the member leaves. **≠** each app's Windows build must support the same flags (Codex's read-only sandbox and Antigravity's sandbox on Windows are checked before this item is ticked).
-- [ ] Group mode: each AI answers in turn; @Name to hear only from that AI; up to six AI messages in a row; "Name is writing…"; message byte limit shown.
-- [ ] Council: lead drafts, others review in parallel, lead changes after `inertia` reviews with `cooldown` rounds; **Quick ↔ Thorough** effort slider (detents with a pop, icon bounce, sparks and "Full effort" at Thorough, sweeping light; Native white knob, Folio ink dot, Bloom slim handle that narrows while held); **More**: budget by rounds, time or usage, cooldown, inertia; **Stop**. **≠** no trackpad haptic tap on Windows (no API for it).
-- [ ] **On Air** toggle (top of chat and beside it), **Copy Invite** (goes on air if needed), **Stay Tuned**, **Save History**, **Name…** (title and project); invited AIs listed with − to remove and **Allow** to let back in; off air, invited AIs are refused and EditR's AIs carry on.
-- [ ] `wavr_read`, `wavr_post`, `wavr_listen` over the named pipe; last 100 posts served; room open while the window is open (in front or behind), ended by closing the chat, the window or quitting.
-- [ ] Autosave a second after the latest message, through `chats save`; saved chats in `_chats/<project>/`; open, **Continue This Chat**, rename, move to project, new project, rename project, Show in File Explorer, delete to Recycle Bin.
-- [ ] Avatars drawn in code (pixel critter for Claude, knot for ChatGPT, prompt for Codex, sparkle for Gemini, arch for Antigravity); **≠** the Apple Intelligence avatar uses Apple's logo, which can't be used on Windows; the on-device model gets its own mark.
-- [ ] Toolbar: hide or show the chat list (sidebar) and the AIs beside the chat (panel).
+- [x] Chat tab list: open chats (mode, on air, working, ✕ to close) and saved chats by project; **New Chat** (shown only while in a started chat; an empty chat is reused).
+- [x] Several chats at once, each with its own room code, AIs and council; each keeps its unsent draft.
+- [x] Modes **Group** and **Council**, switched any time; Council answers as **MixR** with **How the council worked** (lead, time, steps folded away) while the chat is open.
+- [~] AIs EditR runs: counts with − and + per AI (Claude, Codex, Gemini, the on-device model, each LM Studio model; "Start LM Studio's local server to add its models"), **Add AI with a Model…**, per AI model (renames it and starts a new conversation), effort, **Web search**, − to remove; **Lead the Council** (right-click); **Set Up AIs…** (models, effort and which AIs new chats start with, and the AIs DreamR and Reorganize use). *Done except the on-device model (Phase 6).*
+- [~] Claude Code (`claude -p --tools ""`, or only `WebSearch,WebFetch`), Codex (`codex exec --sandbox read-only --ephemeral -c web_search=…`), Gemini through Antigravity (`agy --sandbox -p`), in an empty folder, with `EDITR_EXPLAINING`; one conversation per chat resumed with only the new posts (`--session-id`/`--resume`, Codex thread, `--conversation`), new conversation if resuming fails, folder deleted when the member leaves. **≠** each app's Windows build must support the same flags (Codex's read-only sandbox and Antigravity's sandbox on Windows are checked before this item is ticked). *Built as on the Mac. Tested with stand-in apps and the real engine; still to try with the real Claude Code, Codex and Antigravity.*
+- [x] Group mode: each AI answers in turn; @Name to hear only from that AI; up to six AI messages in a row; "Name is writing…"; message byte limit shown.
+- [x] Council: lead drafts, others review in parallel, lead changes after `inertia` reviews with `cooldown` rounds; **Quick ↔ Thorough** effort slider (detents with a pop, icon bounce, sparks and "Full effort" at Thorough, sweeping light; Native white knob, Folio ink dot, Bloom slim handle that narrows while held); **More**: budget by rounds, time or usage, cooldown, inertia; **Stop**. **≠** no trackpad haptic tap on Windows (no API for it).
+- [x] **On Air** toggle (top of chat and beside it), **Copy Invite** (goes on air if needed), **Stay Tuned**, **Save History**, **Name…** (title and project); invited AIs listed with − to remove and **Allow** to let back in; off air, invited AIs are refused and EditR's AIs carry on.
+- [x] `wavr_read`, `wavr_post`, `wavr_listen` over the named pipe; last 100 posts served; room open while the window is open (in front or behind), ended by closing the chat, the window or quitting.
+- [x] Autosave a second after the latest message, through `chats save`; saved chats in `_chats/<project>/`; open, **Continue This Chat**, rename, move to project, new project, rename project, Show in File Explorer, delete to Recycle Bin.
+- [~] Avatars drawn in code (pixel critter for Claude, knot for ChatGPT, prompt for Codex, sparkle for Gemini, arch for Antigravity); **≠** the Apple Intelligence avatar uses Apple's logo, which can't be used on Windows; the on-device model gets its own mark. *Done except the on-device model's mark (Phase 6).*
+- [x] Toolbar: hide or show the chat list (sidebar) and the AIs beside the chat (panel).
 
 ## 19. Permission requests
 
-- [ ] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**.
-- [ ] Hook installs into each app's own file keeping a `.before-editr` copy; removing takes out only EditR's entry.
-- [ ] Requests over the `permissions` pipe: submit, status polling, withdraw; nothing answered in time or EditR closed → the app asks itself (Antigravity: `ask`).
-- [ ] Request cards on top of every screen and in the tray panel: who is asking, countdown ring, the exact command (Show All for long ones), folder, **Explain** ("Explaining in plain words…", "Written by an AI. Check the exact command before you decide."), **Dismiss**, **Deny** with optional note ("Tell Name why"), **Allow**. Native: Windows notification look (Acrylic); Folio and Bloom: raised cards.
-- [ ] Dismissed requests become a red badge beside that AI in the chat and in titles; click to Allow, Deny or Dismiss.
-- [ ] Explain runs the AI apps with no tools in an empty folder and `EDITR_EXPLAINING` set.
-- [ ] Tray icon turns into a shield while a request waits.
+- [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; until the on-device model arrives (Phase 6) that choice is explained by the AI apps.*
+- [x] Hook installs into each app's own file keeping a `.before-editr` copy; removing takes out only EditR's entry.
+- [x] Requests over the `permissions` pipe: submit, status polling, withdraw; nothing answered in time or EditR closed → the app asks itself (Antigravity: `ask`).
+- [x] Request cards on top of every screen and in the tray panel: who is asking, countdown ring, the exact command (Show All for long ones), folder, **Explain** ("Explaining in plain words…", "Written by an AI. Check the exact command before you decide."), **Dismiss**, **Deny** with optional note ("Tell Name why"), **Allow**. Native: Windows notification look (Acrylic); Folio and Bloom: raised cards.
+- [x] Dismissed requests become a red badge beside that AI in the chat and in titles; click to Allow, Deny or Dismiss.
+- [x] Explain runs the AI apps with no tools in an empty folder and `EDITR_EXPLAINING` set.
+- [x] Tray icon turns into a shield while a request waits.
 
 ## 20. Devices: phones and other computers
 
@@ -255,8 +255,8 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Settings › Devices: **Let paired phones connect** with status (Off / Starting… / On, N connected), problems shown, **Pair a Phone or Computer…**.
 - [x] Pairing sheet: QR code of `editr://pair?v=&n=&h=&p=47820&fp=&c=` (same fields as the Mac; `h` lists the PC's `.local` name, its IPv4 addresses, then VPN and Tailscale addresses and name), "Or enter this code" (8 digits, 5 minutes, 10 wrong codes close it), then "Pair “name”?" with the six-digit number from `SHA-256("editr-pair|<pc fp>|<phone fp>")`, **Pair** / **Don't Pair**.
 - [x] New phone: Can see Normal and personal, Standard detail, Suggest.
-- [~] Each phone: online, Memory changes (Read only / Suggest, for my review / Full access, no review), Can see, Approve and reject changes from this phone, Chats (Off / Read / Read and post), AI permission requests (Off / See them / See and answer), **Remove Phone…** (phone deletes its offline copy). *Done except Chats and AI permission requests, shown but off until Phase 5.*
-- [~] Every protocol method the Mac serves, with the same JSON: `hello`, `home`, `snapshot`, `notes.batch`, `notes.list`, `notes.read`, `search`, `map`, `atlas`, `memory.add`, `note.edit`, `proposals.list`, `proposals.review`, `requests.list`, `requests.answer` (ECDSA P-256 signature over `editr-answer|<id>|allow or deny|<note>`), `requests.explain`, `requests.dismiss`, `chats.list`, `chat.read`, `chat.say`, `chat.new`, `chat.mode`, `chat.members`, `chat.count`, `chat.add`, `chat.remove`, `chat.allow`, `chat.member`, `chat.lead`, `chat.onair`, `chat.close`, `saved.continue`, `saved.list`, `saved.read`, `pair`; events `device`, `requests`, `vault`, `proposals`, `chats`, `chat`, `revoked`; the `style` reply for Match my Mac. *Done for everything but chats and requests (Phase 5), which answer with empty lists or "comes in a later update"; tested by `tests/companion_e2e.rs` with a made-up phone.*
+- [x] Each phone: online, Memory changes (Read only / Suggest, for my review / Full access, no review), Can see, Approve and reject changes from this phone, Chats (Off / Read / Read and post), AI permission requests (Off / See them / See and answer), **Remove Phone…** (phone deletes its offline copy).
+- [x] Every protocol method the Mac serves, with the same JSON: `hello`, `home`, `snapshot`, `notes.batch`, `notes.list`, `notes.read`, `search`, `map`, `atlas`, `memory.add`, `note.edit`, `proposals.list`, `proposals.review`, `requests.list`, `requests.answer` (ECDSA P-256 signature over `editr-answer|<id>|allow or deny|<note>`), `requests.explain`, `requests.dismiss`, `chats.list`, `chat.read`, `chat.say`, `chat.new`, `chat.mode`, `chat.members`, `chat.count`, `chat.add`, `chat.remove`, `chat.allow`, `chat.member`, `chat.lead`, `chat.onair`, `chat.close`, `saved.continue`, `saved.list`, `saved.read`, `pair`; events `device`, `requests`, `vault`, `proposals`, `chats`, `chat`, `revoked`; the `style` reply for Match my Mac. *Tested by `tests/companion_e2e.rs` with a made-up phone; chats and requests through a stand-in for the app's side, including answers signed with the phone's key, forged and unsigned answers, and a phone limited to reading chats.*
 - [x] Every phone request runs the engine as `device:<id>`; nothing built from vault files by hand.
 - [x] `Companion\devices.json` in the same format, so a list could move between computers.
 - [~] **≠** "Match my Mac" on the phone follows the PC's style, appearance and accent; the phone's label says "Mac" until the Android app's wording changes. *Android change only with your OK.*
@@ -277,15 +277,15 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 ## 21. Tray (menu bar extra on the Mac)
 
 - [x] Settings › General: **Keep EditR in the tray** ("Closing the window keeps EditR running there"); off by default. Removing the icon from the tray isn't possible on Windows, so only the setting turns it off.
-- [~] Tray icon: shield while a permission request waits, antenna while a chat is on air (speech bubbles while an AI is writing), full tray while changes wait, otherwise the brain mark. Light and dark tray variants. **≠** monochrome Fluent glyphs instead of SF Symbols. *Light and dark brain mark, and a tooltip with the number of changes to review; the shield, antenna and full-tray icons come with the features they show.*
-- [~] Left-click opens the panel (400 px wide, up to 720 px tall, Acrylic in Native) anchored above the tray: vault name and chat status (on air, who's in, talking or listening, Stay Tuned), permission cards, a mini atlas (any of the four views, its own view setting), "Waiting for your review" (three changes with preview, Approve after looking, Reject, "See all N"), Add a memory (Add with the on-device model, Save for Later, Add Memories from Clipboard), search with copy, status line, **Open EditR**, **Copy Summary for an AI**, quit. Right-click: a small menu (Open EditR, Quit). *Done except permission cards and chat status (Phase 5) and Add with the on-device model (Phase 6). Tested: fits its content up to 720 px, grows upward from the taskbar, opens notes in the window, closes when you click elsewhere.*
-- [~] With the tray on, phones stay connected, permission requests keep coming and DreamR keeps its schedule after the window closes. *Phones stay connected (the companion lives in the app, not the window); requests and DreamR come in Phase 5.*
+- [~] Tray icon: shield while a permission request waits, antenna while a chat is on air (speech bubbles while an AI is writing), full tray while changes wait, otherwise the brain mark. Light and dark tray variants. **≠** monochrome Fluent glyphs instead of SF Symbols. *Every state is done (Fluent's Live, Chat multiple and Mail inbox all glyphs), with a tooltip giving the number of changes to review. The icons are white for a dark taskbar; the near-black mark for a light taskbar is drawn but not yet switched to.*
+- [~] Left-click opens the panel (400 px wide, up to 720 px tall, Acrylic in Native) anchored above the tray: vault name and chat status (on air, who's in, talking or listening, Stay Tuned), permission cards, a mini atlas (any of the four views, its own view setting), "Waiting for your review" (three changes with preview, Approve after looking, Reject, "See all N"), Add a memory (Add with the on-device model, Save for Later, Add Memories from Clipboard), search with copy, status line, **Open EditR**, **Copy Summary for an AI**, quit. Right-click: a small menu (Open EditR, Quit). *Done except Add with the on-device model (Phase 6). Tested: fits its content up to 720 px, grows upward from the taskbar, opens notes in the window, closes when you click elsewhere.*
+- [x] With the tray on, phones stay connected, permission requests keep coming and DreamR keeps its schedule after the window closes. *The companion, chats, requests and DreamR live in the app's Rust side, not the window.*
 
 ## 22. Settings window
 
 One window with a sidebar (190 px), 780 × 560, explanations under every option, a notice line at the bottom. Panes in order: General, Editor, Memory Folder, AI Changes, Search, Connected AIs, Devices, DreamR, Atlas. The last pane opened is remembered. Opened from the sidebar, Ctrl+, and the tray. Every setting listed in sections 4–21 above.
 
-- [x] **≠** Settings open inside the main window, with the pane list on the left and a back button, as Windows 11's own apps do, rather than in a second window. Same panes, order, explanations and notice line; the last pane is remembered. DreamR says it arrives in Phase 5.
+- [x] **≠** Settings open inside the main window, with the pane list on the left and a back button, as Windows 11's own apps do, rather than in a second window. Same panes, order, explanations and notice line; the last pane is remembered. DreamR works as on the Mac.
 
 ## 23. Menus and keyboard shortcuts
 
@@ -307,7 +307,7 @@ One window with a sidebar (190 px), 780 × 560, explanations under every option,
 ## 24. Tests and checks
 
 - [x] `scripts\verify-windows.ps1`: Rust tests, SQL resource tests, fmt and clippy with warnings as errors, MCP and Atlas smoke tests against the built `editr-engine.exe`, the web UI's type check and tests, the app build, checks that the bundled helper is byte-identical to the tested one, and zero compiler warnings. *Done: the engine checks, then the app's svelte-check (warnings fail it), Vitest, the Tauri crate's fmt, Clippy and tests, a release build without the installer, and a hash check that the engine beside the app is the one that was tested.*
-- [~] `scripts\companion-e2e.ps1`: the Windows twin of `companion-e2e.sh`: a throwaway vault and support folder, one phone pre-paired, the app started in the background, then a phone client that reads, suggests a memory, edits, chats, and answers a Claude Code request with a signed Allow and a Codex request with a signed Deny and note, plus the refusals (unsigned, forged, read-only). Runs `PhoneClient.java` when a JDK is present, so the same client tests both computers. *For now `windows/src-tauri/tests/companion_e2e.rs` does this in `cargo test` (and so in `verify-windows.ps1`): a made-up phone with its own rcgen certificate pairs (wrong code, number check), reads, suggests, gets refused when read-only, is removed and then refused. Chats and requests, and the shared `PhoneClient.java`, come with Phase 5.*
+- [~] `scripts\companion-e2e.ps1`: the Windows twin of `companion-e2e.sh`: a throwaway vault and support folder, one phone pre-paired, the app started in the background, then a phone client that reads, suggests a memory, edits, chats, and answers a Claude Code request with a signed Allow and a Codex request with a signed Deny and note, plus the refusals (unsigned, forged, read-only). Runs `PhoneClient.java` when a JDK is present, so the same client tests both computers. *For now `windows/src-tauri/tests/companion_e2e.rs` does this in `cargo test` (and so in `verify-windows.ps1`): a made-up phone with its own rcgen certificate pairs (wrong code, number check), reads, suggests, gets refused when read-only, is removed and then refused. Chats and AI permission requests (signed Allow, forged and unsigned answers refused, read-only chats) are tested against a stand-in for the app's side; the shared `PhoneClient.java` is still to add.*
 - [~] `scripts\computer-link-e2e.ps1`: the twin of `mac-link-e2e.sh`, two app instances with separate support folders linking and an AI reading both. *Covered by the same Rust test: a second companion with its own support folder links, reads, and answers a search through the `linked` pipe.*
 - [~] Named-pipe tests (wrong user refused, size limits), CNG key tests (key not exportable, signature verifies), pairing number test vectors shared with the Mac and Android tests. *Named-pipe tests done in `editr-channel` (user-only DACL and owner check, size limits, timeouts, one server per port, concurrent clients). CNG key tests (made, reopened, signs, verifies, deleted) and the pairing number are tested in `companion::identity`; vectors shared with the Mac and Android tests are still to add.*
 - [x] CI `windows-latest` job.
@@ -398,5 +398,5 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs. *Done and installed (3 Dec 2026).*
 3. **Atlas**: Orbit with momentum and direction, Canopy, Clusters, Map, List, links, Contents outline, mini atlas. *Done and tried on test data (4 Dec 2026); Organize Branches and Suggest Sections wait for Phase 6.*
 4. **Devices**: companion server with CNG keys, DNS-SD, pairing, every phone method that doesn't need chats or requests, Away from home, linking computers (see, Add, Replace, AIs reading both), `companion-e2e.ps1` and the link test. *You can try:* pairing your Android phone, and linking with your Mac. *Built and tested on test data (4 Dec 2026), and a real Android phone paired with it; linking with the Mac is next. `companion-e2e.ps1` and the link script are a Rust test for now.*
-5. **AIs EditR runs**: AI runner, Chat (Group, Council, seats, models, effort, web search, on air, invites, saved chats), permission requests and Explain, Reorganize, DreamR, Ask connected AIs, and the phone methods for chats and requests.
+5. **AIs EditR runs**: AI runner, Chat (Group, Council, seats, models, effort, web search, on air, invites, saved chats), permission requests and Explain, Reorganize, DreamR, Ask connected AIs, and the phone methods for chats and requests. *You can try:* chats and councils with your AI apps, permission requests, Reorganize and DreamR. *Built and tested on test data with stand-in AI apps (4 Dec 2026); the real Claude Code, Codex and Antigravity are next. Dictation and the on-device model wait for Phase 6.*
 6. **On-device intelligence and release**: Phi-4-mini (organizer, titles, branches, suggest sections, explain, chat member), Ollama beside LM Studio, search by meaning with a small ONNX model, Whisper dictation, organizer evaluation, installer polish, docs.

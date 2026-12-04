@@ -136,12 +136,14 @@ async fn companion_refresh(handle: AppHandle) {
 /// The main window's view of the vault, after each refresh.
 #[tauri::command]
 fn companion_sync(
+    handle: AppHandle,
     companion: State<'_, Companion>,
     chats: State<'_, ai::app::Chats>,
     context: Context,
 ) {
     chats.set_vault(context.vault_id.clone());
     companion.sync(context);
+    tray_icon(&handle);
 }
 
 /// Show a pairing code for five minutes. Turns device connections on.
@@ -379,19 +381,38 @@ fn quit(handle: AppHandle, window: tauri::WebviewWindow) {
 
 /// The tray icon: a shield while AI apps' permission requests wait, as the Mac's menu bar shows,
 /// else the logo.
-fn tray_icon(handle: &AppHandle) {
-    let waiting = handle
+/// The tray icon, as the Mac's menu bar icon: a shield while a permission request waits, on air
+/// while a chat is (speech bubbles while an AI writes in one), a full tray while changes wait for
+/// review, otherwise the logo. Set only when it changes, since chats change often.
+pub(crate) fn tray_icon(handle: &AppHandle) {
+    static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    let requests = handle
         .try_state::<std::sync::Arc<ai::permissions::Center>>()
         .is_some_and(|c| !c.pending().is_empty());
-    let bytes: &[u8] = if waiting {
-        include_bytes!("../icons/tray-shield.png")
+    let chats = handle.try_state::<ai::app::Chats>();
+    let live = chats.as_ref().is_some_and(|c| c.hub.any_live());
+    let changes = handle
+        .try_state::<Companion>()
+        .is_some_and(|c| c.changes_waiting());
+    let (state, bytes): (u8, &[u8]) = if requests {
+        (1, include_bytes!("../icons/tray-shield.png"))
+    } else if live && chats.as_ref().is_some_and(|c| c.hub.any_typing()) {
+        (2, include_bytes!("../icons/tray-writing.png"))
+    } else if live {
+        (3, include_bytes!("../icons/tray-onair.png"))
+    } else if changes {
+        (4, include_bytes!("../icons/tray-changes.png"))
     } else {
-        include_bytes!("../icons/tray-dark.png")
+        (5, include_bytes!("../icons/tray-dark.png"))
     };
-    if let (Some(tray), Ok(image)) = (
-        handle.tray_by_id("main"),
-        tauri::image::Image::from_bytes(bytes),
-    ) {
+    // Before the tray exists there's nothing to change, and nothing to remember.
+    let Some(tray) = handle.tray_by_id("main") else {
+        return;
+    };
+    if SHOWN.swap(state, Ordering::SeqCst) == state {
+        return;
+    }
+    if let Ok(image) = tauri::image::Image::from_bytes(bytes) {
         let _ = tray.set_icon(Some(image));
     }
 }

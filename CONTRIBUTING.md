@@ -47,6 +47,7 @@ npm run tauri dev
 
 - With `EDITR_SUPPORT_DIR` set, the dev app runs beside an installed EditR instead of handing over to it. Don't run `scripts\verify-windows.ps1` while it's open: the script reinstalls `node_modules` under the running Vite server.
 
+- To try chats, Reorganize and DreamR without spending real AI usage, put copies of `windows\src-tauri\target\debug\examples\fake_ai.exe` named `claude.exe`, `codex.exe` and `agy.exe` in a folder at the front of `PATH` before `npm run tauri dev` (build it with `cargo build --example fake_ai`). They answer chats, councils, reorganize and dream prompts with made-up text, and the Rust tests use them the same way. Set `EDITR_HOOKS_HOME` to a temporary folder too, so turning permission hooks on doesn't touch your real Claude Code, Codex or Antigravity settings.
 - The first time the dev app lets phones connect, Windows asks whether it may use the network; choose Allow for private networks. Tests listen on 127.0.0.1 only, so they never ask. Each support folder gets its own CNG key (named after a hash of the folder), so a test PC key never replaces the real one.
 - Keep `@tauri-apps/api` and the `@tauri-apps/plugin-*` packages on the same minor version as the `tauri` and `tauri-plugin-*` crates in `src-tauri/Cargo.lock` (pinned with `~`); `tauri build` refuses a mismatch.
 - Run tools through `npm run`, not `npx`, so nothing is downloaded behind your back.

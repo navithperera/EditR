@@ -63,6 +63,7 @@ impl Chats {
                 if let Some(companion) = target.try_state::<crate::companion::Companion>() {
                     companion.chats_changed();
                 }
+                crate::tray_icon(&target);
             }),
         );
         let vault = Arc::new(RwLock::new(None));

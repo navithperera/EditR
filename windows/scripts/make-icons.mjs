@@ -6,9 +6,11 @@
 //
 // Writes src-tauri/icons: icon.ico (16 to 256 px), the PNGs Tauri's bundler wants, and the tray
 // icons (the logo alone, white for a dark taskbar and near-black for a light one, and a shield with
-// an exclamation mark while AI apps' permission requests wait, as the Mac's menu bar shows).
+// an exclamation mark while AI apps' permission requests wait, as the Mac's menu bar shows). The
+// Mac's other menu bar states use Fluent glyphs: on air while a chat is, speech bubbles while an
+// AI writes in one, and a full tray while changes wait for review.
 import { Resvg } from "@resvg/resvg-js";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The logo on a 1024 × 1024 canvas, y down. Keep in step with scripts/make-icons.swift. */
@@ -44,6 +46,12 @@ const shield = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <path fill-rule="evenodd" fill="#FFFFFF" d="M16 1.5 L28.5 5.8 V15 C28.5 23.2 23 28.8 16 30.5 C9 28.8 3.5 23.2 3.5 15 V5.8 Z
     M14.4 7.5 H17.6 L17.1 19 H14.9 Z M16 21.2 A1.9 1.9 0 1 1 15.99 21.2 Z"/>
 </svg>`;
+
+/** A Fluent glyph in white, for a tray state. */
+function fluent(name) {
+  const svg = readFileSync(new URL(`../node_modules/@fluentui/svg-icons/icons/${name}.svg`, import.meta.url), "utf8");
+  return svg.replace("<svg ", '<svg fill="#FFFFFF" ');
+}
 
 function png(svg, px) {
   return new Resvg(svg, { fitTo: { mode: "width", value: px } }).render().asPng();
@@ -81,5 +89,8 @@ for (const [name, px] of [["32x32.png", 32], ["128x128.png", 128], ["128x128@2x.
 writeFileSync(out + "tray-dark.png", png(glyph("#FFFFFF"), 32));
 writeFileSync(out + "tray-light.png", png(glyph(background), 32));
 writeFileSync(out + "tray-shield.png", png(shield, 32));
+writeFileSync(out + "tray-onair.png", png(fluent("live_20_filled"), 32));
+writeFileSync(out + "tray-writing.png", png(fluent("chat_multiple_20_filled"), 32));
+writeFileSync(out + "tray-changes.png", png(fluent("mail_inbox_all_20_filled"), 32));
 writeFileSync(out + "logo.svg", glyph("currentColor"));
 console.log("Icons written to " + out);
