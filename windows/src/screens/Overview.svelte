@@ -7,6 +7,9 @@
   import type { Area } from "../lib/types";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import DreamMoon from "../components/ai/DreamMoon.svelte";
+  import { count } from "../lib/format";
+  import { dreamer, reorganizer } from "../lib/memoryAI.svelte";
 
   const later = "Comes with EditR's on-device AI in a later update of EditR for Windows.";
 
@@ -64,6 +67,26 @@
       </div>
     {/if}
 
+    {#if dreamer.view?.dream}
+      {@const dream = dreamer.view.dream}
+      <div class="card accented row dream">
+        <DreamMoon size={30} />
+        <span class="stack tight">
+          <strong class="t-headline">A dream is ready to review</strong>
+          <span class="t-callout">{dream.ai} suggests {count(dream.plan.changes.length, "change")}. Nothing changes until you apply them.</span>
+        </span>
+        <span class="spacer"></span>
+        <Button kind="primary" onclick={() => (dreamer.reviewing = true)}>Review…</Button>
+      </div>
+    {:else if dreamer.running}
+      <div class="card row dream">
+        <DreamMoon active size={30} />
+        <span class="t-callout">DreamR is reorganizing your memories…</span>
+        <span class="spacer"></span>
+        <span class="spinner" aria-label="Dreaming" role="status"></span>
+      </div>
+    {/if}
+
     <section class="stack">
       <h2 class="t-headline">Do more</h2>
       <div class="more">
@@ -79,7 +102,7 @@
         <Button icon="compose" onclick={() => (brain.sheet = "newNote")}>New Note</Button>
         <Button icon="chat" onclick={() => brain.go("chat")}>Start a Chat</Button>
         <Button icon="checklist" onclick={() => void brain.audit()}>Check Memories</Button>
-        <Button icon="wand" disabled title={later}>Reorganize with AI</Button>
+        <Button icon="wand" onclick={() => void reorganizer.open([])}>Reorganize with AI</Button>
         <Button
           icon="sparkle"
           title="File loose facts under categories and re-file anything filed under a date. You review every change."
@@ -157,6 +180,26 @@
   .inbox {
     gap: 12px;
     padding: 14px;
+  }
+  .dream {
+    gap: 12px;
+    padding: 14px;
+  }
+  .tight {
+    gap: 2px;
+  }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    border: 2px solid var(--secondary-container);
+    border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .more {
     display: grid;

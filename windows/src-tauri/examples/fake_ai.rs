@@ -5,7 +5,8 @@
 //!
 //! What it answers depends on the prompt: `ANSWER:<text>` answers with that text, `FAIL-NOW`
 //! fails as an app that isn't signed in, `SLOW-NOW` starts a child and waits (for timeout tests),
-//! and the MixR council's prompts get a draft, a review or a final answer.
+//! the MixR council's prompts get a draft, a review or a final answer, and Reorganize and DreamR
+//! get the first note they show back with a line added.
 use serde_json::json;
 use std::io::{Read, Write};
 
@@ -98,6 +99,20 @@ fn main() {
             .unwrap_or("")
             .trim()
             .to_owned()
+    } else if let Some(notes) = prompt
+        .find("\nThe notes:\n")
+        .or_else(|| prompt.find("\nThe notes to improve now:\n"))
+        .map(|i| &prompt[i..])
+    {
+        // Reorganize and DreamR: tidy the first note shown, adding one line.
+        let first = notes.split("=== ").nth(1).unwrap_or("");
+        let (path, raw) = first.split_once(" ===\n").unwrap_or(("", ""));
+        let raw = raw.split("\n\n=== ").next().unwrap_or("").trim_end();
+        json!({
+            "summary": format!("{name} tidied {path}."),
+            "notes": [{"path": path, "content": format!("{raw}\n- Tidied by {name}.\n")}],
+        })
+        .to_string()
     } else if prompt.contains("end with one line of JSON") {
         format!(
             "{name} would add a source.\n{{\"score\": 4, \"challenge\": false, \"ready\": true}}"

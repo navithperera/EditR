@@ -7,6 +7,7 @@
   import { quit, quitCancel, tray } from "./lib/bridge";
   import { chats } from "./lib/chats.svelte";
   import { permissions } from "./lib/permissions.svelte";
+  import { dreamer, followMemoryAI, reorganizer } from "./lib/memoryAI.svelte";
   import PermissionCards from "./components/permissions/PermissionCards.svelte";
   import { count } from "./lib/format";
   import type { IconName } from "./lib/icons";
@@ -37,6 +38,8 @@
   import NameSheet from "./sheets/NameSheet.svelte";
   import RecoverDraft from "./sheets/RecoverDraft.svelte";
   import SearchPalette from "./sheets/SearchPalette.svelte";
+  import DreamReview from "./sheets/DreamReview.svelte";
+  import ReorganizeSheet from "./sheets/ReorganizeSheet.svelte";
 
   look.apply(true);
 
@@ -102,12 +105,17 @@
     { label: "Quick Search", shortcut: "Ctrl+K", icon: "search", action: () => (brain.sheet = "search") },
     { label: "Share with Other AIs", shortcut: "Ctrl+Shift+B", icon: "share", action: () => (brain.sheet = "bridge") },
     { label: "Tidy Up Notes", icon: "sparkle", action: () => void brain.tidyUp() },
-    { label: "Dream Now", icon: "moon", disabled: true, action: () => {} },
-    { label: "Review Dream…", icon: "moon", disabled: true, action: () => {} },
-    { label: "Reorganize with AI…", shortcut: "Ctrl+Shift+R", icon: "wand", disabled: true, action: () => {} },
+    { label: "Dream Now", icon: "moon", disabled: dreamer.running, action: () => dreamer.start() },
+    { label: "Review Dream…", icon: "moonFill", disabled: !dreamer.view?.dream, action: () => (dreamer.reviewing = true) },
+    { label: "Reorganize with AI…", shortcut: "Ctrl+Shift+R", icon: "wand", action: () => reorganizeSelection() },
     "separator",
     { label: "Sync Now", icon: "timeline", action: () => void brain.refresh() },
   ]);
+
+  /** Reorganize, with the open note chosen. */
+  function reorganizeSelection() {
+    void reorganizer.open(note ? [note.path] : []);
+  }
 
   function go(area: Area) {
     brain.go(area);
@@ -134,6 +142,7 @@
       await brain.start();
       await chats.follow();
       await permissions.follow();
+      await followMemoryAI();
       started = true;
       // Shown once the first frame is drawn in the right look, so the window doesn't flash.
       requestAnimationFrame(() => void getCurrentWindow().show());
@@ -157,6 +166,7 @@
     if (key === "n" && !event.shiftKey) brain.sheet = "newNote";
     else if (key === "k" && !event.shiftKey) brain.sheet = "search";
     else if (key === "b" && event.shiftKey) brain.sheet = "bridge";
+    else if (key === "r" && event.shiftKey && !reorganizer.shown && !dreamer.reviewing) reorganizeSelection();
     else return;
     event.preventDefault();
   }
@@ -316,6 +326,12 @@
   <BridgeView />
 {:else if brain.sheet === "audit"}
   <AuditView />
+{/if}
+
+{#if reorganizer.shown}
+  <ReorganizeSheet />
+{:else if dreamer.reviewing}
+  <DreamReview />
 {/if}
 
 {#if brain.recovering}

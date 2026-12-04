@@ -6,6 +6,7 @@
   import { brain, NoteDocument } from "../lib/brain.svelte";
   import { engine, message } from "../lib/bridge";
   import { when } from "../lib/format";
+  import { reorganizer } from "../lib/memoryAI.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import type { NoteRow } from "../lib/types";
   import Button from "../components/Button.svelte";
@@ -37,7 +38,7 @@
   const chips = $derived([doc.meta.status, doc.meta.confidence, ...(doc.meta.tags ?? []), ...(doc.meta.sources ?? [])].filter(Boolean));
   const items: MenuItem[] = $derived([
     { label: "Rename…", icon: "rename", action: () => (brain.sheet = "rename") },
-    { label: "Reorganize with AI…", icon: "wand", disabled: true, action: () => {} },
+    { label: "Reorganize with AI…", icon: "wand", action: () => void reorganizer.open([note.path]) },
     { label: "Show File in File Explorer", icon: "folderOpen", action: () => reveal() },
     ...(doc.rejection ? [{ label: "Recover Unsaved Draft…", icon: "warning" as const, action: () => (brain.recovering = doc) }] : []),
     "separator",

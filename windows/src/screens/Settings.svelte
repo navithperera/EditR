@@ -13,7 +13,7 @@
   import EditorSettings from "./settings/EditorSettings.svelte";
   import FolderSettings from "./settings/FolderSettings.svelte";
   import GeneralSettings from "./settings/GeneralSettings.svelte";
-  import Later from "./settings/Later.svelte";
+  import DreamSettings from "./settings/DreamSettings.svelte";
   import SearchSettings from "./settings/SearchSettings.svelte";
 
   const panes: { id: string; title: string; icon: IconName }[] = [
@@ -79,10 +79,7 @@
       {:else if pane.id === "phones"}
         <DevicesSettings />
       {:else if pane.id === "dreamr"}
-        <Later
-          title="DreamR comes in phase 5"
-          detail="DreamR reorganizes your memories while you're away, with the AI you choose. It arrives with the AIs EditR runs, in phase 5."
-        />
+        <DreamSettings />
       {:else}
         <AtlasSettings />
       {/if}

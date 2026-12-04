@@ -4,10 +4,12 @@
 //! closed; the window shows its state and sends the owner's actions.
 pub mod app;
 pub mod council;
+pub mod dreamr;
 pub mod hub;
 mod job;
 pub mod lmstudio;
 pub mod permissions;
+pub mod reorganize;
 pub mod room;
 pub mod setup;
 pub mod tools;

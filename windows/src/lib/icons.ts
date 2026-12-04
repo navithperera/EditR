@@ -105,7 +105,19 @@ import reorder from "@fluentui/svg-icons/icons/re_order_dots_vertical_20_regular
 import hand from "@fluentui/svg-icons/icons/hand_right_20_filled.svg?raw";
 import shieldAlert from "@fluentui/svg-icons/icons/shield_error_20_filled.svg?raw";
 import folder from "@fluentui/svg-icons/icons/folder_20_regular.svg?raw";
+import undo from "@fluentui/svg-icons/icons/arrow_undo_20_regular.svg?raw";
+import map from "@fluentui/svg-icons/icons/map_20_regular.svg?raw";
+import merge from "@fluentui/svg-icons/icons/merge_20_regular.svg?raw";
+import moonFill from "@fluentui/svg-icons/icons/weather_moon_20_filled.svg?raw";
+import doneFill from "@fluentui/svg-icons/icons/checkmark_circle_20_filled.svg?raw";
+import comment from "@fluentui/svg-icons/icons/comment_20_regular.svg?raw";
 export const icons = {
+  undo,
+  map,
+  merge,
+  moonFill,
+  doneFill,
+  comment,
   hand,
   shieldAlert,
   folder,

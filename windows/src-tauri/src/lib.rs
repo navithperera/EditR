@@ -559,7 +559,23 @@ pub fn run() {
             ai::app::permission_answer,
             ai::app::permission_dismiss,
             ai::app::permission_explain,
-            ai::app::permissions_configure
+            ai::app::permissions_configure,
+            ai::reorganize::reorganize_view,
+            ai::reorganize::reorganize_prepare,
+            ai::reorganize::reorganize_backups,
+            ai::reorganize::reorganize_set,
+            ai::reorganize::reorganize_open,
+            ai::reorganize::reorganize_start,
+            ai::reorganize::reorganize_cancel,
+            ai::reorganize::reorganize_apply,
+            ai::reorganize::reorganize_revert,
+            ai::reorganize::reorganize_keep,
+            ai::dreamr::dreamr_view,
+            ai::dreamr::dreamr_set,
+            ai::dreamr::dreamr_start,
+            ai::dreamr::dreamr_stop,
+            ai::dreamr::dreamr_discard,
+            ai::dreamr::dreamr_apply
         ])
         .setup(|app| {
             let handle = app.handle();
@@ -586,6 +602,14 @@ pub fn run() {
             // Chats and the AIs EditR runs, found in the background.
             let chats = ai::app::Chats::start(handle, &settings, state.engine.clone());
             handle.manage(chats);
+            // Reorganize with AI and DreamR, whose scheduled dreams run while EditR is open or in
+            // the tray.
+            handle.manage(std::sync::Arc::new(ai::reorganize::Reorganize::new(
+                handle, &settings,
+            )));
+            let dreamr = ai::dreamr::DreamR::new(handle, &settings, &state.support);
+            dreamr.start_schedule();
+            handle.manage(dreamr);
             let finder = handle.clone();
             tauri::async_runtime::spawn(async move {
                 finder.state::<ai::app::Chats>().discover().await;

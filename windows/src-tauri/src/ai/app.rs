@@ -19,6 +19,7 @@ pub struct Chats {
     /// Settings › Connected AIs › Start new chats on air.
     starts_on_air: AtomicBool,
     handle: AppHandle,
+    engine: PathBuf,
 }
 
 /// Saves chats through `editr-engine chats save`, into the memory folder the window has open.
@@ -61,12 +62,13 @@ impl Chats {
             }),
         );
         let vault = Arc::new(RwLock::new(None));
-        *shared.saver.write().unwrap() = Some(saver(handle.clone(), engine, vault.clone()));
+        *shared.saver.write().unwrap() = Some(saver(handle.clone(), engine.clone(), vault.clone()));
         let chats = Chats {
             hub: Hub::new(shared),
             vault,
             starts_on_air: AtomicBool::new(false),
             handle: handle.clone(),
+            engine,
         };
         chats.settings_changed(settings);
         chats
@@ -87,6 +89,30 @@ impl Chats {
 
     pub fn set_vault(&self, id: Option<String>) {
         *self.vault.write().unwrap() = id;
+    }
+
+    /// Whether the window has a memory folder open.
+    pub fn has_vault(&self) -> bool {
+        self.vault.read().unwrap().is_some()
+    }
+
+    /// Run an engine command on the memory folder the window has open (Reorganize, DreamR).
+    pub async fn engine(
+        &self,
+        mut args: Vec<String>,
+        input: Option<String>,
+    ) -> Result<Value, String> {
+        let vault = self
+            .vault
+            .read()
+            .unwrap()
+            .clone()
+            .ok_or("Open a memory folder first.")?;
+        args.extend(["--vault-id".to_owned(), vault]);
+        let engine = self.engine.clone();
+        tokio::task::spawn_blocking(move || crate::engine::run(&engine, &args, input.as_deref()))
+            .await
+            .map_err(|e| e.to_string())?
     }
 
     pub fn starts_on_air(&self) -> bool {
