@@ -13,6 +13,7 @@ pub mod dnssd;
 pub mod identity;
 pub mod links;
 pub mod net;
+pub mod phone;
 
 use crate::engine;
 use devices::Device;
@@ -25,8 +26,8 @@ use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
@@ -94,6 +95,10 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     next_session: AtomicU64,
     pub(crate) links: links::Links,
+    /// The app's chats and permission requests, once it has started them.
+    bridge: RwLock<Option<Arc<dyn phone::Bridge>>>,
+    /// A chat change is waiting to settle before phones hear of it.
+    chats_pending: AtomicBool,
 }
 
 #[derive(Default)]
@@ -128,6 +133,8 @@ struct Session {
     fingerprint: String,
     device: Option<String>,
     out: mpsc::UnboundedSender<Out>,
+    /// The newest post sent to this session, by chat.
+    sent: HashMap<String, u64>,
 }
 
 enum Out {
@@ -185,6 +192,8 @@ impl Companion {
                 ..State::default()
             }),
             next_session: AtomicU64::new(1),
+            bridge: RwLock::new(None),
+            chats_pending: AtomicBool::new(false),
         });
         Companion {
             inner,
@@ -304,7 +313,28 @@ impl Companion {
 
     /// Change what a device may do.
     pub fn update(&self, id: &str, changes: Option<String>, approve: Option<bool>) {
-        self.inner.update(id, changes, approve);
+        self.inner.update(id, changes, approve, None, None);
+    }
+
+    /// Change what a phone may do with chats (off, read, post) and AI permission requests (off,
+    /// see, answer).
+    pub fn set_modes(&self, id: &str, chat: Option<String>, requests: Option<String>) {
+        self.inner.update(id, None, None, chat, requests);
+    }
+
+    /// Hand the server the app's chats and permission requests.
+    pub fn set_bridge(&self, bridge: Arc<dyn phone::Bridge>) {
+        *self.inner.bridge.write().unwrap() = Some(bridge);
+    }
+
+    /// The waiting permission requests changed: tell the phones that may see them.
+    pub fn requests_changed(&self) {
+        self.inner.requests_changed();
+    }
+
+    /// A chat changed: phones hear the list and new posts once changes settle.
+    pub fn chats_changed(&self) {
+        self.inner.chats_changed();
     }
 
     /// Set a device's access level.
@@ -611,6 +641,7 @@ impl Inner {
                 fingerprint,
                 device,
                 out,
+                sent: HashMap::new(),
             },
         );
         drop(state);
@@ -904,7 +935,7 @@ impl Inner {
         let inner = self.clone();
         self.handle.spawn(async move {
             match inner
-                .answer(&method, &params, &device, cap.as_deref())
+                .answer(&method, &params, &device, cap.as_deref(), session)
                 .await
             {
                 Ok(result) => inner.reply(session, &id, result),
@@ -952,26 +983,36 @@ impl Inner {
         p: &Value,
         device: &Device,
         cap: Option<&str>,
+        session: u64,
     ) -> Answer {
+        if let Some(answer) = self.phone(method, p, device, session).await {
+            return answer;
+        }
         let text = |key: &str| p[key].as_str().map(str::to_string);
         match method {
             "hello" => {
                 // The phone sends the name its owner gave it, such as "Galaxy S23"; keep the list current.
                 if let Some(name) = text("name").map(|n| n.trim().to_string())
-                    && !name.is_empty() && name != device.name {
-                        let mut state = self.state.lock().unwrap();
-                        if let Some(d) = state.devices.iter_mut().find(|d| d.id == device.id) {
-                            d.name = name.chars().take(60).collect();
-                            let _ = devices::save(&self.support, "devices.json", &state.devices);
-                        }
-                        drop(state);
-                        (self.notify)(Notice::Changed);
+                    && !name.is_empty()
+                    && name != device.name
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if let Some(d) = state.devices.iter_mut().find(|d| d.id == device.id) {
+                        d.name = name.chars().take(60).collect();
+                        let _ = devices::save(&self.support, "devices.json", &state.devices);
                     }
+                    drop(state);
+                    (self.notify)(Notice::Changed);
+                }
                 // Every address the phone may use, so it learns new ones, such as Tailscale's.
                 let me = self.clone();
                 let _ = tokio::task::spawn_blocking(move || me.refresh_network()).await;
                 let state = self.state.lock().unwrap();
-                let current = state.devices.iter().find(|d| d.id == device.id).unwrap_or(device);
+                let current = state
+                    .devices
+                    .iter()
+                    .find(|d| d.id == device.id)
+                    .unwrap_or(device);
                 Ok(json!({
                     "protocol": PROTOCOL, "mac": self.name, "vault": state.context.vault_name,
                     "device": devices::settings(current, Some(level(&state.context, current))),
@@ -979,7 +1020,9 @@ impl Inner {
                 }))
             }
             "home" => {
-                let notes = self.as_device(&["notes", "list"], device, cap, None).await?;
+                let notes = self
+                    .as_device(&["notes", "list"], device, cap, None)
+                    .await?;
                 let mut counts = Map::new();
                 for note in notes.as_array().into_iter().flatten() {
                     if let Some(t) = note["type"].as_str() {
@@ -988,9 +1031,10 @@ impl Inner {
                     }
                 }
                 let context = self.state.lock().unwrap().context.clone();
+                let (requests, chats) = self.counts(device);
                 Ok(json!({
                     "notes": counts, "proposals": context.proposals, "conflicts": context.conflicts,
-                    "requests": 0, "chats": 0, "vault": context.vault_name,
+                    "requests": requests, "chats": chats, "vault": context.vault_name,
                 }))
             }
             "snapshot" => {
@@ -1000,8 +1044,9 @@ impl Inner {
                     let context = self.state.lock().unwrap().context.clone();
                     o.insert("proposals".into(), json!(context.proposals));
                     o.insert("conflicts".into(), json!(context.conflicts));
-                    o.insert("requests".into(), json!(0));
-                    o.insert("chats".into(), json!(0));
+                    let (requests, chats) = self.counts(device);
+                    o.insert("requests".into(), json!(requests));
+                    o.insert("chats".into(), json!(chats));
                     o.insert("vault".into(), json!(context.vault_name));
                 }
                 Ok(snap)
@@ -1055,15 +1100,21 @@ impl Inner {
             "map" => self.as_device(&["map", "read"], device, cap, None).await,
             "atlas" => {
                 // Links and topic sections for the phone's Atlas views, filtered to what it may see.
-                let links = self.as_device(&["atlas", "links"], device, cap, None).await?;
-                let sections = self.as_device(&["atlas", "sections"], device, cap, None).await?;
+                let links = self
+                    .as_device(&["atlas", "links"], device, cap, None)
+                    .await?;
+                let sections = self
+                    .as_device(&["atlas", "sections"], device, cap, None)
+                    .await?;
                 Ok(json!({"links": links, "sections": sections}))
             }
             "memory.add" => {
                 if device.changes == "read" {
                     return Err("This phone can read memories only. Change that on your PC in Settings › Devices.".into());
                 }
-                let claim = text("claim").map(|c| c.trim().to_string()).unwrap_or_default();
+                let claim = text("claim")
+                    .map(|c| c.trim().to_string())
+                    .unwrap_or_default();
                 if claim.is_empty() {
                     return Err("Write the memory first.".into());
                 }
@@ -1075,7 +1126,15 @@ impl Inner {
                 .to_string();
                 self.write(
                     device,
-                    &["reconcile", "--source-ai", "phone", "--facts", &fact, "--review", "true"],
+                    &[
+                        "reconcile",
+                        "--source-ai",
+                        "phone",
+                        "--facts",
+                        &fact,
+                        "--review",
+                        "true",
+                    ],
                     None,
                 )
                 .await
@@ -1090,8 +1149,15 @@ impl Inner {
                 let reason = format!("Edited on {}", device.name);
                 let base = text("base");
                 let mut args = vec![
-                    "upsert", "--target-path", &path, "--source-ai", "phone", "--reason", &reason,
-                    "--review", "true",
+                    "upsert",
+                    "--target-path",
+                    &path,
+                    "--source-ai",
+                    "phone",
+                    "--reason",
+                    &reason,
+                    "--review",
+                    "true",
                 ];
                 if let Some(b) = &base {
                     args.extend(["--base-sha256", b]);
@@ -1100,7 +1166,9 @@ impl Inner {
                 self.write(device, &args, Some(content)).await
             }
             "proposals.list" => {
-                let all = self.as_device(&["proposals", "list"], device, cap, None).await?;
+                let all = self
+                    .as_device(&["proposals", "list"], device, cap, None)
+                    .await?;
                 let shown: Vec<Value> = all
                     .as_array()
                     .into_iter()
@@ -1128,11 +1196,6 @@ impl Inner {
                 (self.notify)(Notice::Vault);
                 result
             }
-            // Answering AI apps' permission requests and chats come with Phase 5 on Windows.
-            "requests.list" | "chats.list" => Ok(json!([])),
-            "requests.answer" | "requests.explain" | "requests.dismiss" => Err(
-                "Answering AI apps' requests from a phone comes in a later update of EditR for Windows.".into(),
-            ),
             "saved.list" => {
                 if device.chat == "off" {
                     return Ok(json!([]));
@@ -1142,13 +1205,17 @@ impl Inner {
                 self.run(args, None).await
             }
             "saved.read" => {
-                let id = text("id").filter(|_| device.chat != "off").ok_or("Choose a chat.")?;
-                let mut args = vec!["chats".to_string(), "read".to_string(), "--id".to_string(), id];
+                let id = text("id")
+                    .filter(|_| device.chat != "off")
+                    .ok_or("Choose a chat.")?;
+                let mut args = vec![
+                    "chats".to_string(),
+                    "read".to_string(),
+                    "--id".to_string(),
+                    id,
+                ];
                 args.extend(self.guard());
                 self.run(args, None).await
-            }
-            m if m.starts_with("chat.") || m == "saved.continue" => {
-                Err("Chats with your PC's AIs come in a later update of EditR for Windows.".into())
             }
             _ => Err(format!(
                 "This version of EditR on your PC doesn't know “{method}”. Update EditR on your PC."
@@ -1388,7 +1455,14 @@ impl Inner {
 
     // MARK: Owner's settings
 
-    fn update(&self, id: &str, changes: Option<String>, approve: Option<bool>) {
+    fn update(
+        &self,
+        id: &str,
+        changes: Option<String>,
+        approve: Option<bool>,
+        chat: Option<String>,
+        requests: Option<String>,
+    ) {
         {
             let mut state = self.state.lock().unwrap();
             let Some(d) = state.devices.iter_mut().find(|d| d.id == id) else {
@@ -1400,9 +1474,20 @@ impl Inner {
             if let Some(a) = approve {
                 d.approve = a;
             }
+            // Another computer neither chats nor answers requests.
+            if !d.is_computer() {
+                if let Some(c) = chat.filter(|c| ["off", "read", "post"].contains(&c.as_str())) {
+                    d.chat = c;
+                }
+                if let Some(r) = requests.filter(|r| ["off", "see", "answer"].contains(&r.as_str()))
+                {
+                    d.requests = r;
+                }
+            }
             let _ = devices::save(&self.support, "devices.json", &state.devices);
         }
         self.send_settings(id);
+        self.broadcast("requests", |d| (d.id == id).then(|| self.requests_for(d)));
         (self.notify)(Notice::Changed);
     }
 

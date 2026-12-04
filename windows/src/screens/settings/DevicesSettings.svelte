@@ -53,6 +53,7 @@
           ? "Memories added or edited on this phone are saved at once, without review. Each change still shows in History."
           : "Memories added or edited on this phone wait in the Review Queue for you.",
     ];
+    if (d.requests === "answer") parts.push("Allow and Deny from the phone need its fingerprint or face.");
     return parts.join(" ");
   }
 
@@ -193,15 +194,20 @@
         checked={d.approve}
         onchange={(on) => void devices.run(() => companion.device(d.id, null, on))}
       />
-      <Labeled title="Chats" detail="Chats with your PC's AIs come in phase 5.">
-        <select class="field" aria-label="Chats on {d.name}" disabled value={d.chat}>
+      <Labeled title="Chats">
+        <select class="field" aria-label="Chats on {d.name}" value={d.chat} onchange={(e) => void devices.run(() => companion.modes(d.id, e.currentTarget.value, null))}>
           <option value="off">Off</option>
           <option value="read">Read</option>
           <option value="post">Read and post</option>
         </select>
       </Labeled>
-      <Labeled title="AI permission requests" detail="Answering AI apps' requests comes in phase 5.">
-        <select class="field" aria-label="AI permission requests on {d.name}" disabled value={d.requests}>
+      <Labeled title="AI permission requests">
+        <select
+          class="field"
+          aria-label="AI permission requests on {d.name}"
+          value={d.requests}
+          onchange={(e) => void devices.run(() => companion.modes(d.id, null, e.currentTarget.value))}
+        >
           <option value="off">Off</option>
           <option value="see">See them</option>
           <option value="answer">See and answer</option>

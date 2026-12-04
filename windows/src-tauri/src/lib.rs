@@ -173,6 +173,17 @@ fn companion_device(
     companion.update(&id, changes, approve);
 }
 
+/// Change what a phone may do with chats and AI permission requests.
+#[tauri::command]
+fn companion_modes(
+    companion: State<'_, Companion>,
+    id: String,
+    chat: Option<String>,
+    requests: Option<String>,
+) {
+    companion.set_modes(&id, chat, requests);
+}
+
 #[tauri::command]
 async fn companion_level(
     companion: State<'_, Companion>,
@@ -542,6 +553,7 @@ pub fn run() {
             companion_pair_end,
             companion_pair_confirm,
             companion_device,
+            companion_modes,
             companion_level,
             companion_remove,
             link_pair,
@@ -552,6 +564,7 @@ pub fn run() {
             link_share,
             ai::app::chats_list,
             ai::app::chat_show,
+            ai::app::chat_status,
             ai::app::chat_action,
             ai::app::ai_setup,
             ai::app::ai_setup_change,
@@ -620,6 +633,9 @@ pub fn run() {
                 ai::permissions::Notice::Changed => {
                     let _ = target.emit("permissions-changed", ());
                     tray_icon(&target);
+                    if let Some(companion) = target.try_state::<Companion>() {
+                        companion.requests_changed();
+                    }
                 }
                 ai::permissions::Notice::Submitted(id) => {
                     if let Some(main) = target.get_webview_window("main") {
@@ -637,6 +653,12 @@ pub fn run() {
             handle.manage(center);
             let enabled = settings.get("companionEnabled") == Some(&Value::Bool(true));
             handle.manage(companion);
+            // Phones reach the chats and the permission requests through the server.
+            handle
+                .state::<Companion>()
+                .set_bridge(std::sync::Arc::new(ai::phone::Phone {
+                    handle: handle.clone(),
+                }));
             if enabled {
                 handle.state::<Companion>().set_enabled(true);
             }

@@ -85,6 +85,8 @@ import openWindow from "@fluentui/svg-icons/icons/window_new_20_regular.svg?raw"
 
 import onAir from "@fluentui/svg-icons/icons/live_20_regular.svg?raw";
 import offAir from "@fluentui/svg-icons/icons/live_off_20_regular.svg?raw";
+import listening from "@fluentui/svg-icons/icons/headphones_20_regular.svg?raw";
+import talking from "@fluentui/svg-icons/icons/comment_multiple_20_filled.svg?raw";
 import council from "@fluentui/svg-icons/icons/grid_dots_20_regular.svg?raw";
 import crown from "@fluentui/svg-icons/icons/crown_20_filled.svg?raw";
 import send from "@fluentui/svg-icons/icons/arrow_circle_up_20_filled.svg?raw";
@@ -123,6 +125,8 @@ export const icons = {
   folder,
   onAir,
   offAir,
+  listening,
+  talking,
   council,
   crown,
   send,

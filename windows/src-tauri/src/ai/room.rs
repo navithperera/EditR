@@ -1563,6 +1563,10 @@ impl Room {
 
     // MARK: What the window and phones see
 
+    /// Stay Tuned: AIs keep listening for new messages.
+    pub fn stay_tuned(&self) -> bool {
+        self.state.lock().unwrap().stay_tuned
+    }
     pub fn live(&self) -> bool {
         self.state.lock().unwrap().live
     }

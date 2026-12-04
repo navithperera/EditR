@@ -12,6 +12,7 @@
   import Icon from "./components/Icon.svelte";
   import MiniAtlas from "./components/atlas/MiniAtlas.svelte";
   import PermissionCards from "./components/permissions/PermissionCards.svelte";
+  import TrayChat from "./components/chat/TrayChat.svelte";
   import { permissions } from "./lib/permissions.svelte";
 
   look.apply(true);
@@ -106,7 +107,7 @@
   <div class="row">
     <h1 class="t-headline">{brain.vault?.name ?? "EditR"}</h1>
     <span class="spacer"></span>
-    <span class="row t-caption secondary" title="Chats arrive in phase 5 of EditR for Windows">WavR off</span>
+    <TrayChat />
   </div>
 
   <PermissionCards compact />

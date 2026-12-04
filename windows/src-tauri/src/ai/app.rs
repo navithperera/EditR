@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct Chats {
     pub hub: Hub,
@@ -59,6 +59,10 @@ impl Chats {
             tauri::async_runtime::handle().inner().clone(),
             Arc::new(move |id: &str| {
                 let _ = target.emit("chat-changed", id);
+                // Phones hear it too, once changes settle.
+                if let Some(companion) = target.try_state::<crate::companion::Companion>() {
+                    companion.chats_changed();
+                }
             }),
         );
         let vault = Arc::new(RwLock::new(None));
@@ -185,6 +189,27 @@ pub fn chats_list(chats: State<'_, Chats>) -> Value {
     })
 }
 
+/// What the tray panel shows, as the Mac's menu bar panel does: the chat on air (the one shown,
+/// else any) with who is in it, or that WavR is off.
+#[tauri::command]
+pub fn chat_status(chats: State<'_, Chats>) -> Value {
+    let shown = chats.hub.shown();
+    let room = if shown.on_air() {
+        Some(shown)
+    } else {
+        chats.hub.rooms().into_iter().find(|r| r.on_air())
+    };
+    let Some(room) = room else {
+        return json!({"onAir": false});
+    };
+    let people: Vec<Value> = room
+        .people()
+        .into_iter()
+        .filter(|p| p["name"] != super::room::OWNER)
+        .collect();
+    json!({"onAir": true, "chat": room.id, "people": people, "stayTuned": room.stay_tuned()})
+}
+
 /// One chat as the window shows it: its posts and council, and its AIs beside it.
 #[tauri::command]
 pub fn chat_show(chats: State<'_, Chats>, id: Option<String>) -> Result<Value, String> {
@@ -204,105 +229,121 @@ pub async fn chat_action(
     action: String,
     params: Value,
 ) -> Result<Value, String> {
-    let hub = &chats.hub;
-    match action.as_str() {
-        "open" => {
-            let room = hub.open();
+    chats.act(id.as_deref(), &action, &params).await
+}
+
+impl Chats {
+    /// What the window and phones do in a chat (`chat_action`).
+    pub async fn act(
+        &self,
+        id: Option<&str>,
+        action: &str,
+        params: &Value,
+    ) -> Result<Value, String> {
+        let chats = self;
+        let params = params.clone();
+        let id = id.map(str::to_owned);
+        let action = action.to_owned();
+        let hub = &chats.hub;
+        match action.as_str() {
+            "open" => {
+                let room = hub.open();
+                chats.ensure_live(&room);
+                return Ok(json!(room.id));
+            }
+            "resume" => {
+                let room = hub.resume(&params["chat"], chats.starts_on_air());
+                return Ok(json!(room.id));
+            }
+            "select" => {
+                hub.select(id.as_deref().unwrap_or(""));
+                return Ok(Value::Null);
+            }
+            "close" => {
+                hub.close(id.as_deref().unwrap_or(""));
+                return Ok(Value::Null);
+            }
+            _ => {}
+        }
+        let room = chats.room(id.as_deref())?;
+        if !room.live() && action != "end" {
             chats.ensure_live(&room);
-            return Ok(json!(room.id));
         }
-        "resume" => {
-            let room = hub.resume(&params["chat"], chats.starts_on_air());
-            return Ok(json!(room.id));
-        }
-        "select" => {
-            hub.select(id.as_deref().unwrap_or(""));
-            return Ok(Value::Null);
-        }
-        "close" => {
-            hub.close(id.as_deref().unwrap_or(""));
-            return Ok(Value::Null);
-        }
-        _ => {}
-    }
-    let room = chats.room(id.as_deref())?;
-    if !room.live() && action != "end" {
-        chats.ensure_live(&room);
-    }
-    let name = text(&params, "name");
-    match action.as_str() {
-        "say" => {
-            let message = text(&params, "text");
-            if room.council_on() {
-                if room.council_running() {
-                    return Err(
-                        "The council is still answering. Wait for it, then ask again.".into(),
+        let name = text(&params, "name");
+        match action.as_str() {
+            "say" => {
+                let message = text(&params, "text");
+                if room.council_on() {
+                    if room.council_running() {
+                        return Err(
+                            "The council is still answering. Wait for it, then ask again.".into(),
+                        );
+                    }
+                    room.ask_council(&message);
+                } else if !room.say(&message) {
+                    return Err("Couldn't post that message. It may be too long.".into());
+                }
+            }
+            "mode" => room.set_council(params["council"].as_bool().unwrap_or(false)),
+            "stop" => room.stop_council(),
+            "count" => {
+                let kind = text(&params, "kind");
+                let fresh = hub
+                    .fresh(&kind, None)
+                    .ok_or("That AI isn't available on this PC.")?;
+                let count = params["count"].as_u64().unwrap_or(0) as usize;
+                room.set_count(&kind, count, fresh);
+            }
+            "add" => {
+                let kind = text(&params, "kind");
+                let engine = hub
+                    .fresh(&kind, params["model"].as_str())
+                    .ok_or("That AI isn't available on this PC.")?;
+                room.add_seat(engine);
+            }
+            "remove" => room.remove(&name),
+            "allow" => room.allow(&name),
+            "lead" => room.lead(&name),
+            "member" => {
+                let member = room
+                    .members()
+                    .into_iter()
+                    .find(|m| m.name.to_lowercase() == name.to_lowercase())
+                    .ok_or_else(|| format!("{name} isn't in this chat any more."))?;
+                if let Some(model) = params["model"].as_str() {
+                    room.set_model(&member.name, model);
+                } else if let super::room::Engine::Command { effort, search, .. } = &member.engine {
+                    room.update(
+                        &member.name,
+                        params["effort"].as_str().unwrap_or(effort),
+                        params["search"].as_bool().unwrap_or(*search),
                     );
                 }
-                room.ask_council(&message);
-            } else if !room.say(&message) {
-                return Err("Couldn't post that message. It may be too long.".into());
             }
-        }
-        "mode" => room.set_council(params["council"].as_bool().unwrap_or(false)),
-        "stop" => room.stop_council(),
-        "count" => {
-            let kind = text(&params, "kind");
-            let fresh = hub
-                .fresh(&kind, None)
-                .ok_or("That AI isn't available on this PC.")?;
-            let count = params["count"].as_u64().unwrap_or(0) as usize;
-            room.set_count(&kind, count, fresh);
-        }
-        "add" => {
-            let kind = text(&params, "kind");
-            let engine = hub
-                .fresh(&kind, params["model"].as_str())
-                .ok_or("That AI isn't available on this PC.")?;
-            room.add_seat(engine);
-        }
-        "remove" => room.remove(&name),
-        "allow" => room.allow(&name),
-        "lead" => room.lead(&name),
-        "member" => {
-            let member = room
-                .members()
-                .into_iter()
-                .find(|m| m.name.to_lowercase() == name.to_lowercase())
-                .ok_or_else(|| format!("{name} isn't in this chat any more."))?;
-            if let Some(model) = params["model"].as_str() {
-                room.set_model(&member.name, model);
-            } else if let super::room::Engine::Command { effort, search, .. } = &member.engine {
-                room.update(
-                    &member.name,
-                    params["effort"].as_str().unwrap_or(effort),
-                    params["search"].as_bool().unwrap_or(*search),
-                );
+            "onair" => {
+                if params["on"].as_bool() == Some(true) {
+                    room.go_on_air();
+                } else {
+                    room.go_off_air();
+                }
             }
-        }
-        "onair" => {
-            if params["on"].as_bool() == Some(true) {
+            "invite" => {
                 room.go_on_air();
-            } else {
-                room.go_off_air();
+                return Ok(json!(room.invite()));
             }
+            "stayTuned" => room.set_stay_tuned(params["on"].as_bool().unwrap_or(true)),
+            "history" => room.keep_history(params["on"].as_bool().unwrap_or(true)),
+            "draft" => room.set_draft(&text(&params, "text")),
+            "dismiss" => room.dismiss_issue(),
+            "save" => {
+                room.save_as(&text(&params, "title"), &text(&params, "project"))
+                    .await?;
+            }
+            "end" => room.stop(),
+            other => return Err(format!("Unknown chat action: {other}")),
         }
-        "invite" => {
-            room.go_on_air();
-            return Ok(json!(room.invite()));
-        }
-        "stayTuned" => room.set_stay_tuned(params["on"].as_bool().unwrap_or(true)),
-        "history" => room.keep_history(params["on"].as_bool().unwrap_or(true)),
-        "draft" => room.set_draft(&text(&params, "text")),
-        "dismiss" => room.dismiss_issue(),
-        "save" => {
-            room.save_as(&text(&params, "title"), &text(&params, "project"))
-                .await?;
-        }
-        "end" => room.stop(),
-        other => return Err(format!("Unknown chat action: {other}")),
+        Ok(json!(room.id))
     }
-    Ok(json!(room.id))
 }
 
 /// Set Up AIs: the roster with names, models and efforts, the council's budget, and the AIs on

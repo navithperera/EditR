@@ -1,9 +1,11 @@
 //! End to end: a made-up phone pairs with the companion server over real TLS 1.3 and a WebSocket,
 //! reads and suggests changes through the real engine, and is refused what it may not do; then a
 //! second "computer" links to the first, reads its memories, and shares them with AIs through
-//! the `com.editr.linked` pipe. The Windows counterpart of scripts/companion-e2e.sh and
+//! the `com.editr.linked` pipe. A stand-in for the app's chats and AI permission requests checks
+//! the phone's chat methods and fingerprint-signed answers. The Windows counterpart of scripts/companion-e2e.sh and
 //! scripts/mac-link-e2e.sh. Everything lives in temporary folders, with made-up memories.
 use editr_app::companion::identity::{Identity, fingerprint, pairing_number};
+use editr_app::companion::phone::{Bridge, Reply};
 use editr_app::companion::{Companion, Context, Notice, Options};
 use futures_util::{SinkExt, StreamExt};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -182,6 +184,44 @@ fn notify() -> (editr_app::companion::Notify, Arc<Mutex<Vec<Notice>>>) {
     (Arc::new(move |n| sink.lock().unwrap().push(n)), heard)
 }
 
+/// The app's side, made up: one waiting request and one chat, recording what phones ask.
+#[derive(Default)]
+struct Stand {
+    requests: Mutex<Vec<Value>>,
+    posts: Mutex<Vec<Value>>,
+    calls: Mutex<Vec<(String, Value)>>,
+}
+
+impl Bridge for Stand {
+    fn requests(&self) -> Vec<Value> {
+        self.requests.lock().unwrap().clone()
+    }
+    fn chats(&self) -> Vec<Value> {
+        let latest = self.posts.lock().unwrap().len();
+        vec![
+            json!({"id": "c1", "title": "Kettles", "council": false, "live": true, "onAir": false,
+            "busy": false, "members": ["Claude"], "typing": [], "latest": latest}),
+        ]
+    }
+    fn chat(&self, id: &str) -> Option<(Value, Vec<Value>)> {
+        (id == "c1").then(|| (self.chats()[0].clone(), self.posts.lock().unwrap().clone()))
+    }
+    fn call(&self, method: &str, params: Value) -> Reply {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((method.to_string(), params));
+        if method == "requests.answer" {
+            self.requests.lock().unwrap().clear();
+        }
+        Box::pin(async { Ok(json!({"posted": true})) })
+    }
+}
+
+fn post(id: u64, sender: &str, message: &str) -> Value {
+    json!({"id": id, "sender": sender, "message": message, "date": "2026-01-01T00:00:00Z", "kind": "ai"})
+}
+
 async fn waiting_number(companion: &Companion) -> String {
     for _ in 0..200 {
         if let Some(n) = companion.status()["pairing"]["waiting"]["number"].as_str() {
@@ -302,7 +342,7 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         assert!(missed.unwrap_err().contains("doesn't match"));
         let keyless = phone.call("pair", json!({"code": code, "answerKey": "AA=="})).await;
         assert!(keyless.unwrap_err().contains("answer key"));
-        let answer_key = base64_point();
+        let (answer_key, signer) = answer_key();
         let id = phone
             .send("pair", json!({"code": code, "name": "Made-up Pixel", "model": "Pixel", "answerKey": answer_key}))
             .await;
@@ -344,8 +384,55 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         assert!(!mine.as_array().unwrap().is_empty());
         assert!(mine.as_array().unwrap().iter().all(|p| p["source_ai"] == "phone"));
         assert!(phone.call("proposals.review", json!({"id": "x", "approve": true})).await.unwrap_err().contains("Approving from this phone is off"));
-        assert!(phone.call("chat.say", json!({"chat": "x", "text": "hi"})).await.unwrap_err().contains("later update"));
+        assert!(phone.call("chat.read", json!({"chat": "c1"})).await.unwrap_err().contains("still starting"));
+
+        // Chats and AI permission requests, through the app's side.
+        let stand = Arc::new(Stand::default());
+        *stand.requests.lock().unwrap() = vec![json!({"id": "r1", "app": "claude", "appName": "Claude Code",
+            "tool": "Bash", "title": "Run a made-up command", "detail": "echo hi", "cwd": "C:\\made-up",
+            "received": "2026-01-01T00:00:00Z", "deadline": "2026-01-01T00:01:00Z"})];
+        *stand.posts.lock().unwrap() = vec![post(1, "You", "Hello"), post(2, "Claude", "Hi there")];
+        server.set_bridge(stand.clone());
+        let home = phone.call("home", json!({})).await.unwrap();
+        assert_eq!((home["requests"].clone(), home["chats"].clone()), (json!(1), json!(1)));
+        assert_eq!(phone.call("requests.list", json!({})).await.unwrap()[0]["id"], "r1");
+        let chats = phone.call("chats.list", json!({})).await.unwrap();
+        assert_eq!(chats[0]["title"], "Kettles");
+        let read = phone.call("chat.read", json!({"chat": "c1", "after": 1})).await.unwrap();
+        assert_eq!(read["posts"], json!([post(2, "Claude", "Hi there")]));
+        assert!(phone.call("chat.read", json!({"chat": "gone"})).await.unwrap_err().contains("closed"));
+        phone.call("chat.say", json!({"chat": "c1", "text": "Tell me about kettles"})).await.unwrap();
+        // A new post reaches the phone as an event, once.
+        stand.posts.lock().unwrap().push(post(3, "Claude", "They boil."));
+        server.chats_changed();
+        server.chats_changed();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        phone.call("hello", json!({})).await.unwrap();
+        let heard: Vec<&Value> = phone.events.iter().filter(|(e, _)| e == "chat").map(|(_, d)| d).collect();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert_eq!(heard[0]["posts"], json!([post(3, "Claude", "They boil.")]));
+        assert!(phone.events.iter().any(|(e, d)| e == "chats" && d[0]["latest"] == 3));
+        // An answer counts only when signed with the phone's key over exactly what it says.
+        let unsigned = phone.call("requests.answer", json!({"id": "r1", "allow": true, "signature": "AA=="})).await;
+        assert!(unsigned.unwrap_err().contains("fingerprint"));
+        let forged = sign(&signer, "editr-answer|r1|deny|");
+        let swapped = phone.call("requests.answer", json!({"id": "r1", "allow": true, "signature": forged})).await;
+        assert!(swapped.unwrap_err().contains("fingerprint"));
+        let signature = sign(&signer, "editr-answer|r1|allow|");
+        let answered = phone.call("requests.answer", json!({"id": "r1", "allow": true, "signature": signature})).await.unwrap();
+        assert_eq!(answered["answered"], true);
+        let again = phone.call("requests.answer", json!({"id": "r1", "allow": true, "signature": signature})).await;
+        assert!(again.unwrap_err().contains("already answered"));
+        let calls: Vec<String> = stand.calls.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
+        assert_eq!(calls, ["chat.say", "requests.answer"]);
+        // The owner limits the phone: it reads chats only, and requests are off.
+        server.set_modes(&device, Some("read".into()), Some("off".into()));
+        assert!(phone.call("chat.say", json!({"chat": "c1", "text": "hi"})).await.unwrap_err().contains("can read chats but not post"));
+        assert!(phone.call("chat.new", json!({})).await.unwrap_err().contains("can't start chats"));
         assert_eq!(phone.call("requests.list", json!({})).await.unwrap(), json!([]));
+        assert!(phone.call("requests.explain", json!({"id": "r1"})).await.is_err());
+        assert!(phone.events.iter().any(|(e, d)| e == "device" && d["chat"] == "read" && d["requests"] == "off"));
+        server.set_modes(&device, Some("post".into()), Some("answer".into()));
         assert!(phone.call("teleport", json!({})).await.unwrap_err().contains("doesn't know"));
 
         // Full access applies a phone's change at once; the phone hears its new settings.
@@ -442,13 +529,22 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
     result.unwrap();
 }
 
-/// A made-up answer key: any valid uncompressed P-256 point.
-fn base64_point() -> String {
+/// A made-up answer key, as the phone keeps it: the public point (base64) and the signing pair.
+fn answer_key() -> (String, ring::signature::EcdsaKeyPair) {
     use base64::Engine;
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
     let rng = ring::rand::SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
     let pair =
         EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap();
-    base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref())
+    let public = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+    (public, pair)
+}
+
+/// Sign as the phone does after a fingerprint or face check.
+fn sign(pair: &ring::signature::EcdsaKeyPair, message: &str) -> String {
+    use base64::Engine;
+    let rng = ring::rand::SystemRandom::new();
+    let signature = pair.sign(&rng, message.as_bytes()).unwrap();
+    base64::engine::general_purpose::STANDARD.encode(signature.as_ref())
 }

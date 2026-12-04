@@ -80,6 +80,20 @@ impl Request {
     }
 }
 
+impl Request {
+    /// As phones read it, with when it arrived and when the app stops waiting as dates.
+    pub fn phone(&self) -> Value {
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let now = Instant::now();
+        let received = unix - now.saturating_duration_since(self.received).as_secs() as i64;
+        let deadline = unix + self.deadline.saturating_duration_since(now).as_secs() as i64;
+        crate::companion::phone::request(&self.view(), received, deadline)
+    }
+}
+
 /// What happened, for the window and the tray.
 pub enum Notice {
     /// The list changed.

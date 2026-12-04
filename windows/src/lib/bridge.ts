@@ -97,6 +97,7 @@ export const companion = {
   pairEnd: () => invoke<void>("companion_pair_end"),
   pairConfirm: () => invoke<void>("companion_pair_confirm"),
   device: (id: string, changes: string | null, approve: boolean | null) => invoke<void>("companion_device", { id, changes, approve }),
+  modes: (id: string, chat: string | null, requests: string | null) => invoke<void>("companion_modes", { id, chat, requests }),
   level: (id: string, level: string) => invoke<void>("companion_level", { id, level }),
   remove: (id: string) => invoke<void>("companion_remove", { id }),
   linkPair: (host: string, name: string | null, code: string) => invoke<LinkedComputer>("link_pair", { host, name, code }),
