@@ -66,6 +66,17 @@ fn main() -> Result<(), String> {
     }
 
     let started = Instant::now();
+    let again = brain.say(
+        "You are a concise assistant.",
+        "Name three colours, comma separated.",
+        20,
+    )?;
+    println!(
+        "Loaded already, replied in {:?}: {again}",
+        started.elapsed()
+    );
+
+    let started = Instant::now();
     let schema = json!({
         "type": "object",
         "properties": {

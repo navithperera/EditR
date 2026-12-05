@@ -182,7 +182,15 @@ impl Local {
             *at = Instant::now();
             // A failed reply can leave the model unusable (a graphics card reset, say), so the
             // next request loads it afresh.
-            if reply.is_err() {
+            if let Err(error) = &reply {
+                // The card was reset or hung (DXGI_ERROR_DEVICE_REMOVED, _HUNG, _RESET): use the
+                // processor until the owner chooses again, rather than hang it each time.
+                if ["887A0005", "887A0006", "887A0007"]
+                    .iter()
+                    .any(|code| error.contains(code))
+                {
+                    *self.failed.lock().unwrap() = loaded.as_ref().and_then(|(_, _, c)| c.clone());
+                }
                 *loaded = None;
             }
             reply
@@ -198,20 +206,66 @@ impl Local {
 
 impl Brain for Local {
     fn respond(&self, instructions: &str, prompt: &str, schema: &Value) -> Result<Value, String> {
-        // Guidance only holds the reply to the schema; the model also needs to read it, with
-        // its descriptions, to know what each field means.
+        // The model reads the schema, with its descriptions, to know what each field means.
         let instructions = format!(
-            "{instructions}\n\nReply only with JSON that follows this schema:\n{}",
+            "{instructions}
+
+Reply only with JSON that follows this schema:
+{}",
             serde_json::to_string_pretty(schema).unwrap_or_default()
         );
+        // Asked plainly first: Phi-4-mini follows a schema it's shown, and holding the reply to
+        // it costs GenAI about nine seconds a question to build the grammar. Only a reply that
+        // doesn't fit is asked again, held to the schema.
+        let text = self.generate(&instructions, prompt, None, 2000)?;
+        if let Some(value) = json_reply(&text, schema) {
+            return Ok(value);
+        }
         let text = self.generate(&instructions, prompt, Some(schema), 2000)?;
-        serde_json::from_str(text.trim())
-            .map_err(|_| format!("{NAME} gave an answer EditR couldn't read."))
+        json_reply(&text, schema)
+            .ok_or_else(|| format!("{NAME} gave an answer EditR couldn't read."))
     }
     fn say(&self, instructions: &str, prompt: &str, max_tokens: usize) -> Result<String, String> {
         Ok(self
             .generate(instructions, prompt, None, max_tokens)?
             .trim()
             .to_owned())
+    }
+}
+
+/// The JSON object in a reply, when it has every field the schema requires: the reply alone, or
+/// inside a Markdown code block or other words.
+fn json_reply(text: &str, schema: &Value) -> Option<Value> {
+    let text = text.trim();
+    let value: Value = serde_json::from_str(text).ok().or_else(|| {
+        let start = text.find('{')?;
+        let end = text.rfind('}')?;
+        serde_json::from_str(text.get(start..=end)?).ok()
+    })?;
+    let object = value.as_object()?;
+    let required = schema["required"].as_array().into_iter().flatten();
+    required
+        .filter_map(Value::as_str)
+        .all(|key| object.contains_key(key))
+        .then_some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn json_replies_are_found_and_checked() {
+        let schema = json!({"type": "object", "required": ["city", "moved"]});
+        let plain = json_reply(r#"{"city": "Porto", "moved": true}"#, &schema).unwrap();
+        assert_eq!(plain["city"], "Porto");
+        let fenced = "Here it is:
+```json
+{\"city\": \"Porto\", \"moved\": false}
+```";
+        assert_eq!(json_reply(fenced, &schema).unwrap()["moved"], false);
+        assert!(json_reply(r#"{"city": "Porto"}"#, &schema).is_none());
+        assert!(json_reply("I can't tell.", &schema).is_none());
     }
 }
