@@ -1,8 +1,9 @@
 <script lang="ts">
   // Reorganize with AI, as the Mac's ReorganizeSheet: choose memories, say how to reorganize
   // them, and check the result before it's saved. The AI keeps working if the sheet is hidden;
-  // a backup reverts it for a day. Speaking the instruction comes with the on-device AI.
+  // a backup reverts it for a day. The instruction can be spoken.
   import { brain } from "../lib/brain.svelte";
+  import { dictation, withSpeech } from "../lib/dictation.svelte";
   import { count } from "../lib/format";
   import { reorganizer } from "../lib/memoryAI.svelte";
   import { until, type AIChoice, type Backup } from "../lib/reorganize";
@@ -67,7 +68,16 @@
   function setChoice(choice: AIChoice) {
     void reorganizer.set({ choice });
   }
+  function speak() {
+    const before = instruction;
+    void dictation.toggle("reorganize", (heard) => (instruction = withSpeech(before, heard)));
+  }
+  // Listening stops when the sheet closes, as on the Mac.
+  $effect(() => () => {
+    if (dictation.listening === "reorganize") void dictation.stop();
+  });
   async function start() {
+    if (dictation.listening === "reorganize") await dictation.stop();
     await reorganizer.set({ instruction });
     await reorganizer.start();
   }
@@ -143,6 +153,14 @@
                 placeholder="For example: Merge these into one note per person, with headings for work and family."
                 bind:value={instruction}
               ></textarea>
+              <div class="row">
+                <Button
+                  icon={dictation.listening === "reorganize" ? "micFill" : "mic"}
+                  title={dictation.listening === "reorganize" ? "Stop listening" : "Say how to reorganize. EditR listens on this PC until you press this again."}
+                  onclick={speak}>{dictation.listening === "reorganize" ? "Stop Listening" : "Speak"}</Button
+                >
+                {#if dictation.issueFor("reorganize")}<span class="t-caption issue">{dictation.issueFor("reorganize")}</span>{/if}
+              </div>
               <div class="row using">
                 <span class="secondary">Using</span>
                 {#if view.choice}
@@ -294,6 +312,9 @@
 {/if}
 
 <style>
+  .issue {
+    color: var(--warning, var(--danger));
+  }
   .sheet {
     display: flex;
     flex-direction: column;

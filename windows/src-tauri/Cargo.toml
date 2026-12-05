@@ -38,6 +38,8 @@ base64 = "0.23"
 editr-channel = { path = "../../rust/crates/editr-channel" }
 
 [target.'cfg(windows)'.dependencies]
+# Dictation: whisper.cpp, built from source with CMake (see CONTRIBUTING.md).
+whisper-rs = "0.16"
 windows = { version = "0.61", features = [
     "Data_Xml_Dom",
     "Foundation",
@@ -45,6 +47,8 @@ windows = { version = "0.61", features = [
     "UI_Notifications",
     "UI_ViewManagement",
     "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Media_Audio",
     "Win32_NetworkManagement_Dns",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",

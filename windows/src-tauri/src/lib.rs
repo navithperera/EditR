@@ -5,6 +5,7 @@
 pub mod ai;
 mod appearance;
 pub mod companion;
+mod dictation;
 pub mod engine;
 mod frame;
 pub mod local;
@@ -566,6 +567,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(dictation::Dictation::default())
         .invoke_handler(tauri::generate_handler![
             engine,
             engine_path,
@@ -613,6 +615,8 @@ pub fn run() {
             local::app::local_suggest_sections,
             local::app::local_title_changes,
             local::app::clipboard_text,
+            dictation::dictation_start,
+            dictation::dictation_stop,
             ai::app::chat_action,
             ai::app::ai_setup,
             ai::app::ai_setup_change,

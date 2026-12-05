@@ -5,6 +5,7 @@
   import { tick } from "svelte";
   import { budgetSummary, bytes, colourOf } from "../../lib/chat";
   import { chats, type ChatView } from "../../lib/chats.svelte";
+  import { dictation, withSpeech } from "../../lib/dictation.svelte";
   import Avatar from "../../components/chat/Avatar.svelte";
   import Bubble from "../../components/chat/Bubble.svelte";
   import CouncilMore from "../../components/chat/CouncilMore.svelte";
@@ -42,6 +43,20 @@
     draftTimer = setTimeout(() => void chats.keepDraft(id, text), 300);
     fit();
   }
+  /** Speak the message: what's heard goes after what was typed, and Enter still sends. */
+  function speak() {
+    const before = draft;
+    void dictation.toggle("chat", (heard) => {
+      draft = withSpeech(before, heard);
+      typed();
+    });
+  }
+  const hearing = $derived(dictation.listening === "chat");
+  // Stop listening when the chat is left.
+  $effect(() => () => {
+    if (dictation.listening === "chat") void dictation.stop();
+  });
+
   function fit() {
     if (!field) return;
     field.style.height = "auto";
@@ -217,6 +232,17 @@
         onkeydown={key}
       ></textarea>
       {#if tooLong}<span class="t-caption too-long">{bytes(draft)} / {view.messageLimit} bytes</span>{/if}
+      <button
+        type="button"
+        class="mic"
+        class:hearing
+        title={hearing ? "Stop listening" : "Speak your message. EditR listens on this PC until you press this again."}
+        aria-label={hearing ? "Stop listening" : "Speak"}
+        aria-pressed={hearing}
+        onclick={speak}
+      >
+        <Icon name={hearing ? "micFill" : "mic"} size={20} />
+      </button>
       {#if council.running}
         <Button kind="primary" icon="stop" title="Stop the council" onclick={() => void chats.act("stop")}>Stop</Button>
       {:else}
@@ -225,6 +251,9 @@
         </button>
       {/if}
     </div>
+    {#if dictation.issueFor("chat")}
+      <span class="t-caption issue row tight"><Icon name="warning" size={12} />{dictation.issueFor("chat")}</span>
+    {/if}
     {#if council.on && chats.setup}
       <div class="line effort-line">
         <EffortSlider budget={chats.setup.budget} onchange={(budget) => void chats.changeSetup("budget", { budget })} />
@@ -410,6 +439,23 @@
     background: none;
     color: var(--primary);
     border-radius: 999px;
+  }
+  .mic {
+    display: inline-flex;
+    padding: 6px;
+    border: none;
+    background: none;
+    color: var(--text-2);
+    border-radius: 999px;
+  }
+  .mic:hover {
+    background: var(--secondary-container);
+  }
+  .mic.hearing {
+    color: var(--danger);
+  }
+  .issue {
+    color: var(--warning, var(--danger));
   }
   .send:disabled {
     color: var(--text-2);

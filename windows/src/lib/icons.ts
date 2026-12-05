@@ -111,6 +111,8 @@ import undo from "@fluentui/svg-icons/icons/arrow_undo_20_regular.svg?raw";
 import map from "@fluentui/svg-icons/icons/map_20_regular.svg?raw";
 import merge from "@fluentui/svg-icons/icons/merge_20_regular.svg?raw";
 import moonFill from "@fluentui/svg-icons/icons/weather_moon_20_filled.svg?raw";
+import mic from "@fluentui/svg-icons/icons/mic_20_regular.svg?raw";
+import micFill from "@fluentui/svg-icons/icons/mic_20_filled.svg?raw";
 import doneFill from "@fluentui/svg-icons/icons/checkmark_circle_20_filled.svg?raw";
 import comment from "@fluentui/svg-icons/icons/comment_20_regular.svg?raw";
 export const icons = {
@@ -118,6 +120,8 @@ export const icons = {
   map,
   merge,
   moonFill,
+  mic,
+  micFill,
   doneFill,
   comment,
   hand,
