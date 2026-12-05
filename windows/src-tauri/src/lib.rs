@@ -379,11 +379,10 @@ fn quit(handle: AppHandle, window: tauri::WebviewWindow) {
     }
 }
 
-/// The tray icon: a shield while AI apps' permission requests wait, as the Mac's menu bar shows,
-/// else the logo.
 /// The tray icon, as the Mac's menu bar icon: a shield while a permission request waits, on air
 /// while a chat is (speech bubbles while an AI writes in one), a full tray while changes wait for
-/// review, otherwise the logo. Set only when it changes, since chats change often.
+/// review, otherwise the logo, drawn dark on a light taskbar. Set only when it changes, since chats
+/// change often.
 pub(crate) fn tray_icon(handle: &AppHandle) {
     static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     let requests = handle
@@ -405,6 +404,8 @@ pub(crate) fn tray_icon(handle: &AppHandle) {
     } else {
         (5, include_bytes!("../icons/tray-dark.png"))
     };
+    let light = appearance::light_taskbar();
+    let state = state | if light { 0x10 } else { 0 };
     // Before the tray exists there's nothing to change, and nothing to remember.
     let Some(tray) = handle.tray_by_id("main") else {
         return;
@@ -412,7 +413,19 @@ pub(crate) fn tray_icon(handle: &AppHandle) {
     if SHOWN.swap(state, Ordering::SeqCst) == state {
         return;
     }
-    if let Ok(image) = tauri::image::Image::from_bytes(bytes) {
+    let image = match (light, state & 0x0f) {
+        (true, 5) => tauri::image::Image::from_bytes(include_bytes!("../icons/tray-light.png")),
+        (true, _) => tauri::image::Image::from_bytes(bytes).map(|white| {
+            // The state icons are white: keep their shape, in the light logo's near-black.
+            let mut rgba = white.rgba().to_vec();
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel[..3].copy_from_slice(&[0x1c, 0x1c, 0x1c]);
+            }
+            tauri::image::Image::new_owned(rgba, white.width(), white.height())
+        }),
+        _ => tauri::image::Image::from_bytes(bytes),
+    };
+    if let Ok(image) = image {
         let _ = tray.set_icon(Some(image));
     }
 }
@@ -729,6 +742,8 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {
+            // Windows' mode changed: the taskbar may have gone light or dark.
+            ("main", WindowEvent::ThemeChanged(_)) => tray_icon(window.app_handle()),
             ("main", WindowEvent::CloseRequested { api, .. }) => {
                 // The tray panel is a hidden window, so closing the main window alone wouldn't end
                 // EditR: either keep running in the tray, or quit outright.

@@ -16,6 +16,32 @@ pub fn system_accent() -> Option<u32> {
     None
 }
 
+/// Whether the taskbar is light (Settings › Personalization › Colours › Choose your mode), so
+/// the tray icon is drawn dark to show on it.
+#[cfg(windows)]
+pub fn light_taskbar() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let mut value = 0u32;
+    let mut size = 4u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    read.is_ok() && value == 1
+}
+#[cfg(not(windows))]
+pub fn light_taskbar() -> bool {
+    false
+}
+
 /// Mica needs Windows 11 (build 22000 or later). On Windows 10 the Native style paints a plain
 /// background instead.
 pub fn mica_available() -> bool {
