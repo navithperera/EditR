@@ -150,14 +150,7 @@ impl Catalog {
             Engine::Codex => self.codex_name(&m.model),
             Engine::Gemini if m.model.is_empty() => "Gemini".into(),
             Engine::Gemini => self.gemini_name(&m.model),
-            Engine::LmStudio => m
-                .model
-                .rsplit('/')
-                .next()
-                .unwrap_or(&m.model)
-                .chars()
-                .take(28)
-                .collect(),
+            Engine::LmStudio => lmstudio::short_name(&m.model),
         }
     }
     pub fn name(&self, m: &Member) -> String {
@@ -206,11 +199,11 @@ impl Seat for CommandSeat {
 
 pub const LOCAL_SYSTEM: &str = "You are a careful, concise assistant working in a council of AIs.";
 
-/// A model served by LM Studio on this PC.
+/// A model served by LM Studio or Ollama on this PC.
 pub struct LmStudioSeat {
     pub name: String,
     pub model: String,
-    pub address: String,
+    pub servers: lmstudio::Servers,
 }
 
 impl Seat for LmStudioSeat {
@@ -219,7 +212,7 @@ impl Seat for LmStudioSeat {
     }
     fn reply(&self, prompt: String) -> Reply<'_> {
         Box::pin(
-            async move { lmstudio::chat(&self.address, &self.model, LOCAL_SYSTEM, &prompt).await },
+            async move { lmstudio::reply(&self.servers, &self.model, LOCAL_SYSTEM, &prompt).await },
         )
     }
 }
@@ -227,7 +220,7 @@ impl Seat for LmStudioSeat {
 /// The most seats one AI can have in the council.
 pub const MAX_SEATS: usize = 6;
 
-/// Whether two members are seats of the same AI: the same app, or the same LM Studio model.
+/// Whether two members are seats of the same AI: the same app, or the same local model.
 pub fn same_ai(a: &Member, b: &Member) -> bool {
     a.engine == b.engine && (a.engine != Engine::LmStudio || a.model == b.model)
 }
@@ -240,7 +233,8 @@ pub struct Setup {
     pub tools: Vec<Tool>,
     pub lm_models: Vec<String>,
     pub catalog: Catalog,
-    pub lm_address: String,
+    /// Where LM Studio and Ollama listen.
+    pub servers: lmstudio::Servers,
 }
 
 impl Setup {
@@ -258,7 +252,7 @@ impl Setup {
             tools: Vec::new(),
             lm_models: Vec::new(),
             catalog: Catalog::default(),
-            lm_address: lmstudio::ADDRESS.into(),
+            servers: lmstudio::Servers::default(),
         }
     }
 
@@ -287,7 +281,7 @@ impl Setup {
         if let Some(gemini) = found.iter().find(|t| t.kind == Kind::Gemini) {
             catalog.gemini = tools::gemini_models(gemini).await;
         }
-        let lm_models = lmstudio::models(&self.lm_address).await;
+        let lm_models = lmstudio::all_models(&self.servers).await;
         self.found(found, catalog, lm_models, codex_default);
     }
 
@@ -392,7 +386,7 @@ impl Setup {
             .map(|m| {
                 let models: Vec<Value> = match m.engine.kind() {
                     Some(kind) => self.models(kind).into_iter().map(|(slug, name)| json!({"slug": slug, "name": name})).collect(),
-                    None => self.lm_models.iter().map(|x| json!({"slug": x, "name": x})).collect(),
+                    None => self.lm_models.iter().map(|x| json!({"slug": x, "name": lmstudio::short_name(x)})).collect(),
                 };
                 json!({
                     "member": m, "id": m.id(), "name": self.name(m), "baseName": self.catalog.base_name(m),
@@ -432,7 +426,7 @@ impl Setup {
             None => Some(Arc::new(LmStudioSeat {
                 name,
                 model: m.model.clone(),
-                address: self.lm_address.clone(),
+                servers: self.servers.clone(),
             })),
         }
     }

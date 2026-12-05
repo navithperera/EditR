@@ -18,7 +18,7 @@
     choice?.council
       ? "The AIs that are on in Set Up AIs work on it together, within the council's budget. It takes longer and uses more."
       : member?.engine === "lmStudio"
-        ? "Runs in LM Studio on this PC."
+        ? `Runs in ${member.model.startsWith("ollama:") ? "Ollama" : "LM Studio"} on this PC.`
         : `EditR runs it with no tools and no access to your files; ${job}.`,
   );
   const recommendedTitle = $derived(

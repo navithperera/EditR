@@ -185,7 +185,7 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 4. **Your installed Claude Code, Codex or Gemini**: best quality, but memories leave the PC, unlike Apple Intelligence. Only with your explicit choice.
 
 - [ ] Phi-4-mini-instruct (about 2.5 GB, ONNX Runtime GenAI with DirectML), downloaded once with your OK, named "Phi-4-mini" in every place the Mac says "Apple Intelligence": filing exports, change titles, Organize Branches, Suggest Sections, explaining requests, the chat and council member, Reorganize and DreamR.
-- [ ] LM Studio and Ollama models as chat members and AI choices, as LM Studio is on the Mac (Ollama added beside it); Claude Code, Codex and Gemini as on the Mac.
+- [x] LM Studio and Ollama models as chat members and AI choices, as LM Studio is on the Mac (Ollama added beside it); Claude Code, Codex and Gemini as on the Mac.
 - [ ] On-device model status in Settings, as the Mac shows Apple Intelligence's. **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
 - [ ] With no model available, exports go to the inbox and **Organize Inbox** files them later, as the Mac does when Apple Intelligence is unavailable.
 

@@ -1355,8 +1355,8 @@ impl Room {
         };
         let result: Result<String, String> = match &member.engine {
             Engine::LmStudio { model } => {
-                let address = self.shared.setup.read().unwrap().lm_address.clone();
-                lmstudio::chat(&address, model, &persona, &prompt).await
+                let servers = self.shared.setup.read().unwrap().servers.clone();
+                lmstudio::reply(&servers, model, &persona, &prompt).await
             }
             Engine::Command { .. } => {
                 // Command-line members keep their own conversation: a new one starts with the
@@ -1530,7 +1530,7 @@ impl Room {
             Engine::LmStudio { model } => Some(Arc::new(LmStudioSeat {
                 name: m.name.clone(),
                 model: model.clone(),
-                address: setup.lm_address.clone(),
+                servers: setup.servers.clone(),
             })),
         }
     }

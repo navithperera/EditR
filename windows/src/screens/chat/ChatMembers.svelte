@@ -157,7 +157,7 @@
       {/if}
     {/each}
     {#if !m.lmStudio}
-      <p class="t-caption secondary">Start LM Studio's local server to add its models here too.</p>
+      <p class="t-caption secondary">Start LM Studio's local server or Ollama to add their models here too.</p>
     {/if}
   </section>
 

@@ -1,11 +1,77 @@
-//! LM Studio's local server, reached on this PC only (127.0.0.1:1234), as on the Mac. A small
-//! HTTP/1.1 client is enough for its two calls, so nothing else is needed for it.
+//! Local model servers, reached on this PC only: LM Studio's (127.0.0.1:1234), as on the Mac, and
+//! Ollama's (127.0.0.1:11434) beside it. Both speak the same OpenAI-style API, so a small HTTP/1.1
+//! client is enough for their two calls. Ollama's models carry the prefix `ollama:` everywhere
+//! EditR keeps a model, so one kind of member covers both servers.
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub const ADDRESS: &str = "127.0.0.1:1234";
+pub const OLLAMA: &str = "127.0.0.1:11434";
+const OLLAMA_PREFIX: &str = "ollama:";
+
+/// Where the local servers listen: LM Studio's, then Ollama's (tests use others).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Servers {
+    pub lm_studio: String,
+    pub ollama: String,
+}
+
+impl Default for Servers {
+    fn default() -> Self {
+        Servers {
+            lm_studio: ADDRESS.into(),
+            ollama: OLLAMA.into(),
+        }
+    }
+}
+
+/// Whether a model is one of Ollama's rather than LM Studio's.
+pub fn is_ollama(model: &str) -> bool {
+    model.starts_with(OLLAMA_PREFIX)
+}
+
+/// Which app serves a model, as the window names it.
+pub fn server_name(model: &str) -> &'static str {
+    if is_ollama(model) {
+        "Ollama"
+    } else {
+        "LM Studio"
+    }
+}
+
+/// A model's short name: LM Studio's without its publisher, Ollama's without `:latest`.
+pub fn short_name(model: &str) -> String {
+    let name = match model.strip_prefix(OLLAMA_PREFIX) {
+        Some(ollama) => ollama.strip_suffix(":latest").unwrap_or(ollama),
+        None => model.rsplit('/').next().unwrap_or(model),
+    };
+    name.chars().take(28).collect()
+}
+
+/// The models both servers serve, LM Studio's first; none from a server that's off.
+pub async fn all_models(servers: &Servers) -> Vec<String> {
+    let (lm, ollama) = tokio::join!(models(&servers.lm_studio), models(&servers.ollama));
+    lm.into_iter()
+        .chain(ollama.into_iter().map(|m| format!("{OLLAMA_PREFIX}{m}")))
+        .collect()
+}
+
+/// One reply from a local model, from whichever server has it.
+pub async fn reply(
+    servers: &Servers,
+    model: &str,
+    system: &str,
+    user: &str,
+) -> Result<String, String> {
+    match model.strip_prefix(OLLAMA_PREFIX) {
+        Some(name) => chat(&servers.ollama, name, system, user)
+            .await
+            .map_err(|_| "Ollama did not answer. Check that it's running.".to_owned()),
+        None => chat(&servers.lm_studio, model, system, user).await,
+    }
+}
 
 /// The models LM Studio serves, without embedding models; none when its server is off.
 pub async fn models(address: &str) -> Vec<String> {
@@ -108,6 +174,16 @@ fn parse(raw: &[u8]) -> Option<(u16, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ollama_models_are_told_apart_and_named_briefly() {
+        assert!(is_ollama("ollama:llama3.2:latest"));
+        assert!(!is_ollama("qwen/qwen3-8b"));
+        assert_eq!(short_name("ollama:llama3.2:latest"), "llama3.2");
+        assert_eq!(short_name("ollama:qwen3:8b"), "qwen3:8b");
+        assert_eq!(short_name("qwen/qwen3-8b"), "qwen3-8b");
+        assert_eq!(server_name("ollama:x"), "Ollama");
+    }
 
     #[test]
     fn replies_are_read_plain_or_chunked() {

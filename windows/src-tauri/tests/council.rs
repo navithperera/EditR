@@ -12,7 +12,10 @@ async fn a_council_of_stand_ins_answers_as_one() {
     let (dir, tools) = common::stand_ins();
     let mut setup = Setup::from_settings(&Map::new());
     // Nothing listens on port 9, so LM Studio has no models.
-    setup.lm_address = "127.0.0.1:9".into();
+    setup.servers = editr_app::ai::lmstudio::Servers {
+        lm_studio: "127.0.0.1:9".into(),
+        ollama: "127.0.0.1:9".into(),
+    };
     setup
         .discover(&[dir.path().to_path_buf()], "gpt-test")
         .await;

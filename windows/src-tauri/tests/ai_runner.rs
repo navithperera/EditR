@@ -236,7 +236,7 @@ async fn failures_and_timeouts_are_explained_and_stop_everything() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lm_studio_models_and_replies() {
+async fn lm_studio_and_ollama_models_and_replies() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -268,6 +268,8 @@ async fn lm_studio_models_and_replies() {
                 r#"{"data":[{"id":"qwen-test"},{"id":"nomic-embed-text"}]}"#.to_owned()
             } else {
                 assert!(request.contains("\"role\":\"system\""));
+                // Ollama's prefix is EditR's own: the server is asked for its own name.
+                assert!(request.contains("\"model\":\"qwen-test\""));
                 r#"{"choices":[{"message":{"content":"Local hello"}}]}"#.to_owned()
             };
             let reply = format!(
@@ -283,6 +285,28 @@ async fn lm_studio_models_and_replies() {
             .await
             .unwrap(),
         "Local hello"
+    );
+    // The same server as Ollama: its models carry the prefix, and replies come from it.
+    let servers = lmstudio::Servers {
+        lm_studio: "127.0.0.1:9".into(),
+        ollama: address.clone(),
+    };
+    assert_eq!(lmstudio::all_models(&servers).await, ["ollama:qwen-test"]);
+    assert_eq!(
+        lmstudio::reply(&servers, "ollama:qwen-test", "Be brief", "Hi")
+            .await
+            .unwrap(),
+        "Local hello"
+    );
+    let off = lmstudio::Servers {
+        lm_studio: "127.0.0.1:9".into(),
+        ollama: "127.0.0.1:9".into(),
+    };
+    assert!(
+        lmstudio::reply(&off, "ollama:m", "s", "u")
+            .await
+            .unwrap_err()
+            .contains("Ollama")
     );
     // Nothing listening: no models, and a plain message.
     assert!(lmstudio::models("127.0.0.1:9").await.is_empty());

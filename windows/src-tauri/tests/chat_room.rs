@@ -18,7 +18,10 @@ type Saved = Arc<Mutex<Vec<Value>>>;
 /// of change notices.
 fn shared(tools: Vec<Tool>) -> (Arc<Shared>, Saved, Arc<Mutex<usize>>) {
     let mut setup = Setup::from_settings(&serde_json::Map::new());
-    setup.lm_address = "127.0.0.1:9".into();
+    setup.servers = editr_app::ai::lmstudio::Servers {
+        lm_studio: "127.0.0.1:9".into(),
+        ollama: "127.0.0.1:9".into(),
+    };
     setup.found(tools, Catalog::default(), Vec::new(), "");
     let notices = Arc::new(Mutex::new(0));
     let counted = notices.clone();

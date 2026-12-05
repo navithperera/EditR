@@ -192,7 +192,7 @@ impl Hub {
         let lm: Vec<Value> = setup
             .lm_models
             .iter()
-            .map(|m| json!({"slug": m, "name": m}))
+            .map(|m| json!({"slug": m, "name": super::lmstudio::short_name(m)}))
             .collect();
         let mut people = room.people();
         for row in &mut people {
