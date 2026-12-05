@@ -4,6 +4,7 @@
   import { brain } from "../../lib/brain.svelte";
   import { engine as runEngine, enginePath, message } from "../../lib/bridge";
   import { chats } from "../../lib/chats.svelte";
+  import { local } from "../../lib/local.svelte";
   import { permissions } from "../../lib/permissions.svelte";
   import PermissionCards from "../../components/permissions/PermissionCards.svelte";
   import { setupInstructions, setupSnippet, setupClients } from "../../lib/setup";
@@ -14,6 +15,7 @@
   import Section from "./Section.svelte";
 
   let { notice = $bindable() }: { notice: string } = $props();
+  $effect(() => void local.start());
   let client = $state(setupClients[0]);
   let engine = $state("");
   $effect(() => {
@@ -155,8 +157,8 @@
   </Labeled>
   <Labeled
     title="Explain requests with"
-    detail={(brain.config?.explainer ?? "apple") === "apple"
-      ? "EditR's own AI on this PC arrives in a later update. Until then your AI apps explain requests."
+    detail={(brain.config?.explainer ?? "apple") === "apple" && !local.ready
+      ? `Download ${local.name} in Settings › On-Device AI. Until then your AI apps explain requests.`
       : undefined}
   >
     <select
@@ -165,7 +167,7 @@
       value={brain.config?.explainer ?? "apple"}
       onchange={(e) => void brain.setting("explainer", e.currentTarget.value)}
     >
-      <option value="apple">EditR's AI on this PC</option>
+      <option value="apple">EditR's AI on this PC ({local.name})</option>
       <option value="apps">{installed.length ? `Your AI apps: ${installed.join(", ")}` : "Your AI apps (none found)"}</option>
       <option value="wavr">An AI in the chat</option>
     </select>

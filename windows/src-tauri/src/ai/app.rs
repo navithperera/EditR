@@ -485,9 +485,9 @@ pub fn permissions_configure(center: State<'_, Center>, wait: u64, explainer: St
     center.set_explainer(&explainer);
 }
 
-/// Explain a request with the explainer chosen in Settings, as the Mac does: the AI app that
-/// asked (or any installed one), or an AI in the chat shown. The Mac's on-device choice is EditR's
-/// own AI on Windows, which arrives with Phase 6; until then the AI apps explain.
+/// Explain a request with the explainer chosen in Settings, as the Mac does: EditR's own AI on
+/// this PC (Phi-4-mini, where the Mac uses Apple Intelligence), the AI app that asked (or any
+/// installed one), or an AI in the chat shown. Without Phi-4-mini downloaded, the AI apps explain.
 pub async fn explain(handle: AppHandle, id: String) {
     use tauri::Manager;
     let center = handle.state::<Center>().inner().clone();
@@ -498,10 +498,24 @@ pub async fn explain(handle: AppHandle, id: String) {
     let prompt = super::permissions::prompt(&request);
     let text = match center.explainer().as_str() {
         "wavr" => explain_in_chat(&chats.hub, &request, &prompt).await,
+        "apple" if crate::local::available() => explain_on_device(prompt).await,
         _ => explain_with_app(&chats, &request, &prompt).await,
     };
     let text = text.unwrap_or_else(|e| format!("Couldn't explain this: {e}"));
     center.explained(&id, &text);
+}
+
+async fn explain_on_device(prompt: String) -> Result<String, String> {
+    use crate::local::Brain;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::local::shared().say(
+            "You explain what an AI coding assistant wants to do, for someone who does not write code.",
+            &prompt,
+            220,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 async fn explain_with_app(

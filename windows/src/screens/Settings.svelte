@@ -14,6 +14,7 @@
   import FolderSettings from "./settings/FolderSettings.svelte";
   import GeneralSettings from "./settings/GeneralSettings.svelte";
   import DreamSettings from "./settings/DreamSettings.svelte";
+  import LocalAISettings from "./settings/LocalAISettings.svelte";
   import SearchSettings from "./settings/SearchSettings.svelte";
 
   const panes: { id: string; title: string; icon: IconName }[] = [
@@ -23,6 +24,7 @@
     { id: "changes", title: "AI Changes", icon: "shield" },
     { id: "search", title: "Search", icon: "search" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
+    { id: "local", title: "On-Device AI", icon: "cpu" },
     { id: "phones", title: "Devices", icon: "devices" },
     { id: "dreamr", title: "DreamR", icon: "moon" },
     { id: "atlas", title: "Atlas", icon: "globe" },
@@ -76,6 +78,8 @@
         <SearchSettings />
       {:else if pane.id === "ais"}
         <AISettings bind:notice />
+      {:else if pane.id === "local"}
+        <LocalAISettings />
       {:else if pane.id === "phones"}
         <DevicesSettings />
       {:else if pane.id === "dreamr"}

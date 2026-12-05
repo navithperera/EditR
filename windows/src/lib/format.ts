@@ -155,3 +155,11 @@ export function findingLabel(kind: string): string {
   };
   return labels[kind] ?? kind;
 }
+
+/** A download size the way Windows shows it: "118 MB", "3.4 GB". */
+export function size(bytes: number): string {
+  const mb = bytes / 1e6;
+  if (mb < 1) return "under 1 MB";
+  if (mb < 1000) return `${Math.round(mb)} MB`;
+  return `${(mb / 1000).toFixed(1)} GB`;
+}

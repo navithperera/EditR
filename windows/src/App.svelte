@@ -6,6 +6,7 @@
   import { areaNames, brain, placeOf } from "./lib/brain.svelte";
   import { quit, quitCancel, tray } from "./lib/bridge";
   import { chats } from "./lib/chats.svelte";
+  import { local } from "./lib/local.svelte";
   import { permissions } from "./lib/permissions.svelte";
   import { dreamer, followMemoryAI, reorganizer } from "./lib/memoryAI.svelte";
   import PermissionCards from "./components/permissions/PermissionCards.svelte";
@@ -87,6 +88,14 @@
     void vault?.id;
     if (started) void chats.reloadSaved();
   });
+  // Changes get readable titles from Phi-4-mini in the background while the window is shown, as
+  // the Mac does with Apple Intelligence.
+  $effect(() => {
+    void brain.proposals;
+    void brain.revisions;
+    void local.status;
+    if (started && brain.visible) local.titleChanges();
+  });
   // The tray icon follows the engine's setting, as the Mac's menu bar extra does.
   $effect(() => {
     const c = brain.config;
@@ -143,6 +152,7 @@
       await chats.follow();
       await permissions.follow();
       await followMemoryAI();
+      await local.start();
       started = true;
       // Shown once the first frame is drawn in the right look, so the window doesn't flash.
       requestAnimationFrame(() => void getCurrentWindow().show());

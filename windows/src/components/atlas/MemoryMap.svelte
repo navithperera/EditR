@@ -7,6 +7,7 @@
   import { engine, message } from "../../lib/bridge";
   import { branchPaths, mapLayout, palette, type MapItem, type MapNode } from "../../lib/atlas/map";
   import { fit, intersects, kindRGB, readPaint, rgba, rgbOf, rounded, type Box, type Paint, type RGB } from "../../lib/atlas/paint";
+  import { local } from "../../lib/local.svelte";
   import { look } from "../../lib/look.svelte";
   import { prefs } from "../../lib/prefs.svelte";
   import Button from "../Button.svelte";
@@ -40,7 +41,6 @@
   let newName = $state("");
   let moving = $state<MapNode["notes"][number] | null>(null);
   let destination = $state("");
-  const later = "Comes with EditR's on-device AI in a later update of EditR for Windows.";
 
   async function load() {
     try {
@@ -310,7 +310,20 @@
 
   {#if !compact}
     <div class="organize">
-      <Button icon="sparkle" disabled title={later}>Organize Branches</Button>
+      {#if local.busy}
+        {#if local.progress}<span class="t-caption secondary card working">{local.progress}</span>{/if}
+        <Button onclick={() => void local.cancel()}>Stop</Button>
+      {:else if local.ready}
+        <Button
+          icon="sparkle"
+          title="{local.name} groups your memories into clear branches on this PC."
+          onclick={() => void local.organizeBranches()}>Organize Branches</Button
+        >
+      {:else}
+        <Button icon="download" title="Organize Branches uses {local.name}, EditR's AI on this PC." onclick={() => local.openSettings()}
+          >Organize Branches…</Button
+        >
+      {/if}
     </div>
   {/if}
 

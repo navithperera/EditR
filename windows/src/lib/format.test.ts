@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, bodyLines, count, detectSource, findingLabel, inline, list, notePath, sha256, when } from "./format";
+import { ago, bodyLines, count, detectSource, findingLabel, inline, list, notePath, sha256, size, when } from "./format";
 
 describe("format", () => {
   it("says how long ago a device was seen", () => {
@@ -64,5 +64,13 @@ describe("format", () => {
   it("labels findings as the Mac does", () => {
     expect(findingLabel("near_duplicate")).toBe("Duplicate");
     expect(findingLabel("something_new")).toBe("something_new");
+  });
+});
+
+describe("size", () => {
+  it("reads like Windows' download sizes", () => {
+    expect(size(118_000_000)).toBe("118 MB");
+    expect(size(3_435_000_000)).toBe("3.4 GB");
+    expect(size(512)).toBe("under 1 MB");
   });
 });

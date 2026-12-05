@@ -612,6 +612,7 @@ pub fn run() {
             local::app::local_organize_branches,
             local::app::local_suggest_sections,
             local::app::local_title_changes,
+            local::app::clipboard_text,
             ai::app::chat_action,
             ai::app::ai_setup,
             ai::app::ai_setup_change,

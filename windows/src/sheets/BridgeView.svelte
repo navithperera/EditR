@@ -3,6 +3,7 @@
   import { brain } from "../lib/brain.svelte";
   import { engine, message } from "../lib/bridge";
   import { detectSource, sources } from "../lib/format";
+  import { local } from "../lib/local.svelte";
   import type { Brief } from "../lib/types";
   import Button from "../components/Button.svelte";
   import Dialog from "../components/Dialog.svelte";
@@ -11,7 +12,6 @@
 
   const exportPrompt =
     'Prepare a Markdown memory export for my EditR vault. Begin with one line naming yourself, for example "Memory export from ChatGPT". Then use the saved memories and conversation context you can access. Group it under Profile, Preferences & standing instructions, Projects, People, Knowledge, and Dated journal. Use one self-contained fact or instruction per bullet. Preserve my own wording for instructions and preferences. Name the person each fact concerns, especially when I work on someone else\'s behalf. Include the source and known date where available. Label inferences and uncertainties, keep dated changes in sequence, and flag conflicting versions. Omit guesses, passwords, tokens and duplicate entries. Briefly state which context you could access.';
-  const later = "Organizing exports needs EditR's on-device AI, which comes in a later update of EditR for Windows. Save for Later keeps the export in your Inbox until then.";
 
   let tab = $state<"export" | "import" | "ask">(brain.bridgeImport ? "import" : "export");
   brain.bridgeImport = false;
@@ -46,6 +46,16 @@
   async function copy(text: string, status: string) {
     await brain.copy(text);
     brain.status = status;
+  }
+  $effect(() => void local.start());
+
+  async function addToMemories() {
+    const text = raw;
+    await local.organize(text, source === "auto" ? detected : source, conversation);
+    if (!brain.error) {
+      raw = "";
+      conversation = "";
+    }
   }
   function saveForLater() {
     void brain.change(["dump", "--content-stdin"], raw, () => {
@@ -115,11 +125,23 @@
           </select>
         </label>
         <span class="spacer"></span>
-        <Button kind="primary" icon="sparkle" disabled title={later}>Add to My Memories</Button>
-        <Button icon="inbox" disabled={!raw.trim()} onclick={saveForLater}>Save for Later</Button>
+        {#if local.busy}
+          <Button onclick={() => void local.cancel()}>Stop</Button>
+        {:else}
+          <Button
+            kind="primary"
+            icon="sparkle"
+            disabled={!raw.trim()}
+            title={local.ready ? `${local.name} files it into your notes on this PC.` : `Without ${local.name} downloaded, the export waits in your Inbox.`}
+            onclick={addToMemories}>Add to My Memories</Button
+          >
+        {/if}
+        <Button icon="inbox" disabled={!raw.trim() || local.busy} onclick={saveForLater}>Save for Later</Button>
       </div>
     {/if}
-    {#if brain.status}<p class="t-caption secondary selectable status">{brain.status}</p>{/if}
+    {#if local.progress}
+      <p class="t-caption secondary status">{local.progress}</p>
+    {:else if brain.status}<p class="t-caption secondary selectable status">{brain.status}</p>{/if}
   </div>
   {#snippet footer()}
     <Button kind="primary" onclick={() => (brain.sheet = null)}>Done</Button>

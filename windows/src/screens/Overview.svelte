@@ -9,9 +9,10 @@
   import Icon from "../components/Icon.svelte";
   import DreamMoon from "../components/ai/DreamMoon.svelte";
   import { count } from "../lib/format";
+  import { local } from "../lib/local.svelte";
   import { dreamer, reorganizer } from "../lib/memoryAI.svelte";
 
-  const later = "Comes with EditR's on-device AI in a later update of EditR for Windows.";
+  $effect(() => void local.start());
 
   const stats = $derived<{ value: number; label: string; icon: IconName; area: Area | null }[]>([
     { value: brain.proposals.length, label: "Review Queue", icon: "review", area: "review" },
@@ -61,9 +62,20 @@
       {@const n = brain.dumps.length}
       <div class="card accented row inbox">
         <Icon name="inbox" />
-        <span>{n} memory {n === 1 ? "export is" : "exports are"} waiting to be organized</span>
+        <span class="stack tight">
+          <span>{n} memory {n === 1 ? "export is" : "exports are"} waiting to be organized</span>
+          {#if local.progress}<span class="t-caption secondary">{local.progress}</span>{/if}
+        </span>
         <span class="spacer"></span>
-        <Button kind="primary" icon="sparkle" disabled title={later}>Organize Inbox</Button>
+        {#if local.busy}
+          <Button onclick={() => void local.cancel()}>Stop</Button>
+        {:else if local.ready}
+          <Button kind="primary" icon="sparkle" title="{local.name} files them into your notes on this PC." onclick={() => void local.organizeInbox()}
+            >Organize Inbox</Button
+          >
+        {:else}
+          <Button kind="primary" icon="download" onclick={() => local.openSettings()}>Get {local.name}…</Button>
+        {/if}
       </div>
     {/if}
 

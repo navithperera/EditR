@@ -1,0 +1,125 @@
+<script lang="ts">
+  // Settings › On-Device AI: the models EditR runs on this PC, where the Mac uses Apple
+  // Intelligence. Each is downloaded only when the owner presses Download, checked against a
+  // pinned fingerprint, and can be removed again. Memories sent to them never leave the PC.
+  import { size } from "../../lib/format";
+  import { local, type AssetKey } from "../../lib/local.svelte";
+  import Button from "../../components/Button.svelte";
+  import Icon from "../../components/Icon.svelte";
+  import Section from "./Section.svelte";
+
+  const rows: { key: AssetKey; title: string; detail: string }[] = [
+    {
+      key: "phi",
+      title: "Phi-4-mini",
+      detail:
+        "EditR's own AI. Files memories brought in from other AIs and the Inbox, organizes branches in the Memory Atlas, suggests sections, gives changes readable titles and can explain permission requests. Runs on your graphics card.",
+    },
+    {
+      key: "embedder",
+      title: "Search by meaning",
+      detail: "A small language model (multilingual-e5-small) that lets search find memories that use other words.",
+    },
+    {
+      key: "whisper",
+      title: "Dictation",
+      detail: "Whisper, for speaking instead of typing in chats and Reorganize with AI.",
+    },
+  ];
+
+  $effect(() => void local.start());
+
+  const status = $derived(local.status);
+  const downloading = $derived(status?.downloading ?? null);
+
+  function shareOf(key: AssetKey) {
+    // A download for one model may be fetching the runtime it needs first.
+    const d = downloading;
+    if (!d) return null;
+    const asset = status?.assets.find((a) => a.key === key);
+    if (d.key === key || asset?.needs === d.key) return d;
+    return null;
+  }
+</script>
+
+<Section footer="Models are kept in {status?.folder ?? 'EditR\\Models in your local app data'}, outside your memory folder. Nothing you send them leaves this PC.">
+  <div class="row intro">
+    <Icon name="cpu" size={28} />
+    <span class="t-callout secondary">
+      EditR's AI features run on this PC, as Apple Intelligence does on a Mac. Download only what you want; the first one also brings the
+      ONNX Runtime they share (about {size(status?.assets.find((a) => a.key === "runtime")?.size ?? 220_000_000)}).
+    </span>
+  </div>
+</Section>
+
+<Section>
+  {#each rows as row (row.key)}
+    {@const mine = shareOf(row.key)}
+    <div class="model">
+      <span class="text">
+        <span class="row tight">
+          {row.title}
+          {#if status && local.remaining(row.key) === 0}
+            <span class="badge t-caption"><Icon name="check" size={12} />Downloaded</span>
+          {/if}
+        </span>
+        <span class="t-caption secondary">{row.detail}</span>
+        {#if mine}
+          <span class="row tight">
+            <progress max={Math.max(mine.total, 1)} value={mine.done}></progress>
+            <span class="t-caption secondary mono">
+              {mine.key === row.key ? "" : "Runtime: "}{size(mine.done)} of {size(mine.total)}
+            </span>
+          </span>
+        {:else if status?.error && !downloading && local.tried === row.key}
+          <span class="t-caption error selectable">{status.error}</span>
+        {/if}
+      </span>
+      <span class="control">
+        {#if mine}
+          <Button onclick={() => void local.stopDownload()}>Stop</Button>
+        {:else if local.remaining(row.key) > 0}
+          <Button icon="download" disabled={!!downloading} onclick={() => void local.download(row.key)}>
+            Download ({size(local.remaining(row.key))})
+          </Button>
+        {:else}
+          <Button icon="trash" disabled={local.busy} onclick={() => void local.remove(row.key)}>Remove</Button>
+        {/if}
+      </span>
+    </div>
+  {/each}
+</Section>
+
+<style>
+  .intro {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .model {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .control {
+    flex: none;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--success, var(--primary));
+  }
+  progress {
+    width: 160px;
+    accent-color: var(--primary);
+  }
+  .error {
+    color: var(--danger);
+  }
+</style>

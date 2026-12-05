@@ -1,11 +1,13 @@
 <script lang="ts">
   // The tray panel, the counterpart of the Mac's menu bar panel: changes waiting for review, a
   // quick way to add a memory, search, and the way back to the window.
+  import { invoke } from "@tauri-apps/api/core";
   import { emit, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { brain } from "./lib/brain.svelte";
   import { engine, message, openMain, panelFit, quit } from "./lib/bridge";
   import type { Area, Difference, Hit } from "./lib/types";
+  import { local } from "./lib/local.svelte";
   import { look } from "./lib/look.svelte";
   import { prefs } from "./lib/prefs.svelte";
   import Button from "./components/Button.svelte";
@@ -22,7 +24,6 @@
   let hits = $state<Hit[]>([]);
   let expanded = $state<string | null>(null);
   let previews = $state<Record<string, string>>({});
-  const later = "Comes with EditR's on-device AI in a later update of EditR for Windows.";
 
   $effect(() => {
     (async () => {
@@ -32,6 +33,7 @@
       brain.menuAtlas = true;
       await brain.start();
       await permissions.follow();
+      await local.start();
       // Fresh each time the panel opens.
       await getCurrentWindow().onFocusChanged(({ payload }) => payload && void brain.refresh());
       await listen("panel-refresh", () => void brain.refresh());
@@ -94,6 +96,19 @@
     }
   }
 
+  async function add(text: string) {
+    await local.organize(text, null, "");
+    if (!brain.error) capture = "";
+  }
+  async function addFromClipboard() {
+    const text = await invoke<string>("clipboard_text").catch((error) => ((brain.error = message(error)), ""));
+    if (!text.trim()) {
+      if (!brain.error) brain.status = "The clipboard has no text.";
+      return;
+    }
+    await local.organize(text, null, "");
+  }
+
   function saveForLater() {
     void brain.change(["dump", "--content-stdin"], capture, () => {
       capture = "";
@@ -154,11 +169,21 @@
       <h2 class="t-subheadline bold">Add a memory</h2>
       <textarea class="field" rows="2" placeholder="A thought or fact to remember…" aria-label="A thought or fact to remember" bind:value={capture}></textarea>
       <div class="row">
-        <Button icon="sparkle" disabled title={later}>Add</Button>
-        <Button icon="inbox" disabled={!capture.trim()} onclick={saveForLater}>Save for Later</Button>
+        {#if local.busy}
+          <Button onclick={() => void local.cancel()}>Stop</Button>
+        {:else}
+          <Button
+            icon="sparkle"
+            disabled={!capture.trim()}
+            title={local.ready ? `${local.name} files it into your notes on this PC.` : `Without ${local.name} downloaded, it waits in your Inbox.`}
+            onclick={() => void add(capture)}>Add</Button
+          >
+        {/if}
+        <Button icon="inbox" disabled={!capture.trim() || local.busy} onclick={saveForLater}>Save for Later</Button>
       </div>
+      {#if local.progress}<span class="t-caption secondary">{local.progress}</span>{/if}
       <div>
-        <button type="button" class="link" disabled title={later}>Add Memories from Clipboard</button>
+        <button type="button" class="link" disabled={local.busy} onclick={() => void addFromClipboard()}>Add Memories from Clipboard</button>
       </div>
     </section>
 

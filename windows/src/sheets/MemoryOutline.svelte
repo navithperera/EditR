@@ -4,6 +4,7 @@
   // `outline edit`, so in approval mode they wait in the Review Queue.
   import { brain } from "../lib/brain.svelte";
   import { message } from "../lib/bridge";
+  import { local } from "../lib/local.svelte";
   import { editOutline, readOutline, type OutlineChange, type OutlineData } from "../lib/atlas/outline";
   import type { NoteRow } from "../lib/types";
   import Button from "../components/Button.svelte";
@@ -21,7 +22,14 @@
   let draft = $state("");
   let issue = $state("");
   let busy = $state(false);
-  const later = "Suggest Sections comes with EditR's on-device AI in a later update of EditR for Windows.";
+  /** Sections Phi-4-mini suggests for statements in Overview, by position, until applied. */
+  let suggested = $state<Record<string, string>>({});
+  const suggestions = $derived(
+    Object.keys(suggested)
+      .map(Number)
+      .sort((a, b) => a - b),
+  );
+  const opening = $derived(data?.groups.find((g) => g.heading === null));
   const direct = $derived(brain.mode === "direct");
   const group = $derived(data?.groups.find((g) => (g.heading ?? "") === chosen));
 
@@ -60,6 +68,26 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function suggest(statements: string[]) {
+    if (busy) return;
+    if (!local.ready) return local.openSettings();
+    busy = true;
+    try {
+      suggested = await local.suggestSections(statements, note.path === "profile/preferences.md");
+      issue = Object.keys(suggested).length ? "" : "No clear section matches. You can move a statement using its menu.";
+    } catch (error) {
+      issue = message(error);
+    } finally {
+      busy = false;
+    }
+  }
+  async function moveSuggested() {
+    // Each move takes a statement out of Overview, so later positions shift down by one.
+    const moves: OutlineChange[] = suggestions.map((index, moved) => ({ op: "move", section: null, index: index - moved, to_section: suggested[index] }));
+    await save(moves);
+    if (!issue) suggested = {};
   }
 
   function apply() {
@@ -158,12 +186,34 @@
         <div class="row">
           <Button icon="add" onclick={() => begin({ op: "add", section: group.heading })}>Add Statement…</Button>
           {#if group.heading === null && group.statements.length && ["profile/core.md", "profile/preferences.md"].includes(note.path)}
-            <Button icon="sparkle" disabled title={later}>Suggest Sections…</Button>
+            <Button
+              icon="sparkle"
+              disabled={busy || edit !== null || suggestions.length > 0}
+              title={local.ready ? `${local.name} suggests a section for each statement, on this PC.` : `Suggest Sections uses ${local.name}, EditR's AI on this PC.`}
+              onclick={() => void suggest(group.statements.map((s) => s.text))}>Suggest Sections…</Button
+            >
           {/if}
         </div>
       {/if}
     </div>
   </div>
+
+  {#if suggestions.length && opening}
+    <div class="change">
+      <strong>Suggested sections</strong>
+      <div class="suggested scroll">
+        {#each suggestions as index (index)}
+          {#if opening.statements[index]}
+            <span class="selectable">{suggested[index][0].toUpperCase() + suggested[index].slice(1)} · {opening.statements[index].text}</span>
+          {/if}
+        {/each}
+      </div>
+      <div class="row end">
+        <Button disabled={busy} onclick={() => (suggested = {})}>Cancel</Button>
+        <Button kind="primary" disabled={busy} onclick={() => void moveSuggested()}>{direct ? "Apply Moves" : "Stage Moves"}</Button>
+      </div>
+    </div>
+  {/if}
 
   {#if edit}
     {@const op = edit.op}
@@ -205,6 +255,12 @@
 </Dialog>
 
 <style>
+  .suggested {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 110px;
+  }
   h2 {
     margin: 0;
   }

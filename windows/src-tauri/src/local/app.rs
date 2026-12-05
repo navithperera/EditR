@@ -65,6 +65,7 @@ async fn work<T: Send + 'static>(
         ));
     }
     local.cancel.store(false, Ordering::SeqCst);
+    let _ = local.handle.emit("local-changed", ());
     let engine = local.engine.clone();
     let handle = local.handle.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -86,6 +87,7 @@ async fn work<T: Send + 'static>(
     .map_err(|e| e.to_string());
     local.busy.store(false, Ordering::SeqCst);
     let _ = local.handle.emit("local-progress", "");
+    let _ = local.handle.emit("local-changed", ());
     result?
 }
 
@@ -380,4 +382,37 @@ pub async fn local_title_changes(
             Err(e)
         }
     })
+}
+
+/// The text on the clipboard, for the tray's Add Memories from Clipboard.
+#[tauri::command]
+pub fn clipboard_text() -> Result<String, String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, GetClipboardData, OpenClipboard,
+        };
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        use windows::Win32::System::Ole::CF_UNICODETEXT;
+        OpenClipboard(None).map_err(|_| "The clipboard is in use. Try again.".to_owned())?;
+        let text = (|| {
+            let HANDLE(data) = GetClipboardData(u32::from(CF_UNICODETEXT.0)).ok()?;
+            let global = HGLOBAL(data);
+            let pointer = GlobalLock(global) as *const u16;
+            if pointer.is_null() {
+                return None;
+            }
+            let units = GlobalSize(global) / 2;
+            let slice = std::slice::from_raw_parts(pointer, units);
+            let end = slice.iter().position(|&u| u == 0).unwrap_or(units);
+            let text = String::from_utf16_lossy(&slice[..end]);
+            let _ = GlobalUnlock(global);
+            Some(text)
+        })();
+        let _ = CloseClipboard();
+        Ok(text.unwrap_or_default())
+    }
+    #[cfg(not(windows))]
+    Err("Not on this system.".into())
 }
