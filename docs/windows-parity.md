@@ -113,7 +113,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 ## 6. Home
 
 - [x] Cards: Review Queue, Conflicts, Profile, Projects, Knowledge, Journal, Timeline, each with its count and its list in the sidebar.
-- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Done except Organize Inbox (Phase 6, needs the on-device model).*
+- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Organize Inbox files them with Phi-4-mini, and offers the download when it isn't there; tested end to end with a stand-in model on the real engine, still to try with Phi-4-mini itself.*
 - [x] Memory check: findings with note and line, **Suggest Fixes** (stage fixes for review), "No problems found."
 - [x] "Projects not updated in a month" / "Every active project was updated recently."
 - [x] DreamR card: "DreamR is reorganizing your memories…" with progress, or "A dream is ready to review" with **Review…**.
@@ -130,17 +130,17 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 ## 8. Search
 
 - [x] Quick Search palette (Ctrl+K): "Search memories or commands", statement-level hits with note, section and line.
-- [~] Settings › Search › **Search by meaning** (off by default) with the same explanation, naming the Windows model instead of Apple's. *Shown, and turned off until the model arrives in Phase 6.*
+- [x] Settings › Search › **Search by meaning** (off by default) with the same explanation; on Windows the switch turns on once the model is downloaded, with **Download** beside it.
 
 ## 9. Search by meaning on Windows
 
 The Mac uses Apple's built-in contextual embedding (no download). Windows has no built-in equivalent on most PCs. **Decided (3 Dec 2026): option 1**, a small model on this PC. The options were:
 
-1. **A small embedding model run with ONNX Runtime** (`ort` crate), such as multilingual-e5-small (about 120 MB, 100 languages) or all-MiniLM-L6-v2 (about 90 MB, English). Downloaded once when you turn the setting on, kept in `%APPDATA%\EditR\Models`. Fully on this PC. *Chosen.*
+1. **A small embedding model run with ONNX Runtime** (`ort` crate), such as multilingual-e5-small (about 120 MB, 100 languages) or all-MiniLM-L6-v2 (about 90 MB, English). Downloaded once with your OK, kept in `%LOCALAPPDATA%\EditR\Models`. Fully on this PC. *Chosen.*
 2. **Windows AI APIs** (on-device, built into Windows): only on Copilot+ PCs with an NPU. This PC (Core i7-12700H) isn't one.
 3. **LM Studio or Ollama's embedding endpoint**, when one is running.
 
-- [ ] A small ONNX embedding model (multilingual-e5-small unless testing shows a better fit) behind `embed::vectors()`, downloaded when Search by meaning is turned on, with the same "pulmonary COPD inhaler" test.
+- [x] multilingual-e5-small (int8, 118 MB, plus its 17 MB tokenizer) behind `embed::vectors()` on Windows, run by the engine through ONNX Runtime (`ort`, loaded at run time from the shared runtime folder), with "query: " prefixes, mean pooling and L2 normalisation; `related_meanings_are_closer` passes with the real model. Without the download, search uses words only.
 - **≠** vectors differ from the Mac's, which doesn't matter: the index lives on each computer, not in the vault.
 
 ## 10. AI changes, Review Queue, conflicts and history
@@ -151,7 +151,7 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 - [x] Review Queue: each change with a readable title, source AI, target, reason, age; warning when two proposals change the same note; diff "Before and after" or "In one column"; **Approve** (after looking), **Reject**; **Approve All** (oldest first, confirmation, summary of changes left because their note changed).
 - [x] Conflicts: **Keep What I Have**, **Use the New Version**, or write your own merge.
 - [x] Timeline: history entries with readable titles, "Today 14:05" dates, filter "Only this note", preview, **Restore** one note or all visible notes to a revision (confirmation).
-- [ ] Readable titles for changes made by the on-device model in the background while the window is open (section 13).
+- [~] Readable titles for changes made by the on-device model in the background while the window is open (section 13). *Built as on the Mac, a few changes at a time, stopped when you ask Phi-4-mini for something else; tested with a stand-in model, still to try with Phi-4-mini.*
 
 ## 11. Memory Atlas
 
@@ -161,16 +161,16 @@ The Mac uses Apple's built-in contextual embedding (no download). Windows has no
 - [x] **+** Orbit **direction** ("Follows your finger" / "Moves the other way"): the Mac doesn't have this setting today; the Android app does. *Decided (3 Dec 2026): Windows adds it; you'll add it to the Mac later.*
 - [x] Canopy: each branch grows from the memory it links to.
 - [x] Clusters: grouped by memory type; **Show folder lines** (dotted lines join memories in the same folder, in Orbit and Clusters); "Not yet linked" shelf.
-- [~] Map: radial mind map (owner at the centre, then categories, branches, memories), distinct hues per category; Rename branch (renames everywhere), Move to Branch… with existing-branch suggestions, Open, Edit; Organize Branches with the on-device model. *Done except Organize Branches, which is shown but waits for the on-device model (Phase 6).*
+- [~] Map: radial mind map (owner at the centre, then categories, branches, memories), distinct hues per category; Rename branch (renames everywhere), Move to Branch… with existing-branch suggestions, Open, Edit; Organize Branches with the on-device model. *Organize Branches uses Phi-4-mini, and offers the download when it isn't there; still to try with Phi-4-mini itself.*
 - [x] **+** **List** view: the Mac has no List view today (the Android app has one, a page per kind). *Decided (3 Dec 2026): Windows adds it; you'll add it to the Mac later. Done as on Android: All, Profile, Projects, Knowledge and Journal chips; under All the map's categories (open one for its branches) and then every memory, newest first. Clicking a memory selects it for the inspector.*
 - [x] Links: curved links with direction; Connect / Edit Connections… (add, redirect, remove a link), Add Branch…, Remove Memory…, Edit Markdown…, Reveal in File Explorer, "From vault" / "Same folder" link kinds.
-- [~] Contents (outline): statements under each heading with sources (`ProvenanceLine`: AI, learned, effective, verified, Sources popover with conversation and excerpt); Add Section…, Add Statement…, Edit Statement…, Move Up/Down, Move to Section, Remove Statement…, Rename heading, Remove Heading… (keep statements in Overview), Suggest Sections…, Reload; pending edits shown with Cancel Change. *Done except Suggest Sections, which waits for the on-device model (Phase 6). Move to Section is a list of "Move to …" items in the statement's menu, as Windows menus here have no submenus.*
+- [~] Contents (outline): statements under each heading with sources (`ProvenanceLine`: AI, learned, effective, verified, Sources popover with conversation and excerpt); Add Section…, Add Statement…, Edit Statement…, Move Up/Down, Move to Section, Remove Statement…, Rename heading, Remove Heading… (keep statements in Overview), Suggest Sections…, Reload; pending edits shown with Cancel Change. *Suggest Sections uses Phi-4-mini and lists the moves to apply or stage, as on the Mac; still to try with Phi-4-mini itself. Move to Section is a list of "Move to …" items in the statement's menu, as Windows menus here have no submenus.*
 - [x] Empty atlas message.
 - [x] Inspector under the atlas for the selected memory: path (shows the file in File Explorer), Connect, Contents, More (Edit Markdown…, Add Branch…, Edit Connections…, Show in File Explorer, Remove Memory…), Links to / Linked from, and the statements preview. Removing a memory moves its file to the Recycle Bin.
 
 ## 12. Share with Other AIs (Ctrl+Shift+B)
 
-- [~] **Bring in memories from an AI**: copy the export prompt, paste the reply, From (detected AI or chosen), conversation title or ID, **Add to My Memories** (organizer) or **Save for Later** (inbox). *Copy prompt, paste, From and Save for Later work; Add to My Memories needs the on-device model (Phase 6).*
+- [~] **Bring in memories from an AI**: copy the export prompt, paste the reply, From (detected AI or chosen), conversation title or ID, **Add to My Memories** (organizer) or **Save for Later** (inbox). *Add to My Memories files the export with Phi-4-mini (the Mac's organizer ported to Rust in `local/organizer.rs`), or keeps it in the Inbox without it; tested end to end with a stand-in model on the real engine, still to try with Phi-4-mini itself.*
 - [x] **Ask connected AIs**: tick AIs in the chat, optional focus, **Ask N AIs**, each AI shows whether it replied and how many changes wait (`AskForMemories`); Go on Air / Copy Invitation when off air. *Uses the chat other features use: the one shown when AIs are in it, else any chat with AIs.*
 - [x] **Give an AI your memories**: choose folders, Shorter–Longer with word estimate, **Copy Summary**.
 - [x] Settings › Connected AIs › AIs on the web: **Copy Prompt**.
@@ -184,20 +184,21 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 3. **LM Studio or Ollama** that you run yourself: EditR already supports LM Studio models on the Mac.
 4. **Your installed Claude Code, Codex or Gemini**: best quality, but memories leave the PC, unlike Apple Intelligence. Only with your explicit choice.
 
-- [ ] Phi-4-mini-instruct (about 2.5 GB, ONNX Runtime GenAI with DirectML), downloaded once with your OK, named "Phi-4-mini" in every place the Mac says "Apple Intelligence": filing exports, change titles, Organize Branches, Suggest Sections, explaining requests, the chat and council member, Reorganize and DreamR.
+- [~] Phi-4-mini-instruct (GPU int4, 3.4 GB, ONNX Runtime GenAI 0.14.1 with DirectML 1.15.4, falling back to the processor), downloaded once with your OK, named "Phi-4-mini" in every place the Mac says "Apple Intelligence": filing exports, change titles, Organize Branches, Suggest Sections, explaining requests, the chat and council member, Reorganize and DreamR. *All wired; replies follow a JSON schema through GenAI's guidance, as Apple's guided generation does. Still to run with the real model.*
 - [x] LM Studio and Ollama models as chat members and AI choices, as LM Studio is on the Mac (Ollama added beside it); Claude Code, Codex and Gemini as on the Mac.
-- [ ] On-device model status in Settings, as the Mac shows Apple Intelligence's. **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
-- [ ] With no model available, exports go to the inbox and **Organize Inbox** files them later, as the Mac does when Apple Intelligence is unavailable.
+- [x] Settings › On-Device AI: each model's size, **Download** (with what it needs first), progress, **Stop** and **Remove**; every file checked against a pinned SHA-256, interrupted downloads resume. **+** the Mac needs no download. **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
+- [x] With no model available, exports go to the inbox and **Organize Inbox** files them later, as the Mac does when Apple Intelligence is unavailable.
+- **≠** The organizer's prompts are the Mac's, tuned for Apple's model; they still need scoring with Phi-4-mini (the Mac's `make eval`).
 
 ## 14. Reorganize with AI (Ctrl+Shift+R)
 
-- [~] Choose memories (filter, "N chosen"), instruction (typed or spoken), AI choice (Claude Sonnet default, Codex at medium effort without Claude Code, **More**: another AI, model and effort, the on-device model, LM Studio or the MixR council), **Use the Recommended AI**. *Done except speaking the instruction (Whisper, Phase 6) and the on-device model (Phase 6). Tested with stand-in apps and the real engine; still to try with the real Claude Code, Codex and Antigravity.*
+- [~] Choose memories (filter, "N chosen"), instruction (typed or spoken), AI choice (Claude Sonnet default, Codex at medium effort without Claude Code, **More**: another AI, model and effort, the on-device model, LM Studio or the MixR council), **Use the Recommended AI**. *Speak uses Whisper (section 16) and Phi-4-mini is a choice. Tested with stand-in apps and the real engine; still to try with the real Claude Code, Codex and Antigravity.*
 - [x] Preview: each change with a line diff (unchanged runs over six lines shortened), skipped notes listed; **Apply N changes**, **Discard**, **Try Again**, **Reorganize More**, **Hide** (keeps working in the background), **Stop**.
 - [x] Backups for a day; Recent reorganizations with **Revert** (and **Revert Anyway** when notes changed) and **Keep Changes**.
 
 ## 15. DreamR
 
-- [~] Settings › DreamR: how often (off, daily, weekly, monthly), with which AI (including the council and the on-device model), **Dream Now**, Dreams list with **Revert** for 7 days. *Done except the on-device model (Phase 6).*
+- [~] Settings › DreamR: how often (off, daily, weekly, monthly), with which AI (including the council and the on-device model), **Dream Now**, Dreams list with **Revert** for 7 days. *Phi-4-mini is a choice once downloaded.*
 - [x] Scheduled dreams once the PC has been idle 15 minutes while EditR runs (window or tray), checked every 5 minutes. *Idle time from `GetLastInputInfo`; the schedule lives in the app's Rust side, so it keeps going with the window closed.*
 - [x] Dream progress ("done of total · time"), DreamR's moon mark with twinkling stars, **Stop**.
 - [x] Review Dream: change by change, **Apply N changes**, **Discard Dream**, **Later**; batches that didn't finish and private notes left out are reported.
@@ -212,8 +213,8 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 2. **Whisper on this PC** (`whisper.cpp`): fully offline, base model about 150 MB, small about 470 MB.
 3. **Windows.Media.SpeechRecognition**: free-form dictation needs Windows' online speech setting.
 
-- [ ] `whisper.cpp` with a Whisper model downloaded once with your OK (base, about 150 MB; small, about 470 MB, for better accuracy), fully offline.
-- [ ] Microphone button in chats and Reorganize; microphone used only while dictating. **≠** whichever option, not Apple's recogniser.
+- [~] `whisper.cpp` (built in through `whisper-rs`) with the base model (148 MB) downloaded once with your OK, fully offline, in Windows' display language when Whisper knows it. What has been heard is read again every second and a half, so text fills in as you speak; dictation longer than 25 seconds is read in parts. *Building needs CMake and LLVM's libclang (CONTRIBUTING).*
+- [~] Microphone button in chats and **Speak** in Reorganize; microphone used only while dictating (WASAPI, converted by Windows to 16 kHz mono), stopped after five minutes, when the chat or sheet closes, or when Reorganize starts. **≠** whichever option, not Apple's recogniser.
 
 ## 17. Connected AIs
 
@@ -229,19 +230,19 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Chat tab list: open chats (mode, on air, working, ✕ to close) and saved chats by project; **New Chat** (shown only while in a started chat; an empty chat is reused).
 - [x] Several chats at once, each with its own room code, AIs and council; each keeps its unsent draft.
 - [x] Modes **Group** and **Council**, switched any time; Council answers as **MixR** with **How the council worked** (lead, time, steps folded away) while the chat is open.
-- [~] AIs EditR runs: counts with − and + per AI (Claude, Codex, Gemini, the on-device model, each LM Studio model; "Start LM Studio's local server to add its models"), **Add AI with a Model…** (on Windows a model picker beside each AI instead, Claude's in the order Opus, Sonnet, Fable, Haiku, with − and + counting that model's AIs), per AI model (renames it and starts a new conversation), effort, **Web search**, − to remove; **Lead the Council** (right-click); **Set Up AIs…** (models, effort and which AIs new chats start with, and the AIs DreamR and Reorganize use). *Done except the on-device model (Phase 6).*
+- [~] AIs EditR runs: counts with − and + per AI (Claude, Codex, Gemini, the on-device model, each LM Studio model; "Start LM Studio's local server to add its models"), **Add AI with a Model…** (on Windows a model picker beside each AI instead, Claude's in the order Opus, Sonnet, Fable, Haiku, with − and + counting that model's AIs), per AI model (renames it and starts a new conversation), effort, **Web search**, − to remove; **Lead the Council** (right-click); **Set Up AIs…** (models, effort and which AIs new chats start with, and the AIs DreamR and Reorganize use). *Phi-4-mini is one of the local models once downloaded.*
 - [~] Claude Code (`claude -p --tools ""`, or only `WebSearch,WebFetch`), Codex (`codex exec --sandbox read-only --ephemeral -c web_search=…`), Gemini through Antigravity (`agy --sandbox -p`), in an empty folder, with `EDITR_EXPLAINING`; one conversation per chat resumed with only the new posts (`--session-id`/`--resume`, Codex thread, `--conversation`), new conversation if resuming fails, folder deleted when the member leaves. **≠** each app's Windows build must support the same flags (Codex's read-only sandbox and Antigravity's sandbox on Windows are checked before this item is ticked). *Built as on the Mac. Tested with stand-in apps and the real engine; still to try with the real Claude Code, Codex and Antigravity.*
 - [x] Group mode: each AI answers in turn; @Name to hear only from that AI; up to six AI messages in a row; "Name is writing…"; message byte limit shown.
 - [x] Council: lead drafts, others review in parallel, lead changes after `inertia` reviews with `cooldown` rounds; **Quick ↔ Thorough** effort slider (detents with a pop, icon bounce, sparks and "Full effort" at Thorough, sweeping light; Native white knob, Folio ink dot, Bloom slim handle that narrows while held); **More**: budget by rounds, time or usage, cooldown, inertia; **Stop**. **≠** no trackpad haptic tap on Windows (no API for it).
 - [x] **On Air** toggle (top of chat and beside it), **Copy Invite** (goes on air if needed), **Stay Tuned**, **Save History**, **Name…** (title and project); invited AIs listed with − to remove and **Allow** to let back in; off air, invited AIs are refused and EditR's AIs carry on.
 - [x] `wavr_read`, `wavr_post`, `wavr_listen` over the named pipe; last 100 posts served; room open while the window is open (in front or behind), ended by closing the chat, the window or quitting.
 - [x] Autosave a second after the latest message, through `chats save`; saved chats in `_chats/<project>/`; open, **Continue This Chat**, rename, move to project, new project, rename project, Show in File Explorer, delete to Recycle Bin.
-- [~] Avatars drawn in code (pixel critter for Claude, knot for ChatGPT, prompt for Codex, sparkle for Gemini, arch for Antigravity); **≠** the Apple Intelligence avatar uses Apple's logo, which can't be used on Windows; the on-device model gets its own mark. *Done except the on-device model's mark (Phase 6).*
+- [~] Avatars drawn in code (pixel critter for Claude, knot for ChatGPT, prompt for Codex, sparkle for Gemini, arch for Antigravity); **≠** the Apple Intelligence avatar uses Apple's logo, which can't be used on Windows; the on-device model gets the on-device mark local models have.
 - [x] Toolbar: hide or show the chat list (sidebar) and the AIs beside the chat (panel).
 
 ## 19. Permission requests
 
-- [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; until the on-device model arrives (Phase 6) that choice is explained by the AI apps.*
+- [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*
 - [x] Hook installs into each app's own file keeping a `.before-editr` copy; removing takes out only EditR's entry.
 - [x] Requests over the `permissions` pipe: submit, status polling, withdraw; nothing answered in time or EditR closed → the app asks itself (Antigravity: `ask`).
 - [x] Request cards on top of every screen and in the tray panel: who is asking, countdown ring, the exact command (Show All for long ones), folder, **Explain** ("Explaining in plain words…", "Written by an AI. Check the exact command before you decide."), **Dismiss**, **Deny** with optional note ("Tell Name why"), **Allow**. Native: Windows notification look (Acrylic); Folio and Bloom: raised cards.
