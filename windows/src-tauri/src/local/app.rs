@@ -102,7 +102,26 @@ pub fn local_status(local: State<'_, LocalApp>) -> Value {
     status["error"] = json!(local.download_error.lock().unwrap().clone());
     status["busy"] = json!(local.busy.load(Ordering::SeqCst));
     status["name"] = json!(super::NAME);
+    let brain = super::shared();
+    status["adapters"] = json!(super::gpu::adapters());
+    status["adapter"] = json!(brain.choice().setting());
+    // What the loaded model runs on: a card's LUID, "cpu", or null when it isn't loaded.
+    status["runningOn"] = match brain.running_on() {
+        Some(Some(luid)) => json!(luid),
+        Some(None) => json!("cpu"),
+        None => Value::Null,
+    };
     status
+}
+
+/// Run Phi-4-mini on another graphics card, or the processor ("auto", "cpu" or a card's LUID).
+/// It moves at its next request.
+#[tauri::command]
+pub fn local_choose_adapter(local: State<'_, LocalApp>, choice: String) {
+    let choice = super::gpu::Choice::from_setting(Some(&choice));
+    super::shared().choose(choice.clone());
+    crate::set_setting(&local.handle, "phiAdapter", json!(choice.setting()));
+    let _ = local.handle.emit("local-changed", ());
 }
 
 /// Download one model (and the runtime it needs), with the owner's OK given in the window.

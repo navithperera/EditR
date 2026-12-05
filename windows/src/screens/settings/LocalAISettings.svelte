@@ -3,9 +3,10 @@
   // Intelligence. Each is downloaded only when the owner presses Download, checked against a
   // pinned fingerprint, and can be removed again. Memories sent to them never leave the PC.
   import { size } from "../../lib/format";
-  import { local, type AssetKey } from "../../lib/local.svelte";
+  import { adapterOptions, local, type AssetKey } from "../../lib/local.svelte";
   import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
+  import Labeled from "./Labeled.svelte";
   import Section from "./Section.svelte";
 
   const rows: { key: AssetKey; title: string; detail: string }[] = [
@@ -29,6 +30,15 @@
 
   $effect(() => void local.start());
 
+  const cards = $derived(adapterOptions(local.status?.adapters ?? []));
+  const runningOn = $derived.by(() => {
+    const on = local.status?.runningOn;
+    if (!on) return "";
+    if (on === "cpu") return "Running on the processor now.";
+    const card = local.status?.adapters.find((a) => a.luid === on);
+    return card ? `Running on ${card.name} now.` : "";
+  });
+
   const status = $derived(local.status);
   const downloading = $derived(status?.downloading ?? null);
 
@@ -51,6 +61,23 @@
     </span>
   </div>
 </Section>
+
+{#if cards.length}
+  <Section footer="A separate graphics card runs Phi-4-mini fastest. The graphics built into the processor share the PC's memory and may not manage longer work.">
+    <Labeled title="Run Phi-4-mini on" detail={runningOn || undefined}>
+      <select
+        class="field"
+        aria-label="Run Phi-4-mini on"
+        value={local.status?.adapter ?? "auto"}
+        onchange={(e) => void local.chooseAdapter(e.currentTarget.value)}
+      >
+        {#each cards as card (card.value)}
+          <option value={card.value}>{card.label}</option>
+        {/each}
+      </select>
+    </Labeled>
+  </Section>
+{/if}
 
 <Section>
   {#each rows as row (row.key)}
@@ -91,6 +118,9 @@
 </Section>
 
 <style>
+  select {
+    width: 260px;
+  }
   .intro {
     align-items: flex-start;
     gap: 12px;

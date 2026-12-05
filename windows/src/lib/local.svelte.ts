@@ -19,6 +19,27 @@ export interface LocalAsset {
   needs: AssetKey | null;
 }
 
+/** A graphics card Phi-4-mini can run on, fastest first. */
+export interface GraphicsCard {
+  luid: string;
+  name: string;
+  /** Bytes of its own memory. */
+  memory: number;
+  /** A separate card rather than the processor's graphics. */
+  discrete: boolean;
+}
+
+/** The choices for running Phi-4-mini: Automatic, each card, the processor; offered only on a PC
+ *  with a separate card, where the choice matters. */
+export function adapterOptions(cards: GraphicsCard[]): { value: string; label: string }[] {
+  if (!cards.some((c) => c.discrete)) return [];
+  return [
+    { value: "auto", label: `Automatic (${cards[0].name})` },
+    ...cards.map((c) => ({ value: c.luid, label: c.discrete ? c.name : `${c.name} (built into the processor)` })),
+    { value: "cpu", label: "The processor (slowest)" },
+  ];
+}
+
 export interface LocalStatus {
   assets: LocalAsset[];
   folder: string;
@@ -26,6 +47,11 @@ export interface LocalStatus {
   error: string;
   busy: boolean;
   name: string;
+  adapters: GraphicsCard[];
+  /** "auto", "cpu" or a card's LUID. */
+  adapter: string;
+  /** What the loaded model runs on: a card's LUID, "cpu", or null when it isn't loaded. */
+  runningOn: string | null;
 }
 
 /** Bytes still to download for `key`, counting what it needs that isn't here yet. */
@@ -114,6 +140,11 @@ class LocalAI {
     } catch (error) {
       brain.error = message(error);
     }
+    await this.refresh();
+  }
+  /** Run Phi-4-mini on another card, or the processor, from its next request. */
+  async chooseAdapter(choice: string) {
+    await invoke("local_choose_adapter", { choice });
     await this.refresh();
   }
   /** Show Settings › On-Device AI, where the models are downloaded. */

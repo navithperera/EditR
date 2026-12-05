@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toDownload, untitled, type LocalAsset } from "./local.svelte";
+import { adapterOptions, toDownload, untitled, type LocalAsset } from "./local.svelte";
 
 const assets: LocalAsset[] = [
   { key: "runtime", size: 220, installed: false, needs: null },
@@ -27,5 +27,17 @@ describe("untitled", () => {
     expect(items.map((i) => i.id)).not.toContain("p2");
     expect(items.map((i) => i.id)).not.toContain("c0");
     expect(items).toHaveLength(1 + 24);
+  });
+});
+
+describe("adapterOptions", () => {
+  const arc = { luid: "0:5001", name: "Intel(R) Arc(TM) A370M Graphics", memory: 4e9, discrete: true };
+  const iris = { luid: "0:6002", name: "Intel(R) Iris(R) Xe Graphics", memory: 128e6, discrete: false };
+  it("offers a choice only with a separate card, fastest first", () => {
+    expect(adapterOptions([iris])).toEqual([]);
+    const options = adapterOptions([arc, iris]);
+    expect(options[0]).toEqual({ value: "auto", label: "Automatic (Intel(R) Arc(TM) A370M Graphics)" });
+    expect(options.map((o) => o.value)).toEqual(["auto", "0:5001", "0:6002", "cpu"]);
+    expect(options[2].label).toContain("built into the processor");
   });
 });

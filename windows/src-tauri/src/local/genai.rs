@@ -45,6 +45,7 @@ api! {
     create_config: "OgaCreateConfig" fn(*const c_char, *mut Handle) -> Status;
     clear_providers: "OgaConfigClearProviders" fn(Handle) -> Status;
     append_provider: "OgaConfigAppendProvider" fn(Handle, *const c_char) -> Status;
+    set_provider_option: "OgaConfigSetProviderOption" fn(Handle, *const c_char, *const c_char, *const c_char) -> Status;
     destroy_config: "OgaDestroyConfig" fn(Handle);
     create_model: "OgaCreateModelFromConfig" fn(Handle, *mut Handle) -> Status;
     destroy_model: "OgaDestroyModel" fn(Handle);
@@ -145,9 +146,9 @@ pub struct Request<'a> {
 }
 
 impl Model {
-    /// Load the runtime from `runtime` and the model in `dir` on DirectML (the GPU), or on the
-    /// processor when `gpu` is false.
-    pub fn load(runtime: &Path, dir: &Path, gpu: bool) -> Result<Model, String> {
+    /// Load the runtime from `runtime` and the model in `dir` on DirectML with the graphics card
+    /// whose LUID is `card` ("high:low", from [`super::gpu`]), or on the processor without one.
+    pub fn load(runtime: &Path, dir: &Path, card: Option<&str>) -> Result<Model, String> {
         let api = Arc::new(load_api(runtime)?);
         let dir = c(&dir.to_string_lossy())?;
         unsafe {
@@ -155,8 +156,15 @@ impl Model {
             api.check((api.create_config)(dir.as_ptr(), &mut config))?;
             let config = owned(config, api.destroy_config);
             api.check((api.clear_providers)(config.handle))?;
-            if gpu {
+            if let Some(luid) = card {
                 api.check((api.append_provider)(config.handle, c"dml".as_ptr()))?;
+                let luid = c(luid)?;
+                api.check((api.set_provider_option)(
+                    config.handle,
+                    c"dml".as_ptr(),
+                    c"luid".as_ptr(),
+                    luid.as_ptr(),
+                ))?;
             }
             let mut model: Handle = std::ptr::null_mut();
             api.check((api.create_model)(config.handle, &mut model))?;

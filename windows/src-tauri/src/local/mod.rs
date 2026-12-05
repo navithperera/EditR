@@ -10,6 +10,7 @@ pub mod app;
 pub mod download;
 #[cfg(windows)]
 pub mod genai;
+pub mod gpu;
 pub mod organizer;
 
 use serde_json::Value;
@@ -43,8 +44,13 @@ pub trait Brain: Send + Sync {
 /// The on-device model, loaded on first use and freed after a few idle minutes, since it holds
 /// about 3 GB of graphics memory.
 pub struct Local {
+    /// The model, when it was last used, and the card it runs on (none for the processor).
     #[cfg(windows)]
-    loaded: Mutex<Option<(genai::Model, Instant)>>,
+    loaded: Mutex<Option<(genai::Model, Instant, Option<String>)>>,
+    /// What the owner chose to run it on (Settings › On-Device AI).
+    choice: Mutex<gpu::Choice>,
+    /// A card DirectML couldn't load on, not tried again until the choice changes.
+    failed: Mutex<Option<String>>,
     /// Asks waiting for or holding the model, so idle unloading never races a new ask.
     busy: Mutex<usize>,
     /// Set to stop the reply being generated now.
@@ -60,6 +66,8 @@ pub fn shared() -> Arc<Local> {
             Arc::new(Local {
                 #[cfg(windows)]
                 loaded: Mutex::new(None),
+                choice: Mutex::new(gpu::Choice::Automatic),
+                failed: Mutex::new(None),
                 busy: Mutex::new(0),
                 stop: AtomicBool::new(false),
             })
@@ -79,6 +87,27 @@ pub fn unavailable() -> String {
 }
 
 impl Local {
+    /// Run on another card, or the processor, from the next request on.
+    pub fn choose(&self, choice: gpu::Choice) {
+        *self.choice.lock().unwrap() = choice;
+        *self.failed.lock().unwrap() = None;
+    }
+    pub fn choice(&self) -> gpu::Choice {
+        self.choice.lock().unwrap().clone()
+    }
+    /// The card the loaded model runs on: `Some(None)` for the processor, `None` when not loaded.
+    pub fn running_on(&self) -> Option<Option<String>> {
+        #[cfg(windows)]
+        return self
+            .loaded
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(_, _, card)| card.clone());
+        #[cfg(not(windows))]
+        None
+    }
+
     /// Free the model after `idle` without a request.
     pub fn unload_if_idle(&self, idle: Duration) {
         #[cfg(windows)]
@@ -87,7 +116,10 @@ impl Local {
                 return;
             }
             let mut loaded = self.loaded.lock().unwrap();
-            if loaded.as_ref().is_some_and(|(_, at)| at.elapsed() >= idle) {
+            if loaded
+                .as_ref()
+                .is_some_and(|(_, at, _)| at.elapsed() >= idle)
+            {
                 *loaded = None;
             }
         }
@@ -109,16 +141,30 @@ impl Local {
         *self.busy.lock().unwrap() += 1;
         let result = (|| {
             let mut loaded = self.loaded.lock().unwrap();
-            if loaded.is_none() {
+            let cards = gpu::adapters();
+            let wanted = self
+                .choice()
+                .card(&cards)
+                .map(|a| a.luid.clone())
+                .filter(|luid| self.failed.lock().unwrap().as_ref() != Some(luid));
+            // Load on the chosen card, or again when the choice changed since.
+            if loaded.as_ref().is_none_or(|(_, _, card)| *card != wanted) {
+                *loaded = None;
                 let dir = models_dir();
                 let runtime = download::Asset::Runtime.dir(&dir);
                 let phi = download::Asset::Phi.dir(&dir);
-                // DirectML first; a PC whose graphics can't run it still works, slowly.
-                let model = genai::Model::load(&runtime, &phi, true)
-                    .or_else(|_| genai::Model::load(&runtime, &phi, false))?;
-                *loaded = Some((model, Instant::now()));
+                // A card DirectML can't use still leaves the processor, which is slower.
+                let (model, card) = match genai::Model::load(&runtime, &phi, wanted.as_deref()) {
+                    Ok(model) => (model, wanted.clone()),
+                    Err(_) if wanted.is_some() => {
+                        *self.failed.lock().unwrap() = wanted.clone();
+                        (genai::Model::load(&runtime, &phi, None)?, None)
+                    }
+                    Err(e) => return Err(e),
+                };
+                *loaded = Some((model, Instant::now(), card));
             }
-            let (model, at) = loaded.as_mut().unwrap();
+            let (model, at, _) = loaded.as_mut().unwrap();
             *at = Instant::now();
             self.stop.store(false, std::sync::atomic::Ordering::SeqCst);
             let messages = serde_json::json!([
@@ -134,6 +180,11 @@ impl Local {
                 stop: Some(&self.stop),
             });
             *at = Instant::now();
+            // A failed reply can leave the model unusable (a graphics card reset, say), so the
+            // next request loads it afresh.
+            if reply.is_err() {
+                *loaded = None;
+            }
             reply
         })();
         *self.busy.lock().unwrap() -= 1;

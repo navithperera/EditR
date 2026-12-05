@@ -615,6 +615,7 @@ pub fn run() {
             local::app::local_suggest_sections,
             local::app::local_title_changes,
             local::app::clipboard_text,
+            local::app::local_choose_adapter,
             dictation::dictation_start,
             dictation::dictation_stop,
             ai::app::chat_action,
@@ -671,6 +672,10 @@ pub fn run() {
             handle.manage(local::app::LocalApp::new(
                 handle.clone(),
                 state.engine.clone(),
+            ));
+            // The graphics card chosen for Phi-4-mini, fastest by default.
+            local::shared().choose(local::gpu::Choice::from_setting(
+                settings.get("phiAdapter").and_then(Value::as_str),
             ));
             // Free Phi-4-mini's memory after five idle minutes.
             tauri::async_runtime::spawn(async {

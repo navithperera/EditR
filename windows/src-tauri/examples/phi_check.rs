@@ -31,7 +31,25 @@ fn main() -> Result<(), String> {
     if !local::available() {
         return Err(local::unavailable());
     }
+    let cards = local::gpu::adapters();
+    for card in &cards {
+        println!(
+            "Card {}: {} ({:.1} GB of its own{})",
+            card.luid,
+            card.name,
+            card.memory as f64 / 1e9,
+            if card.discrete { ", separate" } else { "" }
+        );
+    }
+    // PHI_ON=cpu, or a card's LUID, to compare; the fastest card otherwise.
+    let choice = local::gpu::Choice::from_setting(std::env::var("PHI_ON").ok().as_deref());
     let brain = local::shared();
+    brain.choose(choice.clone());
+    let card = choice.card(&cards);
+    println!(
+        "Running on {}",
+        card.map_or("the processor", |c| c.name.as_str())
+    );
 
     let started = Instant::now();
     let hello = brain.say(
@@ -40,6 +58,12 @@ fn main() -> Result<(), String> {
         60,
     )?;
     println!("Loaded and replied in {:?}: {hello}", started.elapsed());
+    match brain.running_on() {
+        Some(Some(luid)) if card.is_some_and(|c| c.luid == luid) => {}
+        Some(Some(luid)) => println!("Loaded on another card than chosen: {luid}"),
+        Some(None) if card.is_some() => println!("DirectML failed, so the processor runs it"),
+        _ => {}
+    }
 
     let started = Instant::now();
     let schema = json!({
@@ -66,7 +90,11 @@ fn main() -> Result<(), String> {
     .map(|p| Path::new(env!("CARGO_MANIFEST_DIR")).join(p))
     .find(|p| p.is_file())
     .ok_or("Build the engine first.")?;
-    let vault_dir = PathBuf::from(support).join("PhiVault");
+    // A vault may not sit inside the support folder.
+    let vault_dir = PathBuf::from(&support)
+        .parent()
+        .ok_or("EDITR_SUPPORT_DIR needs a parent folder.")?
+        .join("PhiVault");
     let _ = std::fs::remove_dir_all(&vault_dir);
     let init = editr_app::engine::run(
         &engine,
