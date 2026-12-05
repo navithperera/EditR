@@ -25,3 +25,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # Windows has no system SQLite: compile it in, with full-text search.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
+# Search by meaning: ONNX Runtime loaded from the runtime EditR downloads, and the model's tokenizer.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
