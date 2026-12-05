@@ -356,6 +356,14 @@ fn curl_once(
             "--show-error",
             "--retry",
             "3",
+            // A connection that dies quietly would otherwise hang forever: give up after a
+            // minute under 1 KB/s, and the loop above resumes from where it stopped.
+            "--connect-timeout",
+            "30",
+            "--speed-limit",
+            "1024",
+            "--speed-time",
+            "60",
         ])
         .args(["--continue-at", "-", "--output"])
         .arg(part)
