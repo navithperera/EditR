@@ -228,8 +228,8 @@ pub fn apply_input(plan: &Plan, instruction: &str, ai: &str, kind: &str) -> Stri
 
 // MARK: Choosing the AI
 
-/// A mid-level AI by default: Claude Sonnet, else Codex at medium effort, else Gemini, else an
-/// LM Studio model. None when no AI is on this PC (the on-device model joins in Phase 6).
+/// A mid-level AI by default: Claude Sonnet, else Codex at medium effort, else Gemini, else a
+/// local model, Phi-4-mini first. None when no AI is on this PC.
 pub fn default_choice(setup: &Setup, codex_default: &str) -> Option<Choice> {
     let has = |kind: Kind| setup.tools.iter().any(|t| t.kind == kind);
     let member = if has(Kind::Claude) {
@@ -275,7 +275,11 @@ pub fn options(setup: &Setup, choice: Option<&Choice>, recommended: Option<&Choi
     for model in &setup.lm_models {
         let m = Member::new(Engine::LmStudio, model, "");
         let name = setup.name(&m);
-        list.push((m, format!("{name} (LM Studio)")));
+        let place = match super::lmstudio::server_name(model) {
+            "EditR" => "EditR's AI on this PC",
+            server => server,
+        };
+        list.push((m, format!("{name} ({place})")));
     }
     let (models, efforts) = match current {
         Some(m) => {

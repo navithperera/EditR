@@ -127,3 +127,19 @@ export function sameAI(a: string, b: string): boolean {
   const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   return key(a) !== "" && key(a) === key(b);
 }
+
+/** EditR's own model, as the Rust side lists it among the local models. */
+export const phiModel = "editr:phi-4-mini";
+
+/** Where a local model runs, and its name there, for menus: "Ollama: llama3.2". */
+export function localModelLabel(model: string): string {
+  if (model === phiModel) return "Phi-4-mini (EditR's AI on this PC)";
+  if (model.startsWith("ollama:")) return `Ollama: ${model.slice(7).replace(/:latest$/, "")}`;
+  return `LM Studio: ${model}`;
+}
+
+/** What runs a local model, for a footnote. */
+export function localModelPlace(model: string): string {
+  if (model === phiModel) return "Runs on this PC with EditR's own AI, Phi-4-mini. Nothing leaves this PC.";
+  return `Runs in ${model.startsWith("ollama:") ? "Ollama" : "LM Studio"} on this PC.`;
+}

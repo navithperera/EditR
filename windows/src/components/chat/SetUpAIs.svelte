@@ -2,6 +2,7 @@
   // Set Up AIs, as the Mac's MixRMembers sheet: the AIs new chats start with, in order (the first
   // that's on leads the council), each with its model, effort, web search and seats. DreamR and
   // Reorganize use the same list.
+  import { localModelLabel } from "../../lib/chat";
   import { chats, type RosterRow } from "../../lib/chats.svelte";
   import Button from "../Button.svelte";
   import ContextMenu from "../ContextMenu.svelte";
@@ -26,7 +27,7 @@
   );
   const addItems: MenuItem[] = $derived(
     missing.map((model) => ({
-      label: model.startsWith("ollama:") ? `Ollama: ${model.slice(7).replace(/:latest$/, "")}` : `LM Studio: ${model}`,
+      label: localModelLabel(model),
       action: () => {
         if (!setup) return;
         const roster = [...setup.roster.map((r) => r.member), { engine: "lmStudio" as const, model, effort: "", enabled: true }];
@@ -154,7 +155,7 @@
     </ul>
     {#if missing.length}
       <Menu items={addItems} label="Add a local model" triggerClass="add">
-        {#snippet trigger()}<Icon name="addCircle" /> Add a Model from LM Studio or Ollama{/snippet}
+        {#snippet trigger()}<Icon name="addCircle" /> Add a Model on This PC{/snippet}
       </Menu>
     {/if}
     <p class="t-caption secondary">

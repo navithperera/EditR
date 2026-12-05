@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, band, budgetSummary, bytes, colourOf, councilSummary, levelName, lookOf, sameAI } from "./chat";
+import { ago, band, budgetSummary, bytes, colourOf, councilSummary, levelName, localModelLabel, localModelPlace, lookOf, phiModel, sameAI } from "./chat";
 
 describe("chat helpers", () => {
   it("colours known AIs as the Mac does and others from their name", () => {
@@ -44,5 +44,15 @@ describe("chat helpers", () => {
     expect(sameAI("Claude Opus #2", "claude-opus 2")).toBe(true);
     expect(sameAI("ChatGPT", "Claude")).toBe(false);
     expect(sameAI("!!", "??")).toBe(false);
+  });
+});
+
+describe("local models", () => {
+  it("say where each runs", () => {
+    expect(localModelLabel(phiModel)).toBe("Phi-4-mini (EditR's AI on this PC)");
+    expect(localModelLabel("ollama:llama3.2:latest")).toBe("Ollama: llama3.2");
+    expect(localModelLabel("qwen/qwen3-8b")).toBe("LM Studio: qwen/qwen3-8b");
+    expect(localModelPlace(phiModel)).toContain("Nothing leaves this PC");
+    expect(localModelPlace("ollama:x")).toBe("Runs in Ollama on this PC.");
   });
 });

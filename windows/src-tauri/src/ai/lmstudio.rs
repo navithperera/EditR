@@ -1,7 +1,8 @@
 //! Local model servers, reached on this PC only: LM Studio's (127.0.0.1:1234), as on the Mac, and
 //! Ollama's (127.0.0.1:11434) beside it. Both speak the same OpenAI-style API, so a small HTTP/1.1
 //! client is enough for their two calls. Ollama's models carry the prefix `ollama:` everywhere
-//! EditR keeps a model, so one kind of member covers both servers.
+//! EditR keeps a model, so one kind of member covers both servers. EditR's own Phi-4-mini joins
+//! them as `editr:phi-4-mini` once it's downloaded, answered on this PC without any server.
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -10,6 +11,8 @@ use tokio::net::TcpStream;
 pub const ADDRESS: &str = "127.0.0.1:1234";
 pub const OLLAMA: &str = "127.0.0.1:11434";
 const OLLAMA_PREFIX: &str = "ollama:";
+/// EditR's on-device model, wherever a local model can be chosen.
+pub const PHI: &str = "editr:phi-4-mini";
 
 /// Where the local servers listen: LM Studio's, then Ollama's (tests use others).
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +37,9 @@ pub fn is_ollama(model: &str) -> bool {
 
 /// Which app serves a model, as the window names it.
 pub fn server_name(model: &str) -> &'static str {
-    if is_ollama(model) {
+    if model == PHI {
+        "EditR"
+    } else if is_ollama(model) {
         "Ollama"
     } else {
         "LM Studio"
@@ -43,6 +48,9 @@ pub fn server_name(model: &str) -> &'static str {
 
 /// A model's short name: LM Studio's without its publisher, Ollama's without `:latest`.
 pub fn short_name(model: &str) -> String {
+    if model == PHI {
+        return crate::local::NAME.into();
+    }
     let name = match model.strip_prefix(OLLAMA_PREFIX) {
         Some(ollama) => ollama.strip_suffix(":latest").unwrap_or(ollama),
         None => model.rsplit('/').next().unwrap_or(model),
@@ -50,10 +58,14 @@ pub fn short_name(model: &str) -> String {
     name.chars().take(28).collect()
 }
 
-/// The models both servers serve, LM Studio's first; none from a server that's off.
+/// The local models: Phi-4-mini when downloaded, then LM Studio's and Ollama's; none from a server
+/// that's off.
 pub async fn all_models(servers: &Servers) -> Vec<String> {
     let (lm, ollama) = tokio::join!(models(&servers.lm_studio), models(&servers.ollama));
-    lm.into_iter()
+    crate::local::available()
+        .then(|| PHI.to_owned())
+        .into_iter()
+        .chain(lm)
         .chain(ollama.into_iter().map(|m| format!("{OLLAMA_PREFIX}{m}")))
         .collect()
 }
@@ -65,6 +77,15 @@ pub async fn reply(
     system: &str,
     user: &str,
 ) -> Result<String, String> {
+    if model == PHI {
+        let (system, user) = (system.to_owned(), user.to_owned());
+        return tokio::task::spawn_blocking(move || {
+            use crate::local::Brain;
+            crate::local::shared().say(&system, &user, 1500)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     match model.strip_prefix(OLLAMA_PREFIX) {
         Some(name) => chat(&servers.ollama, name, system, user)
             .await
@@ -183,6 +204,9 @@ mod tests {
         assert_eq!(short_name("ollama:qwen3:8b"), "qwen3:8b");
         assert_eq!(short_name("qwen/qwen3-8b"), "qwen3-8b");
         assert_eq!(server_name("ollama:x"), "Ollama");
+        assert_eq!(short_name(PHI), "Phi-4-mini");
+        assert_eq!(server_name(PHI), "EditR");
+        assert!(!is_ollama(PHI));
     }
 
     #[test]

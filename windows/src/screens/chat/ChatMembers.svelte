@@ -157,7 +157,7 @@
       {/if}
     {/each}
     {#if !m.lmStudio}
-      <p class="t-caption secondary">Start LM Studio's local server or Ollama to add their models here too.</p>
+      <p class="t-caption secondary">Download Phi-4-mini in Settings › On-Device AI, or start LM Studio's local server or Ollama, to add models on this PC too.</p>
     {/if}
   </section>
 

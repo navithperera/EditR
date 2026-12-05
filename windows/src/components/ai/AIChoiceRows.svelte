@@ -2,6 +2,7 @@
   // Which AI does a job: one AI with its model and effort, or the MixR council, as the Mac's
   // AIChoiceRows. Shared by Reorganize's More and Settings › DreamR; `ai.recommended` is the
   // job's default.
+  import { localModelPlace } from "../../lib/chat";
   import type { AIChoice, AIOptions } from "../../lib/reorganize";
   import Button from "../Button.svelte";
 
@@ -18,7 +19,7 @@
     choice?.council
       ? "The AIs that are on in Set Up AIs work on it together, within the council's budget. It takes longer and uses more."
       : member?.engine === "lmStudio"
-        ? `Runs in ${member.model.startsWith("ollama:") ? "Ollama" : "LM Studio"} on this PC.`
+        ? localModelPlace(member.model)
         : `EditR runs it with no tools and no access to your files; ${job}.`,
   );
   const recommendedTitle = $derived(

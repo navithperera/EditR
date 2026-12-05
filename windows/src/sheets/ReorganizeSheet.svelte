@@ -168,7 +168,7 @@
               </div>
               {#if !view.ai.options.length}
                 <p class="t-caption warning">
-                  No AI was found on this PC. Install Claude Code, Codex or Antigravity, or start LM Studio or Ollama, then open Reorganize again.
+                  No AI was found on this PC. Install Claude Code, Codex or Antigravity, download Phi-4-mini in Settings › On-Device AI, or start LM Studio or Ollama, then open Reorganize again.
                 </p>
               {/if}
               <p class="t-caption secondary">
