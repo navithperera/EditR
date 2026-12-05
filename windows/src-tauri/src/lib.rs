@@ -7,6 +7,7 @@ mod appearance;
 pub mod companion;
 pub mod engine;
 mod frame;
+pub mod local;
 mod settings;
 
 use companion::{Companion, Context, Notice};
@@ -601,6 +602,16 @@ pub fn run() {
             ai::app::chat_status,
             ai::ask::memory_ask_view,
             ai::ask::memory_ask,
+            local::app::local_status,
+            local::app::local_download,
+            local::app::local_stop_download,
+            local::app::local_remove,
+            local::app::local_cancel,
+            local::app::local_organize,
+            local::app::local_organize_inbox,
+            local::app::local_organize_branches,
+            local::app::local_suggest_sections,
+            local::app::local_title_changes,
             ai::app::chat_action,
             ai::app::ai_setup,
             ai::app::ai_setup_change,
@@ -651,6 +662,18 @@ pub fn run() {
             // Chats and the AIs EditR runs, found in the background.
             let chats = ai::app::Chats::start(handle, &settings, state.engine.clone());
             handle.manage(chats);
+            // EditR's on-device AI: downloads, and the work the Mac gives Apple Intelligence.
+            handle.manage(local::app::LocalApp::new(
+                handle.clone(),
+                state.engine.clone(),
+            ));
+            // Free Phi-4-mini's memory after five idle minutes.
+            tauri::async_runtime::spawn(async {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    local::shared().unload_if_idle(std::time::Duration::from_secs(300));
+                }
+            });
             // Reorganize with AI and DreamR, whose scheduled dreams run while EditR is open or in
             // the tray.
             handle.manage(std::sync::Arc::new(ai::reorganize::Reorganize::new(
