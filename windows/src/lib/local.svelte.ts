@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { brain } from "./brain.svelte";
 import { message } from "./bridge";
 import { prefs } from "./prefs.svelte";
+import type { AIChoice, AIOptions } from "./reorganize";
 
 export type AssetKey = "phi" | "runtime" | "embedder" | "whisper";
 
@@ -52,6 +53,12 @@ export interface LocalStatus {
   adapter: string;
   /** What the loaded model runs on: a card's LUID, "cpu", or null when it isn't loaded. */
   runningOn: string | null;
+  /** The connected AI that files memory imports, or null for Phi-4-mini on this PC. */
+  importAI: AIChoice | null;
+  /** The picker's choices for it. */
+  importOptions?: AIOptions;
+  /** The connected AI's name, or null. */
+  importName?: string | null;
 }
 
 /** Bytes still to download for `key`, counting what it needs that isn't here yet. */
@@ -112,6 +119,28 @@ class LocalAI {
   /** Phi-4-mini and its runtime are downloaded. */
   get ready() {
     return this.installed("phi") && this.installed("runtime");
+  }
+  /** A connected AI files memory imports instead of Phi-4-mini. */
+  get importsConnected() {
+    return !!this.status?.importAI;
+  }
+  /** Who files memory imports: the connected AI chosen, or Phi-4-mini. */
+  get importer() {
+    return (this.importsConnected && this.status?.importName) || this.name;
+  }
+  /** Imports can be filed now rather than waiting in the Inbox. */
+  get importsReady() {
+    return this.importsConnected || this.ready;
+  }
+  /** What the Add buttons say about where an import goes. */
+  get importTitle() {
+    if (this.importsConnected) return `${this.importer} files it into your notes. The memories are sent to it.`;
+    return this.ready ? `${this.name} files it into your notes on this PC.` : `Without ${this.name} downloaded, it waits in your Inbox.`;
+  }
+  /** File memory imports with a connected AI, or with Phi-4-mini on this PC (null). */
+  async setImportAI(choice: AIChoice | null) {
+    await invoke("local_set_import_ai", { choice });
+    await this.refresh();
   }
   /** Working on something the owner asked for; background titling doesn't count. */
   get busy() {

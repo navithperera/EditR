@@ -121,7 +121,7 @@ fn ask<T: for<'de> Deserialize<'de>>(
     let value = brain.respond(instructions, prompt, schema)?;
     check(cancel)?;
     serde_json::from_value(value)
-        .map_err(|_| format!("{} gave an answer EditR couldn't read.", super::NAME))
+        .map_err(|_| format!("{} gave an answer EditR couldn't read.", brain.name()))
 }
 
 // MARK: Suggest Sections

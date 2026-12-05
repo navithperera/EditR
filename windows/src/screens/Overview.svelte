@@ -69,8 +69,12 @@
         <span class="spacer"></span>
         {#if local.busy}
           <Button onclick={() => void local.cancel()}>Stop</Button>
-        {:else if local.ready}
-          <Button kind="primary" icon="sparkle" title="{local.name} files them into your notes on this PC." onclick={() => void local.organizeInbox()}
+        {:else if local.importsReady}
+          <Button
+            kind="primary"
+            icon="sparkle"
+            title={local.importsConnected ? `${local.importer} files them into your notes. The memories are sent to it.` : `${local.name} files them into your notes on this PC.`}
+            onclick={() => void local.organizeInbox()}
             >Organize Inbox</Button
           >
         {:else}

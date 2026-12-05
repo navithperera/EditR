@@ -20,6 +20,8 @@ async fn a_council_of_stand_ins_answers_as_one() {
         .discover(&[dir.path().to_path_buf()], "gpt-test")
         .await;
     assert_eq!(setup.tools.len(), tools.len());
+    // Phi-4-mini, when it's downloaded on this PC, joins as a local model.
+    setup.roster.retain(|m| m.engine != Engine::LmStudio);
     let engines: Vec<Engine> = setup.roster.iter().map(|m| m.engine).collect();
     assert_eq!(engines, [Engine::Claude, Engine::Codex, Engine::Gemini]);
     assert_eq!(setup.catalog.codex[0].name, "GPT Test");

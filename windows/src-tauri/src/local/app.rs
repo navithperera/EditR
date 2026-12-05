@@ -5,12 +5,15 @@
 use super::download::{self, Asset};
 use super::organizer::{self, CANCELLED, Organizer, Outcome, Vault};
 use super::{Brain, models_dir};
+use crate::ai::app::Chats;
+use crate::ai::reorganize::{self, Choice};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, State};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct LocalApp {
     engine: PathBuf,
@@ -23,11 +26,23 @@ pub struct LocalApp {
     /// Filing, branching or titling under way; one at a time, as the Mac's `importing`.
     busy: AtomicBool,
     cancel: AtomicBool,
+    /// The connected AI that files memory imports (Settings › On-Device AI), or None for
+    /// Phi-4-mini on this PC.
+    import_ai: Mutex<Option<Choice>>,
 }
 
 impl LocalApp {
-    pub fn new(handle: AppHandle, engine: PathBuf) -> LocalApp {
+    pub fn new(
+        handle: AppHandle,
+        engine: PathBuf,
+        settings: &serde_json::Map<String, Value>,
+    ) -> LocalApp {
         LocalApp {
+            import_ai: Mutex::new(
+                settings
+                    .get("importAI")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            ),
             engine,
             handle,
             downloading: Mutex::new(None),
@@ -52,10 +67,42 @@ impl Vault for Scoped {
     }
 }
 
-/// Run one piece of work with the on-device model, refusing a second while one runs.
+/// A connected AI answering the organizer's questions in place of Phi-4-mini: Claude, Codex,
+/// Gemini, a model in LM Studio or Ollama, or the MixR council, each asked as Reorganize asks
+/// them, with no tools and no access to files. Each reply is given up when the owner presses
+/// Stop (the AI app is closed with it).
+fn connected(handle: AppHandle, choice: Choice) -> super::Asked {
+    let name = {
+        let chats = handle.state::<Chats>();
+        let setup = chats.hub.shared.setup.read().unwrap().clone();
+        choice.name(&setup)
+    };
+    super::Asked::new(name, move |prompt: String| {
+        let handle = handle.clone();
+        let choice = choice.clone();
+        tauri::async_runtime::block_on(async move {
+            let chats = handle.state::<Chats>();
+            let local = handle.state::<LocalApp>();
+            let reply = reorganize::ask(&chats, &choice, &prompt, Arc::new(|_| {}), None);
+            let stopped = async {
+                while !local.cancel.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            };
+            tokio::select! {
+                reply = reply => reply,
+                _ = stopped => Err(CANCELLED.to_owned()),
+            }
+        })
+    })
+}
+
+/// Run one piece of work with the on-device model, or with the connected AI chosen for imports
+/// when `import` is set, refusing a second while one runs.
 async fn work<T: Send + 'static>(
     local: &LocalApp,
     scope: Vec<String>,
+    import: bool,
     job: impl FnOnce(&Organizer, &dyn Fn(&str)) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     if local.busy.swap(true, Ordering::SeqCst) {
@@ -68,15 +115,23 @@ async fn work<T: Send + 'static>(
     let _ = local.handle.emit("local-changed", ());
     let engine = local.engine.clone();
     let handle = local.handle.clone();
+    let connected = import
+        .then(|| local.import_ai.lock().unwrap().clone())
+        .flatten()
+        .map(|choice| connected(handle.clone(), choice));
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state: State<LocalApp> = tauri::Manager::state(&handle);
-        let brain = super::shared();
+        let phi = super::shared();
+        let brain: &dyn Brain = match &connected {
+            Some(connected) => connected,
+            None => &*phi,
+        };
         let vault = Scoped { engine, scope };
         let organizer = Organizer {
-            brain: &*brain as &dyn Brain,
+            brain,
             vault: &vault,
             cancel: &state.cancel,
-            ready: super::available(),
+            ready: connected.is_some() || super::available(),
         };
         let progress = |text: &str| {
             let _ = handle.emit("local-progress", text);
@@ -111,7 +166,34 @@ pub fn local_status(local: State<'_, LocalApp>) -> Value {
         Some(None) => json!("cpu"),
         None => Value::Null,
     };
+    // Who files memory imports: the connected AI chosen, with the picker's choices, or null
+    // for Phi-4-mini.
+    let choice = local.import_ai.lock().unwrap().clone();
+    status["importAI"] = json!(choice);
+    if let Some(chats) = local.handle.try_state::<Chats>() {
+        let setup = chats.hub.shared.setup.read().unwrap().clone();
+        let recommended = connected_default(&setup);
+        let shown = choice.clone().or_else(|| recommended.clone());
+        status["importOptions"] = reorganize::options(&setup, shown.as_ref(), recommended.as_ref());
+        status["importName"] = json!(choice.map(|c| c.name(&setup)));
+    }
     status
+}
+
+/// The connected AI offered for imports first: Reorganize's mid-level default, but not
+/// Phi-4-mini itself, which files imports without being chosen.
+fn connected_default(setup: &crate::ai::setup::Setup) -> Option<Choice> {
+    let mut lean = setup.clone();
+    lean.lm_models.retain(|m| m != crate::ai::lmstudio::PHI);
+    reorganize::default_choice(&lean, &crate::ai::tools::codex_default_model())
+}
+
+/// File memory imports with a connected AI, or with Phi-4-mini on this PC (`None`).
+#[tauri::command]
+pub fn local_set_import_ai(local: State<'_, LocalApp>, choice: Option<Choice>) {
+    *local.import_ai.lock().unwrap() = choice.clone();
+    crate::set_setting(&local.handle, "importAI", json!(choice));
+    let _ = local.handle.emit("local-changed", ());
 }
 
 /// Run Phi-4-mini on another graphics card, or the processor ("auto", "cpu" or a card's LUID).
@@ -204,7 +286,7 @@ pub async fn local_organize(
     source: Option<String>,
     conversation: Option<String>,
 ) -> Result<String, String> {
-    let outcome = work(&local, scope, move |organizer, progress| {
+    let outcome = work(&local, scope, true, move |organizer, progress| {
         organizer.organize(
             &raw,
             source.as_deref(),
@@ -230,7 +312,7 @@ pub async fn local_organize_inbox(
     dumps: Vec<String>,
     direct: bool,
 ) -> Result<String, String> {
-    let result = work(&local, scope, move |organizer, progress| {
+    let result = work(&local, scope, true, move |organizer, progress| {
         let mut totals = [0usize; 5];
         let mut finished = 0;
         for (i, path) in dumps.iter().enumerate() {
@@ -283,7 +365,7 @@ pub async fn local_organize_branches(
     if !super::available() {
         return Err(super::unavailable());
     }
-    let result = work(&local, scope, |organizer, progress| {
+    let result = work(&local, scope, false, |organizer, progress| {
         organizer.organize_branches(progress)
     })
     .await;
@@ -312,7 +394,7 @@ pub async fn local_suggest_sections(
             super::unavailable()
         ));
     }
-    let topics = work(&local, Vec::new(), move |organizer, _| {
+    let topics = work(&local, Vec::new(), false, move |organizer, _| {
         organizer::suggested_sections(organizer.brain, organizer.cancel, &statements, preferences)
     })
     .await?;
@@ -339,7 +421,7 @@ pub async fn local_title_changes(
     if !super::available() || items.is_empty() {
         return Ok(json!({"titled": [], "untitled": []}));
     }
-    work(&local, scope, move |organizer, _| {
+    work(&local, scope, false, move |organizer, _| {
         let mut titled = Vec::new();
         let mut untitled = Vec::new();
         for item in items {

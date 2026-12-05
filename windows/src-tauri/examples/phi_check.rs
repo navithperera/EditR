@@ -6,6 +6,9 @@
 //! $env:EDITR_SUPPORT_DIR = "$env:TEMP\editr-phi\support"
 //! cargo run --example phi_check
 //! ```
+//!
+//! `CHECK_AI=codex` (or `claude`, `gemini`) files the exports with that connected AI instead,
+//! as Settings › On-Device AI › File imports with does.
 use editr_app::local::organizer::{Organizer, Outcome, Vault};
 use editr_app::local::{self, Brain};
 use serde_json::{Value, json};
@@ -28,6 +31,51 @@ impl Vault for Engine {
 fn main() -> Result<(), String> {
     let support = std::env::var_os("EDITR_SUPPORT_DIR")
         .ok_or("Set EDITR_SUPPORT_DIR to a temporary folder first.")?;
+    let connected = std::env::var("CHECK_AI")
+        .ok()
+        .map(connected_ai)
+        .transpose()?;
+    let phi = local::shared();
+    let brain: &dyn Brain = match &connected {
+        Some(ai) => ai,
+        None => &*phi,
+    };
+    if connected.is_none() {
+        check_phi()?;
+    }
+    file_exports(brain, &support)
+}
+
+/// A connected AI asked as EditR asks it: no tools, no web search, its default model.
+fn connected_ai(key: String) -> Result<local::Asked, String> {
+    use editr_app::ai::tools;
+    let tool = tools::installed_in(&tools::search_dirs())
+        .into_iter()
+        .find(|t| t.kind.key() == key)
+        .ok_or(format!("{key} isn't installed on this PC."))?;
+    // Codex's model as the app picks it: its own setting, if this account is offered it.
+    let mut setup = editr_app::ai::setup::Setup::from_settings(&Default::default());
+    if tool.kind == tools::Kind::Codex {
+        setup.catalog.codex = tauri::async_runtime::block_on(tools::codex_models(&tool));
+    }
+    let model = match tool.kind {
+        tools::Kind::Codex => setup.codex_model(&tools::codex_default_model()),
+        _ => String::new(),
+    };
+    println!("Filing with {key} {model} ({})", tool.path.display());
+    Ok(local::Asked::new(key, move |prompt: String| {
+        let options = tools::Ask {
+            model: model.clone(),
+            effort: "medium".into(),
+            seconds: 300,
+            ..Default::default()
+        };
+        tauri::async_runtime::block_on(tools::ask(&tool, &prompt, &options))
+    }))
+}
+
+/// Phi-4-mini's cards, a reply, a reply with it loaded and one held to a schema.
+fn check_phi() -> Result<(), String> {
     if !local::available() {
         return Err(local::unavailable());
     }
@@ -92,7 +140,11 @@ fn main() -> Result<(), String> {
         &schema,
     )?;
     println!("JSON in {:?}: {answer}", started.elapsed());
+    Ok(())
+}
 
+/// The made-up exports filed into a temporary vault with the real engine.
+fn file_exports(brain: &dyn Brain, support: &std::ffi::OsStr) -> Result<(), String> {
     let engine = [
         r"..\..\rust\target\release\editr-engine.exe",
         r"binaries\editr-engine-x86_64-pc-windows-msvc.exe",
@@ -102,7 +154,7 @@ fn main() -> Result<(), String> {
     .find(|p| p.is_file())
     .ok_or("Build the engine first.")?;
     // A vault may not sit inside the support folder.
-    let vault_dir = PathBuf::from(&support)
+    let vault_dir = PathBuf::from(support)
         .parent()
         .ok_or("EDITR_SUPPORT_DIR needs a parent folder.")?
         .join("PhiVault");
@@ -135,7 +187,7 @@ fn main() -> Result<(), String> {
     )?;
     let cancel = AtomicBool::new(false);
     let organizer = Organizer {
-        brain: &*brain as &dyn Brain,
+        brain,
         vault: &vault,
         cancel: &cancel,
         ready: true,

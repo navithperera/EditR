@@ -175,7 +175,7 @@
           <Button
             icon="sparkle"
             disabled={!capture.trim()}
-            title={local.ready ? `${local.name} files it into your notes on this PC.` : `Without ${local.name} downloaded, it waits in your Inbox.`}
+            title={local.importTitle}
             onclick={() => void add(capture)}>Add</Button
           >
         {/if}

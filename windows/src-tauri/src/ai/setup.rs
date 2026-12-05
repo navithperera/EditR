@@ -298,6 +298,7 @@ impl Setup {
         self.catalog = catalog;
         self.lm_models = lm_models;
         let has = |kind: Kind| self.tools.iter().any(|t| t.kind == kind);
+        let codex_default = &self.codex_model(codex_default);
         if self.roster.is_empty() {
             // A starting leader order, strongest first. Reorder it to match the benchmarks you trust.
             let mut start = Vec::new();
@@ -337,6 +338,17 @@ impl Setup {
                 };
                 self.roster.insert(after, member);
             }
+        }
+    }
+
+    /// The model a new Codex member uses: the one in Codex's own settings, unless Codex lists
+    /// models for this account and that isn't one of them (a ChatGPT account can't use every
+    /// model), when the first listed is used instead. Empty means Codex's own default.
+    pub fn codex_model(&self, configured: &str) -> String {
+        let listed = &self.catalog.codex;
+        match listed.first() {
+            Some(first) if !listed.iter().any(|m| m.slug == configured) => first.slug.clone(),
+            _ => configured.to_owned(),
         }
     }
 
@@ -526,6 +538,24 @@ mod tests {
         let mut broken = Map::new();
         broken.insert("mixrRoster".into(), json!("nonsense"));
         assert!(Setup::from_settings(&broken).roster.is_empty());
+    }
+
+    #[test]
+    fn codex_starts_on_a_model_this_account_can_use() {
+        let mut setup = Setup::from_settings(&Map::new());
+        // Nothing listed: Codex's own setting, whatever it is.
+        assert_eq!(setup.codex_model("gpt-6.2-astra"), "gpt-6.2-astra");
+        setup.catalog = Catalog {
+            codex: vec![
+                model("gpt-6-luna", "GPT-6-Luna"),
+                model("gpt-5.6-luna", "GPT-5.6-Luna"),
+            ],
+            gemini: vec![],
+        };
+        assert_eq!(setup.codex_model("gpt-5.6-luna"), "gpt-5.6-luna");
+        // Set in config.toml but not offered to a ChatGPT account, or not set at all.
+        assert_eq!(setup.codex_model("gpt-6.2-astra"), "gpt-6-luna");
+        assert_eq!(setup.codex_model(""), "gpt-6-luna");
     }
 
     #[test]

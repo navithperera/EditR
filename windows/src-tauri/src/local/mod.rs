@@ -36,6 +36,10 @@ pub fn models_dir() -> PathBuf {
 /// Something that answers a prompt with JSON following a schema: the on-device model, or a
 /// stand-in in tests. Calls block; run them off the async runtime.
 pub trait Brain: Send + Sync {
+    /// Who answers, for messages such as "Claude gave an answer EditR couldn't read."
+    fn name(&self) -> String {
+        NAME.to_owned()
+    }
     fn respond(&self, instructions: &str, prompt: &str, schema: &Value) -> Result<Value, String>;
     /// Free text, for chats and explanations.
     fn say(&self, instructions: &str, prompt: &str, max_tokens: usize) -> Result<String, String>;
@@ -223,12 +227,12 @@ Reply only with JSON that follows this schema:
         // it costs GenAI about nine seconds a question to build the grammar. Only a reply that
         // doesn't fit is asked again, held to the schema.
         let text = self.generate(&instructions, prompt, None, 2000)?;
-        log_reply("plain", prompt, &text);
+        log_reply(&format!("{NAME}, plain"), prompt, &text);
         if let Some(value) = json_reply(&text, schema) {
             return Ok(value);
         }
         let text = self.generate(&instructions, prompt, Some(schema), 2000)?;
-        log_reply("held to the schema", prompt, &text);
+        log_reply(&format!("{NAME}, held to the schema"), prompt, &text);
         json_reply(&text, schema)
             .ok_or_else(|| format!("{NAME} gave an answer EditR couldn't read."))
     }
@@ -240,11 +244,70 @@ Reply only with JSON that follows this schema:
     }
 }
 
+/// An AI asked in plain text, such as a connected AI, answering as a `Brain`: asked for JSON
+/// with the schema in its instructions, and once more when the reply doesn't fit it.
+pub struct Asked {
+    name: String,
+    ask: Box<dyn Fn(String) -> Result<String, String> + Send + Sync>,
+}
+
+impl Asked {
+    pub fn new(
+        name: impl Into<String>,
+        ask: impl Fn(String) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Asked {
+        Asked {
+            name: name.into(),
+            ask: Box::new(ask),
+        }
+    }
+}
+
+impl Brain for Asked {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+    fn respond(&self, instructions: &str, prompt: &str, schema: &Value) -> Result<Value, String> {
+        let ask = format!(
+            "{instructions}
+
+Reply with only a JSON object that follows this schema, with no other words and no code block:
+{}
+
+{prompt}",
+            serde_json::to_string_pretty(schema).unwrap_or_default()
+        );
+        let text = (self.ask)(ask.clone())?;
+        log_reply(&self.name, prompt, &text);
+        if let Some(value) = json_reply(&text, schema) {
+            return Ok(value);
+        }
+        // Once more, saying what was wrong; a reply that still doesn't fit isn't filed.
+        let text = (self.ask)(format!(
+            "{ask}
+
+A reply to this was missing fields the schema requires. Reply again with only the JSON object, every required field filled in."
+        ))?;
+        log_reply(&format!("{}, asked again", self.name), prompt, &text);
+        json_reply(&text, schema)
+            .ok_or_else(|| format!("{} gave an answer EditR couldn't read.", self.name))
+    }
+    fn say(&self, instructions: &str, prompt: &str, _max_tokens: usize) -> Result<String, String> {
+        Ok((self.ask)(format!(
+            "{instructions}
+
+{prompt}"
+        ))?
+        .trim()
+        .to_owned())
+    }
+}
+
 /// With `EDITR_PHI_LOG` set, print each JSON reply, for finding why one couldn't be read.
-fn log_reply(how: &str, prompt: &str, text: &str) {
+fn log_reply(who: &str, prompt: &str, text: &str) {
     if std::env::var_os("EDITR_PHI_LOG").is_some() {
         eprintln!(
-            "--- {NAME}, {how}, to:
+            "--- {who}, to:
 {prompt}
 --- replied:
 {text}
@@ -256,7 +319,7 @@ fn log_reply(how: &str, prompt: &str, text: &str) {
 /// The JSON object in a reply, when it fits the schema all the way down: the reply alone, or
 /// inside a Markdown code block or other words. A reply that copied the schema's shape, with its
 /// answer under `properties`, is unwrapped.
-fn json_reply(text: &str, schema: &Value) -> Option<Value> {
+pub(crate) fn json_reply(text: &str, schema: &Value) -> Option<Value> {
     let text = text.trim();
     let value: Value = serde_json::from_str(text).ok().or_else(|| {
         let start = text.find('{')?;
@@ -320,6 +383,34 @@ mod tests {
         assert_eq!(json_reply(fenced, &schema).unwrap()["moved"], false);
         assert!(json_reply(r#"{"city": "Porto"}"#, &schema).is_none());
         assert!(json_reply("I can't tell.", &schema).is_none());
+    }
+
+    #[test]
+    fn asked_ais_are_asked_again_when_a_reply_falls_short() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let schema = json!({"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]});
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let ai = Asked::new("Codex", move |prompt| {
+            assert!(prompt.contains("\"city\""), "the schema is in the prompt");
+            Ok(match count.fetch_add(1, Ordering::SeqCst) {
+                0 => "Sure! {\"town\": \"Porto\"}".to_owned(),
+                _ => "```json
+{\"city\": \"Porto\"}
+```"
+                .to_owned(),
+            })
+        });
+        let answer = ai
+            .respond("Find the city.", "Sam lives in Porto.", &schema)
+            .unwrap();
+        assert_eq!(answer["city"], "Porto");
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        let wrong = Asked::new("Codex", |_| Ok("No idea.".to_owned()));
+        assert_eq!(
+            wrong.respond("Find the city.", "?", &schema).unwrap_err(),
+            "Codex gave an answer EditR couldn't read."
+        );
     }
 
     #[test]

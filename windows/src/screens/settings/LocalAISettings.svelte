@@ -4,6 +4,7 @@
   // pinned fingerprint, and can be removed again. Memories sent to them never leave the PC.
   import { size } from "../../lib/format";
   import { adapterOptions, local, type AssetKey } from "../../lib/local.svelte";
+  import AIChoiceRows from "../../components/ai/AIChoiceRows.svelte";
   import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
   import Labeled from "./Labeled.svelte";
@@ -40,6 +41,12 @@
   });
 
   const status = $derived(local.status);
+  const importOptions = $derived(status?.importOptions ?? null);
+  const filer = $derived(status?.importAI ? "connected" : "phi");
+  function chooseFiler(value: string) {
+    if (value === "phi") void local.setImportAI(null);
+    else if (importOptions?.recommended) void local.setImportAI(importOptions.recommended);
+  }
   const downloading = $derived(status?.downloading ?? null);
 
   function shareOf(key: AssetKey) {
@@ -78,6 +85,28 @@
     </Labeled>
   </Section>
 {/if}
+
+<Section
+  header="Memory imports"
+  footer={filer === "connected"
+    ? "Add to My Memories and Organize Inbox send each import, and the notes it's compared with, to this AI. It's often faster and better at spotting what changed, and uses that AI's quota."
+    : "Add to My Memories and Organize Inbox file imports with Phi-4-mini, on this PC. Nothing leaves it."}
+>
+  <Labeled title="File imports with">
+    <select class="field" aria-label="File imports with" value={filer} onchange={(e) => chooseFiler(e.currentTarget.value)}>
+      <option value="phi">{local.name} on this PC{local.ready ? "" : " (not downloaded)"}</option>
+      <option value="connected" disabled={!importOptions?.recommended}>A connected AI{importOptions?.recommended ? "" : " (none found)"}</option>
+    </select>
+  </Labeled>
+  {#if status?.importAI && importOptions}
+    <AIChoiceRows
+      ai={importOptions}
+      choice={status.importAI}
+      job="it sees the memories you import and the notes they're compared with"
+      onchange={(choice) => void local.setImportAI(choice)}
+    />
+  {/if}
+</Section>
 
 <Section>
   {#each rows as row (row.key)}

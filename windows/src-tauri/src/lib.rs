@@ -616,6 +616,7 @@ pub fn run() {
             local::app::local_title_changes,
             local::app::clipboard_text,
             local::app::local_choose_adapter,
+            local::app::local_set_import_ai,
             dictation::dictation_start,
             dictation::dictation_stop,
             ai::app::chat_action,
@@ -672,6 +673,7 @@ pub fn run() {
             handle.manage(local::app::LocalApp::new(
                 handle.clone(),
                 state.engine.clone(),
+                &settings,
             ));
             // The graphics card chosen for Phi-4-mini, fastest by default.
             local::shared().choose(local::gpu::Choice::from_setting(

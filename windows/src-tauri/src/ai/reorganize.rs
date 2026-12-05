@@ -235,7 +235,7 @@ pub fn default_choice(setup: &Setup, codex_default: &str) -> Option<Choice> {
     let member = if has(Kind::Claude) {
         Member::new(Engine::Claude, "sonnet", "medium")
     } else if has(Kind::Codex) {
-        Member::new(Engine::Codex, codex_default, "medium")
+        Member::new(Engine::Codex, &setup.codex_model(codex_default), "medium")
     } else if has(Kind::Gemini) {
         let mut m = setup.new_gemini();
         m.effort = "medium".into();
@@ -264,7 +264,11 @@ pub fn options(setup: &Setup, choice: Option<&Choice>, recommended: Option<&Choi
         list.push((m, "Claude".into()));
     }
     if has(Kind::Codex) {
-        let fresh = Member::new(Engine::Codex, &tools::codex_default_model(), "medium");
+        let fresh = Member::new(
+            Engine::Codex,
+            &setup.codex_model(&tools::codex_default_model()),
+            "medium",
+        );
         list.push((keep(Engine::Codex, fresh), "Codex (ChatGPT)".into()));
     }
     if has(Kind::Gemini) {

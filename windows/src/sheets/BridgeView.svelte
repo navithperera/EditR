@@ -132,7 +132,7 @@
             kind="primary"
             icon="sparkle"
             disabled={!raw.trim()}
-            title={local.ready ? `${local.name} files it into your notes on this PC.` : `Without ${local.name} downloaded, the export waits in your Inbox.`}
+            title={local.importTitle}
             onclick={addToMemories}>Add to My Memories</Button
           >
         {/if}
