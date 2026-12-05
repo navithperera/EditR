@@ -291,7 +291,11 @@ async fn lm_studio_and_ollama_models_and_replies() {
         lm_studio: "127.0.0.1:9".into(),
         ollama: address.clone(),
     };
-    assert_eq!(lmstudio::all_models(&servers).await, ["ollama:qwen-test"]);
+    // Phi-4-mini is listed first when it's downloaded on this PC.
+    let models = lmstudio::all_models(&servers).await;
+    let ollama: Vec<&String> = models.iter().filter(|m| m.starts_with("ollama:")).collect();
+    assert_eq!(ollama, ["ollama:qwen-test"]);
+    assert_eq!(models.len(), 1 + usize::from(editr_app::local::available()));
     assert_eq!(
         lmstudio::reply(&servers, "ollama:qwen-test", "Be brief", "Hi")
             .await

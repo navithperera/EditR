@@ -47,6 +47,9 @@ pub struct Local {
     /// The model, when it was last used, and the card it runs on (none for the processor).
     #[cfg(windows)]
     loaded: Mutex<Option<(genai::Model, Instant, Option<String>)>>,
+    /// What the loaded model runs on, kept apart from `loaded` so the window can ask while a
+    /// reply holds the model: `Some(None)` for the processor, `None` when not loaded.
+    running: Mutex<Option<Option<String>>>,
     /// What the owner chose to run it on (Settings › On-Device AI).
     choice: Mutex<gpu::Choice>,
     /// A card DirectML couldn't load on, not tried again until the choice changes.
@@ -66,6 +69,7 @@ pub fn shared() -> Arc<Local> {
             Arc::new(Local {
                 #[cfg(windows)]
                 loaded: Mutex::new(None),
+                running: Mutex::new(None),
                 choice: Mutex::new(gpu::Choice::Automatic),
                 failed: Mutex::new(None),
                 busy: Mutex::new(0),
@@ -96,16 +100,9 @@ impl Local {
         self.choice.lock().unwrap().clone()
     }
     /// The card the loaded model runs on: `Some(None)` for the processor, `None` when not loaded.
+    /// Never waits for a reply, so the window's thread can ask.
     pub fn running_on(&self) -> Option<Option<String>> {
-        #[cfg(windows)]
-        return self
-            .loaded
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|(_, _, card)| card.clone());
-        #[cfg(not(windows))]
-        None
+        self.running.lock().unwrap().clone()
     }
 
     /// Free the model after `idle` without a request.
@@ -115,12 +112,17 @@ impl Local {
             if *self.busy.lock().unwrap() > 0 {
                 return;
             }
-            let mut loaded = self.loaded.lock().unwrap();
+            // A reply holding the model isn't idle: skip rather than wait for it, as this can run
+            // on the window's thread.
+            let Ok(mut loaded) = self.loaded.try_lock() else {
+                return;
+            };
             if loaded
                 .as_ref()
                 .is_some_and(|(_, at, _)| at.elapsed() >= idle)
             {
                 *loaded = None;
+                *self.running.lock().unwrap() = None;
             }
         }
         #[cfg(not(windows))]
@@ -150,6 +152,7 @@ impl Local {
             // Load on the chosen card, or again when the choice changed since.
             if loaded.as_ref().is_none_or(|(_, _, card)| *card != wanted) {
                 *loaded = None;
+                *self.running.lock().unwrap() = None;
                 let dir = models_dir();
                 let runtime = download::Asset::Runtime.dir(&dir);
                 let phi = download::Asset::Phi.dir(&dir);
@@ -162,6 +165,7 @@ impl Local {
                     }
                     Err(e) => return Err(e),
                 };
+                *self.running.lock().unwrap() = Some(card.clone());
                 *loaded = Some((model, Instant::now(), card));
             }
             let (model, at, _) = loaded.as_mut().unwrap();
@@ -192,6 +196,7 @@ impl Local {
                     *self.failed.lock().unwrap() = loaded.as_ref().and_then(|(_, _, c)| c.clone());
                 }
                 *loaded = None;
+                *self.running.lock().unwrap() = None;
             }
             reply
         })();
@@ -218,10 +223,12 @@ Reply only with JSON that follows this schema:
         // it costs GenAI about nine seconds a question to build the grammar. Only a reply that
         // doesn't fit is asked again, held to the schema.
         let text = self.generate(&instructions, prompt, None, 2000)?;
+        log_reply("plain", prompt, &text);
         if let Some(value) = json_reply(&text, schema) {
             return Ok(value);
         }
         let text = self.generate(&instructions, prompt, Some(schema), 2000)?;
+        log_reply("held to the schema", prompt, &text);
         json_reply(&text, schema)
             .ok_or_else(|| format!("{NAME} gave an answer EditR couldn't read."))
     }
@@ -233,8 +240,22 @@ Reply only with JSON that follows this schema:
     }
 }
 
-/// The JSON object in a reply, when it has every field the schema requires: the reply alone, or
-/// inside a Markdown code block or other words.
+/// With `EDITR_PHI_LOG` set, print each JSON reply, for finding why one couldn't be read.
+fn log_reply(how: &str, prompt: &str, text: &str) {
+    if std::env::var_os("EDITR_PHI_LOG").is_some() {
+        eprintln!(
+            "--- {NAME}, {how}, to:
+{prompt}
+--- replied:
+{text}
+---"
+        );
+    }
+}
+
+/// The JSON object in a reply, when it fits the schema all the way down: the reply alone, or
+/// inside a Markdown code block or other words. A reply that copied the schema's shape, with its
+/// answer under `properties`, is unwrapped.
 fn json_reply(text: &str, schema: &Value) -> Option<Value> {
     let text = text.trim();
     let value: Value = serde_json::from_str(text).ok().or_else(|| {
@@ -242,12 +263,44 @@ fn json_reply(text: &str, schema: &Value) -> Option<Value> {
         let end = text.rfind('}')?;
         serde_json::from_str(text.get(start..=end)?).ok()
     })?;
-    let object = value.as_object()?;
-    let required = schema["required"].as_array().into_iter().flatten();
-    required
-        .filter_map(Value::as_str)
-        .all(|key| object.contains_key(key))
-        .then_some(value)
+    if fits(&value, schema) {
+        return Some(value);
+    }
+    let inner = value.get("properties")?;
+    fits(inner, schema).then(|| inner.clone())
+}
+
+/// Whether a value has what the schema asks for: every required field, at every depth, with the
+/// right type and one of the allowed values. Extra fields are let through; they're ignored.
+fn fits(value: &Value, schema: &Value) -> bool {
+    if let Some(allowed) = schema["enum"].as_array() {
+        return allowed.contains(value);
+    }
+    match schema["type"].as_str() {
+        Some("object") => {
+            let Some(object) = value.as_object() else {
+                return false;
+            };
+            let required = schema["required"].as_array().into_iter().flatten();
+            let present = required
+                .filter_map(Value::as_str)
+                .all(|key| object.contains_key(key));
+            present
+                && object.iter().all(|(key, field)| {
+                    schema["properties"]
+                        .get(key)
+                        .is_none_or(|field_schema| fits(field, field_schema))
+                })
+        }
+        Some("array") => value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| fits(item, &schema["items"]))),
+        Some("string") => value.is_string(),
+        Some("integer") => value.is_u64() || value.is_i64(),
+        Some("number") => value.is_number(),
+        Some("boolean") => value.is_boolean(),
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -267,5 +320,41 @@ mod tests {
         assert_eq!(json_reply(fenced, &schema).unwrap()["moved"], false);
         assert!(json_reply(r#"{"city": "Porto"}"#, &schema).is_none());
         assert!(json_reply("I can't tell.", &schema).is_none());
+    }
+
+    #[test]
+    fn json_replies_fit_all_the_way_down() {
+        let fact = json!({
+            "type": "object",
+            "properties": {
+                "itemNumber": {"type": "integer"},
+                "kind": {"enum": ["profile", "project"]},
+                "claim": {"type": "string"},
+            },
+            "required": ["itemNumber", "kind", "claim"],
+        });
+        let schema = json!({
+            "type": "object",
+            "properties": {"facts": {"type": "array", "items": fact}},
+            "required": ["facts"],
+        });
+        // Phi-4-mini left out itemNumber: ask again, held to the schema.
+        let missing =
+            r#"{"facts": [{"kind": "profile", "claim": "Left Lumen Studio."}], "type": "object"}"#;
+        assert!(json_reply(missing, &schema).is_none());
+        let unknown_kind = r#"{"facts": [{"itemNumber": 1, "kind": "job", "claim": "x"}]}"#;
+        assert!(json_reply(unknown_kind, &schema).is_none());
+        let good = r#"{"facts": [{"itemNumber": 1, "kind": "profile", "claim": "x", "extra": 2}]}"#;
+        assert_eq!(
+            json_reply(good, &schema).unwrap()["facts"][0]["itemNumber"],
+            1
+        );
+        // The schema's shape copied, with the answer inside.
+        let simple = json!({"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]});
+        let echoed = r#"{"properties": {"city": "Porto"}, "required": ["city"]}"#;
+        assert_eq!(
+            json_reply(echoed, &simple).unwrap(),
+            json!({"city": "Porto"})
+        );
     }
 }

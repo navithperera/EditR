@@ -141,6 +141,8 @@ fn main() -> Result<(), String> {
         ready: true,
     };
     let export = "Memory export from ChatGPT\n\n## Profile\n- Lives in Porto.\n- Works at Lumen Studio as a product designer.\n- Studies Japanese on weekends.\n\n## Preferences & standing instructions\n- Prefers short answers with bullet points.\n\n## Projects\n- Tide gauge: a sensor network measuring the harbour's water level.\n\n## People\n- Priya is Sam's sister and lives in Lisbon.\n";
+    // PHI_ROUNDS=2 files only the second export.
+    let rounds = std::env::var("PHI_ROUNDS").unwrap_or_else(|_| "12".into());
     for (round, text) in [
         (1, export),
         (
@@ -148,6 +150,9 @@ fn main() -> Result<(), String> {
             "Memory export from ChatGPT\n\n## Profile\n- Left Lumen Studio in November 2026 to go freelance.\n",
         ),
     ] {
+        if !rounds.contains(&round.to_string()) {
+            continue;
+        }
         let started = Instant::now();
         let outcome =
             organizer.organize(text, Some("chatgpt"), "", true, &|p| println!("  {p}"))?;
