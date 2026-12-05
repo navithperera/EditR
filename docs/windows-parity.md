@@ -189,6 +189,7 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 - [x] Settings › On-Device AI: each model's size, **Download** (with what it needs first), progress, **Stop** and **Remove**; every file checked against a pinned SHA-256, interrupted downloads resume. **+** the Mac needs no download. **≠** the name and the model differ; organizer prompts are tuned for Apple's model and need re-scoring with the chosen one (`make eval` equivalent).
 - [x] With no model available, exports go to the inbox and **Organize Inbox** files them later, as the Mac does when Apple Intelligence is unavailable.
 - **≠** The organizer's prompts are the Mac's, tuned for Apple's model; they still need scoring with Phi-4-mini (the Mac's `make eval`).
+- **≠** Microsoft's Windows builds of ONNX Runtime can log usage events through Windows' own diagnostic data (ETW), following Windows' setting for optional diagnostic data. The engine turns this off (`with_telemetry(false)`); ONNX Runtime GenAI, which runs Phi-4-mini, has no call to turn it off. No memory text is in those events, and nothing EditR sends goes anywhere else.
 
 ## 14. Reorganize with AI (Ctrl+Shift+R)
 
