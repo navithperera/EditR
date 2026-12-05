@@ -467,3 +467,31 @@ async fn the_engines_wavr_tools_reach_the_room() {
     room.stop();
     let _ = mcp.child.kill().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_model_picker_adds_and_removes_seats_of_one_model() {
+    let (_dir, tools) = stand_ins();
+    let (shared, _, _) = shared(tools);
+    let room = Room::new(shared);
+    room.start(false);
+    let on = |model: &str| Engine::Command {
+        kind: Kind::Claude,
+        model: model.into(),
+        effort: "high".into(),
+        search: false,
+    };
+    room.set_model_count("claude", "opus", 2, on("opus"));
+    room.set_model_count("claude", "haiku", 1, on("haiku"));
+    assert_eq!(room.count("claude"), 3);
+    assert_eq!(room.count_model("claude", "opus"), 2);
+    assert_eq!(room.count_model("claude", "haiku"), 1);
+    let names: Vec<String> = room.members().iter().map(|m| m.name.clone()).collect();
+    assert_eq!(names, ["Claude Opus", "Claude Opus #2", "Claude Haiku"]);
+    // Fewer Opus takes away the newest Opus, and leaves Haiku alone.
+    room.set_model_count("claude", "opus", 1, on("opus"));
+    let names: Vec<String> = room.members().iter().map(|m| m.name.clone()).collect();
+    assert_eq!(names, ["Claude Opus", "Claude Haiku"]);
+    room.set_model_count("claude", "haiku", 0, on("haiku"));
+    assert_eq!(room.count("claude"), 1);
+    room.end().await;
+}

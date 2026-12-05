@@ -291,8 +291,8 @@ impl Setup {
         self.found(found, catalog, lm_models, codex_default);
     }
 
-    /// Take in what was found: the starting roster when there is none, and Gemini added when it
-    /// arrived after the roster was made.
+    /// Take in what was found: the starting roster when there is none, and any command-line AI
+    /// added when it arrived after the roster was made.
     pub fn found(
         &mut self,
         tools: Vec<Tool>,
@@ -322,16 +322,27 @@ impl Setup {
                 start.push(m);
             }
             self.roster = start;
-        } else if has(Kind::Gemini) && !self.roster.iter().any(|m| m.engine == Engine::Gemini) {
-            // Gemini was installed after the member list was made: add it after the other
-            // command-line AIs, where it would have started.
-            let after = self
-                .roster
-                .iter()
-                .rposition(|m| matches!(m.engine, Engine::Claude | Engine::Codex))
-                .map_or(0, |i| i + 1);
-            let gemini = self.new_gemini();
-            self.roster.insert(after, gemini);
+        } else {
+            // An AI installed after the member list was made joins it where it would have
+            // started: Claude first, then Codex, then Gemini, before LM Studio's models.
+            let order = [Engine::Claude, Engine::Codex, Engine::Gemini];
+            for (rank, engine) in order.into_iter().enumerate() {
+                let Some(kind) = engine.kind() else { continue };
+                if !has(kind) || self.roster.iter().any(|m| m.engine == engine) {
+                    continue;
+                }
+                let after = self
+                    .roster
+                    .iter()
+                    .rposition(|m| order[..rank].contains(&m.engine))
+                    .map_or(0, |i| i + 1);
+                let member = match engine {
+                    Engine::Claude => Member::new(Engine::Claude, "opus", "high"),
+                    Engine::Codex => Member::new(Engine::Codex, codex_default, "high"),
+                    _ => self.new_gemini(),
+                };
+                self.roster.insert(after, member);
+            }
         }
     }
 
@@ -608,6 +619,22 @@ mod tests {
             .map(|s| s.name().to_owned())
             .collect();
         assert_eq!(names, ["Gemini Test"]);
+
+        // Codex and Claude installed after a roster that had only Gemini join where they'd
+        // have started, and a second look adds nothing.
+        let mut late = Setup::from_settings(&Map::new());
+        late.found(
+            vec![tool(Kind::Gemini)],
+            Catalog::default(),
+            vec!["a".into()],
+            "",
+        );
+        let all = || vec![tool(Kind::Claude), tool(Kind::Codex), tool(Kind::Gemini)];
+        late.found(all(), Catalog::default(), vec!["a".into()], "gpt-late");
+        late.found(all(), Catalog::default(), vec!["a".into()], "gpt-late");
+        let ids: Vec<String> = late.roster.iter().map(Member::id).collect();
+        assert_eq!(ids, ["claude", "codex", "gemini", "lmstudio:a"]);
+        assert_eq!(late.roster[1].model, "gpt-late");
     }
 
     #[test]

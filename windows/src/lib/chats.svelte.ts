@@ -48,7 +48,9 @@ export interface Person {
 }
 export interface Members {
   people: Person[];
-  kinds: { key: string; title: string; onDevice: boolean; count: number }[];
+  /** Each AI EditR runs; the command-line ones carry their models, with how many of each are
+   * in the chat, and the model their picker shows first. */
+  kinds: { key: string; title: string; onDevice: boolean; count: number; models?: (ModelChoice & { count: number })[]; model?: string }[];
   addable: { key: string; title: string; models: ModelChoice[] }[];
   maxSeats: number;
   onAir: boolean;

@@ -3,7 +3,7 @@
   // runs' model, effort and web search), how many of each AI to run, the invite for AI chats the
   // owner already has, who was removed, and Set Up AIs.
   import { ago } from "../../lib/chat";
-  import { chats, type ChatView, type Person } from "../../lib/chats.svelte";
+  import { chats, type ChatView, type Members, type Person } from "../../lib/chats.svelte";
   import ContextMenu from "../../components/ContextMenu.svelte";
   import Icon from "../../components/Icon.svelte";
   import Menu, { type MenuItem } from "../../components/Menu.svelte";
@@ -50,21 +50,19 @@
     return "Invited" + (when ? ` · ${when}` : "") + messages(who.posts);
   }
 
-  const addItems: MenuItem[] = $derived([
-    ...m.addable.flatMap((kind, i): MenuItem[] => [
-      ...(i ? ["separator" as const] : []),
-      ...kind.models.map((model) => ({
-        label: `${kind.title}: ${model.name}`,
-        action: () => void act("add", { kind: kind.key, model: model.slug }),
-      })),
-    ]),
-    ...(m.addable.length ? ["separator" as const] : []),
-    ...(m.lmStudio
-      ? m.kinds
-          .filter((k) => k.onDevice)
-          .map((k) => ({ label: `LM Studio: ${k.title}`, action: () => void act("add", { kind: k.key }) }))
-      : [{ label: "Start LM Studio's local server to add its models", disabled: true, action: () => {} }]),
-  ]);
+  // The model picked beside each AI; until the owner picks one, the one Set Up AIs starts it on.
+  let picked = $state<Record<string, string>>({});
+  type Kind = Members["kinds"][number];
+  const pick = (kind: Kind) => {
+    const slug = picked[kind.key];
+    return kind.models?.find((model) => model.slug === slug) ?? kind.models?.find((model) => model.slug === kind.model) ?? kind.models?.[0];
+  };
+  const modelItems = (kind: Kind): MenuItem[] =>
+    (kind.models ?? []).map((model) => ({
+      label: model.count ? `${model.name} (${model.count})` : model.name,
+      checked: model.slug === pick(kind)?.slug,
+      action: () => (picked[kind.key] = model.slug),
+    }));
 
   async function copyInvite() {
     const invite = await act<string>("invite");
@@ -134,15 +132,33 @@
   <section>
     <h2 class="eyebrow">Add AIs EditR runs</h2>
     {#each m.kinds as kind (kind.key)}
-      <div class="kind" title="How many {kind.title} AIs are in this chat. New ones copy the newest one's model and settings.">
-        <Avatar name={kind.title} onDevice={kind.onDevice} size={22} />
-        <span class="kind-title">{kind.title}</span>
-        <CountControl title={kind.title} value={kind.count} min={0} max={m.maxSeats} onchange={(count) => void act("count", { kind: kind.key, count })} />
-      </div>
+      {@const model = pick(kind)}
+      {#if model && (kind.models?.length ?? 0) > 1}
+        <div class="kind" title="How many {kind.title} {model.name} AIs are in this chat. Choose a model, then add or remove AIs on it.">
+          <Avatar name={kind.title} onDevice={kind.onDevice} size={22} />
+          <span class="kind-title">{kind.title}</span>
+          <Menu items={modelItems(kind)} label="{kind.title} model" title="Which {kind.title} model to add or remove" triggerClass="model">
+            {#snippet trigger()}{model.name}<Icon name="chevronDown" size={10} />{/snippet}
+          </Menu>
+          <CountControl
+            title="{kind.title} {model.name}"
+            value={model.count}
+            min={0}
+            max={m.maxSeats - (kind.count - model.count)}
+            onchange={(count) => void act("count", { kind: kind.key, model: model.slug, count })}
+          />
+        </div>
+      {:else}
+        <div class="kind" title="How many {kind.title} AIs are in this chat. New ones copy the newest one's model and settings.">
+          <Avatar name={kind.title} onDevice={kind.onDevice} size={22} />
+          <span class="kind-title">{kind.title}</span>
+          <CountControl title={kind.title} value={kind.count} min={0} max={m.maxSeats} onchange={(count) => void act("count", { kind: kind.key, count })} />
+        </div>
+      {/if}
     {/each}
-    <Menu items={addItems} label="Add AI with a Model" title="Add one AI and choose its model" triggerClass="add">
-      {#snippet trigger()}<Icon name="addCircle" /> Add AI with a Model…{/snippet}
-    </Menu>
+    {#if !m.lmStudio}
+      <p class="t-caption secondary">Start LM Studio's local server to add its models here too.</p>
+    {/if}
   </section>
 
   <section>
@@ -276,8 +292,21 @@
     background: var(--secondary-container);
     color: var(--danger);
   }
-  .link,
-  :global(.trigger.add) {
+  .kind :global(.trigger.model) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border: none;
+    background: none;
+    border-radius: var(--r-control);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .kind :global(.trigger.model:hover) {
+    background: var(--secondary-container);
+  }
+  .link {
     display: inline-flex;
     align-items: center;
     gap: 6px;

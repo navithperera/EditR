@@ -818,6 +818,75 @@ impl Room {
         }
     }
 
+    /// How many AIs of one kind run this model here.
+    pub fn count_model(&self, kind: &str, model: &str) -> usize {
+        Self::count_model_in(&self.state.lock().unwrap(), kind, model)
+    }
+    fn count_model_in(s: &State, kind: &str, model: &str) -> usize {
+        s.members
+            .iter()
+            .filter(|m| m.engine.kind() == kind && Self::model_of(&m.engine) == model)
+            .count()
+    }
+    fn model_of(engine: &Engine) -> &str {
+        match engine {
+            Engine::Command { model, .. } | Engine::LmStudio { model } => model,
+        }
+    }
+
+    /// Have this many AIs of one kind on one model, as the model picker beside each AI asks: new
+    /// ones copy the effort and web search of the newest AI of that kind (or start as `fresh`,
+    /// which carries the model), and the newest on that model leave first.
+    pub fn set_model_count(&self, kind: &str, model: &str, count: usize, fresh: Engine) {
+        let others = self.count(kind) - self.count_model(kind, model);
+        let count = count.min(MAX_SEATS.saturating_sub(others));
+        while self.count_model(kind, model) < count {
+            let before = self.state.lock().unwrap().members.len();
+            let engine = {
+                let s = self.state.lock().unwrap();
+                match (
+                    s.members.iter().rev().find(|m| m.engine.kind() == kind),
+                    &fresh,
+                ) {
+                    (
+                        Some(Member {
+                            engine: Engine::Command { effort, search, .. },
+                            ..
+                        }),
+                        Engine::Command {
+                            kind: k, model: m, ..
+                        },
+                    ) => Engine::Command {
+                        kind: *k,
+                        model: m.clone(),
+                        effort: effort.clone(),
+                        search: *search,
+                    },
+                    _ => fresh.clone(),
+                }
+            };
+            self.add_seat(engine);
+            if self.state.lock().unwrap().members.len() == before {
+                return;
+            }
+        }
+        while self.count_model(kind, model) > count {
+            let newest = self
+                .state
+                .lock()
+                .unwrap()
+                .members
+                .iter()
+                .rev()
+                .find(|m| m.engine.kind() == kind && Self::model_of(&m.engine) == model)
+                .map(|m| m.name.clone());
+            match newest {
+                Some(name) => self.remove(&name),
+                None => break,
+            }
+        }
+    }
+
     /// Switch an AI EditR runs to another model. It takes the new model's name and starts a new
     /// conversation, keeping its place, effort and web search.
     pub fn set_model(&self, name: &str, model: &str) {

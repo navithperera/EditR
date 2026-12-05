@@ -9,7 +9,8 @@ use super::tools;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct Chats {
@@ -20,6 +21,8 @@ pub struct Chats {
     starts_on_air: AtomicBool,
     handle: AppHandle,
     engine: PathBuf,
+    /// When the window last looked for newly installed or removed AI apps.
+    looked: Mutex<Option<Instant>>,
 }
 
 /// Saves chats through `editr-engine chats save`, into the memory folder the window has open.
@@ -74,6 +77,7 @@ impl Chats {
             starts_on_air: AtomicBool::new(false),
             handle: handle.clone(),
             engine,
+            looked: Mutex::new(None),
         };
         chats.settings_changed(settings);
         chats
@@ -126,6 +130,7 @@ impl Chats {
 
     /// Find the AIs on this PC and their models, and LM Studio's, then save a new roster.
     pub async fn discover(&self) {
+        *self.looked.lock().unwrap() = Some(Instant::now());
         let mut setup = self.hub.shared.setup.read().unwrap().clone();
         let before = setup.roster.clone();
         let dirs = tokio::task::spawn_blocking(tools::search_dirs)
@@ -146,6 +151,37 @@ impl Chats {
             }
         }
         self.save_setup();
+    }
+
+    /// While chats are shown, look every half minute for AI apps installed or removed since
+    /// EditR last looked, so the AIs beside a chat stay current without a restart. The look is
+    /// a cheap search for the apps; their models are asked for only when something changed.
+    pub fn look_again(&self) {
+        {
+            let mut looked = self.looked.lock().unwrap();
+            if looked.is_some_and(|at| at.elapsed() < Duration::from_secs(30)) {
+                return;
+            }
+            *looked = Some(Instant::now());
+        }
+        let handle = self.handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let found = tokio::task::spawn_blocking(|| tools::installed_in(&tools::search_dirs()))
+                .await
+                .unwrap_or_default();
+            let chats = handle.state::<Chats>();
+            let same = {
+                let setup = chats.hub.shared.setup.read().unwrap();
+                let paths = |tools: &[tools::Tool]| -> Vec<PathBuf> {
+                    tools.iter().map(|t| t.path.clone()).collect()
+                };
+                paths(&found) == paths(&setup.tools)
+            };
+            if !same {
+                chats.discover().await;
+                let _ = handle.emit("chat-changed", chats.hub.shown().id.clone());
+            }
+        });
     }
 
     /// Save the roster, budget and leadership in the app's settings.
@@ -216,6 +252,7 @@ pub fn chat_status(chats: State<'_, Chats>) -> Value {
 pub fn chat_show(chats: State<'_, Chats>, id: Option<String>) -> Result<Value, String> {
     let room = chats.room(id.as_deref())?;
     chats.ensure_live(&room);
+    chats.look_again();
     let mut view = room.snapshot();
     view["members"] = chats.hub.members(&room);
     Ok(view)
@@ -289,11 +326,16 @@ impl Chats {
             "stop" => room.stop_council(),
             "count" => {
                 let kind = text(&params, "kind");
+                let model = params["model"].as_str();
                 let fresh = hub
-                    .fresh(&kind, None)
+                    .fresh(&kind, model)
                     .ok_or("That AI isn't available on this PC.")?;
                 let count = params["count"].as_u64().unwrap_or(0) as usize;
-                room.set_count(&kind, count, fresh);
+                // With a model, as the picker beside each AI asks; without, as phones ask.
+                match model {
+                    Some(model) => room.set_model_count(&kind, model, count, fresh),
+                    None => room.set_count(&kind, count, fresh),
+                }
             }
             "add" => {
                 let kind = text(&params, "kind");

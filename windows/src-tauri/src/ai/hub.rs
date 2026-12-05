@@ -212,9 +212,41 @@ impl Hub {
                 Kind::Gemini => "Gemini",
             };
             let key = tool.kind.key();
-            kinds.push(
-                json!({"key": key, "title": title, "onDevice": false, "count": room.count(key)}),
-            );
+            // The models the picker beside it offers, how many of each are here, and the one
+            // it shows first: the model Set Up AIs starts this AI on.
+            let mut choices = picker_models(tool.kind, setup.models(tool.kind));
+            let start = setup
+                .roster
+                .iter()
+                .find(|m| m.engine.kind() == Some(tool.kind))
+                .map(|m| m.model.clone())
+                .filter(|m| choices.iter().any(|(slug, _)| slug == m))
+                .or_else(|| choices.first().map(|(slug, _)| slug.clone()))
+                .unwrap_or_default();
+            // A model in the chat that the list doesn't name is still shown and counted.
+            for member in room.members() {
+                if let Engine::Command { kind, model, .. } = &member.engine
+                    && *kind == tool.kind
+                    && !choices.iter().any(|(slug, _)| slug == model)
+                {
+                    let name = if model.is_empty() {
+                        "Default".to_owned()
+                    } else {
+                        model.clone()
+                    };
+                    choices.push((model.clone(), name));
+                }
+            }
+            let picks: Vec<Value> = choices
+                .iter()
+                .map(|(slug, name)| {
+                    json!({"slug": slug, "name": name, "count": room.count_model(key, slug)})
+                })
+                .collect();
+            kinds.push(json!({
+                "key": key, "title": title, "onDevice": false, "count": room.count(key),
+                "models": picks, "model": start,
+            }));
             addable.push(json!({"key": key, "title": title, "models": models(tool.kind)}));
         }
         for model in &setup.lm_models {
@@ -231,5 +263,46 @@ impl Hub {
             "invite": if on_air { room.invite() } else { String::new() },
             "removed": room.snapshot()["removed"], "lmStudio": !setup.lm_models.is_empty(),
         })
+    }
+}
+
+/// The models the picker beside an AI offers: Claude's in the order Opus, Sonnet, Fable, Haiku,
+/// the others as their apps list them. "Default" is left out when there are named models.
+fn picker_models(kind: Kind, listed: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut named: Vec<(String, String)> = listed
+        .iter()
+        .filter(|(slug, _)| !slug.is_empty())
+        .cloned()
+        .collect();
+    if named.is_empty() {
+        return listed;
+    }
+    if kind == Kind::Claude {
+        let order = ["opus", "sonnet", "fable", "haiku"];
+        named.sort_by_key(|(slug, _)| order.iter().position(|o| o == slug).unwrap_or(order.len()));
+    }
+    named
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_models_come_in_the_owners_order() {
+        let listed = crate::ai::setup::CLAUDE_MODELS
+            .iter()
+            .map(|(s, n)| (s.to_string(), n.to_string()))
+            .collect();
+        let names: Vec<String> = picker_models(Kind::Claude, listed)
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect();
+        assert_eq!(names, ["Opus", "Sonnet", "Fable", "Haiku"]);
+        let only_default = vec![(String::new(), "Default".to_owned())];
+        assert_eq!(
+            picker_models(Kind::Gemini, only_default.clone()),
+            only_default
+        );
     }
 }
