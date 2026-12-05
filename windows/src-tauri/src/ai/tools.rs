@@ -114,6 +114,8 @@ pub fn search_dirs() -> Vec<PathBuf> {
     }
     if let Some(local) = env("LOCALAPPDATA") {
         add(local.join("Programs").join("Antigravity").join("bin"));
+        // Where Google's Antigravity CLI installer puts agy.exe.
+        add(local.join("agy").join("bin"));
     }
     dirs
 }
