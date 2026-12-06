@@ -351,6 +351,7 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         server.confirm_pairing().await.unwrap();
         let paired = phone.reply(id).await.unwrap();
         assert_eq!(paired["paired"], true);
+        assert_eq!(paired["platform"], "windows");
         assert_eq!(paired["mac"], "TEST-PC");
         let device = paired["device"]["id"].as_str().unwrap().to_string();
         assert_eq!(paired["device"]["changes"], "suggest");
@@ -362,6 +363,7 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         assert_eq!(hello["protocol"], 1);
         assert_eq!(hello["vault"], "Made-up vault");
         assert!(hello["addresses"].as_array().is_some());
+        assert_eq!(hello["platform"], "windows", "phones call this computer a PC");
         assert_eq!(server.status()["devices"][0]["name"], "Renamed Pixel");
         let snapshot = phone.call("snapshot", json!({})).await.unwrap();
         assert!(snapshot["notes"].as_array().unwrap().iter().any(|n| n["path"] == "knowledge/kettles.md"));

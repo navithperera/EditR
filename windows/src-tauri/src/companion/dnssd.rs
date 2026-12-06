@@ -41,10 +41,12 @@ unsafe extern "system" fn registered(
 pub fn register(name: &str, host: &str, port: u16, fingerprint: &str) -> Option<Registration> {
     let instance_name = HSTRING::from(format!("{}.{SERVICE}", clean(name)));
     let host = HSTRING::from(host);
-    let keys = [HSTRING::from("v"), HSTRING::from("fp")];
+    // `os` tells phones this is a PC, so they call it one rather than a Mac.
+    let keys = [HSTRING::from("v"), HSTRING::from("fp"), HSTRING::from("os")];
     let values = [
         HSTRING::from("1"),
         HSTRING::from(&fingerprint[..fingerprint.len().min(16)]),
+        HSTRING::from("windows"),
     ];
     let key_ptrs: Vec<PCWSTR> = keys.iter().map(|k| PCWSTR(k.as_ptr())).collect();
     let value_ptrs: Vec<PCWSTR> = values.iter().map(|v| PCWSTR(v.as_ptr())).collect();

@@ -794,7 +794,7 @@ fn touch(state: &mut State, id: &str, support: &std::path::Path) {
 /// What the pairing QR code holds: where to find this PC, its key, and the code.
 fn pairing_link(name: &str, hosts: &[String], port: u16, fingerprint: &str, code: &str) -> String {
     format!(
-        "editr://pair?v={PROTOCOL}&n={}&h={}&p={port}&fp={fingerprint}&c={code}",
+        "editr://pair?v={PROTOCOL}&n={}&h={}&p={port}&fp={fingerprint}&c={code}&os=windows",
         query(name),
         query(&hosts.join(","))
     )
@@ -1020,7 +1020,8 @@ impl Inner {
                     .find(|d| d.id == device.id)
                     .unwrap_or(device);
                 Ok(json!({
-                    "protocol": PROTOCOL, "mac": self.name, "vault": state.context.vault_name,
+                    // Phones call this computer a PC because of `platform`; `mac` is its name.
+                    "protocol": PROTOCOL, "mac": self.name, "platform": "windows", "vault": state.context.vault_name,
                     "device": devices::settings(current, Some(level(&state.context, current))),
                     "style": state.style, "addresses": state.network.addresses,
                 }))
@@ -1452,7 +1453,7 @@ impl Inner {
         self.reply(
             waiting.session,
             &waiting.request,
-            json!({"paired": true, "device": devices::settings(&device, Some("personal")), "mac": self.name}),
+            json!({"paired": true, "device": devices::settings(&device, Some("personal")), "mac": self.name, "platform": "windows"}),
         );
         (self.notify)(Notice::Vault);
         (self.notify)(Notice::Changed);
@@ -1580,7 +1581,7 @@ mod tests {
         );
         assert_eq!(
             link,
-            "editr://pair?v=1&n=DESKTOP%201&h=desktop-1.local,192.168.1.20&p=47820&fp=abcd&c=01234567"
+            "editr://pair?v=1&n=DESKTOP%201&h=desktop-1.local,192.168.1.20&p=47820&fp=abcd&c=01234567&os=windows"
         );
         assert!(qr_svg(&link).starts_with("<?xml"));
     }
