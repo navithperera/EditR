@@ -343,6 +343,7 @@ private struct ChatSettings: View {
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
+  @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
@@ -360,6 +361,12 @@ private struct ChatSettings: View {
       Toggle(isOn: $usr.background) {
         titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard. Dragging needs the foreground.")
       }
+      Picker(selection: $stopStyle) {
+        ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+      } label: {
+        titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
+      }
+      UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
       Toggle(isOn: $usr.showPointer) {
         titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
       }
@@ -753,5 +760,33 @@ struct AccessLevels: View {
         ForEach(Self.details, id: \.0) { Text($0.1).tag($0.0) }
       }
     }.padding(.vertical, 2)
+  }
+}
+
+/// A small picture of the banner's right end in the chosen stop style.
+private struct UsRStopPreview: View {
+  let style: UsRStopStyle
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "cursorarrow.rays")
+      Text("AI is using this Mac").bold()
+      Spacer(minLength: 8)
+      if style.showsHint {
+        HStack(spacing: 6) {
+          UsRStopKeys()
+          Text("to stop")
+          if style == .clickableHint { Image(systemName: "stop.circle.fill").font(.system(size: 13)) }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(.white.opacity(0.2), in: Capsule())
+      }
+      if style.showsButton {
+        UsRStopLabel().scaleEffect(0.85)
+      }
+    }
+    .font(.system(size: 11)).foregroundStyle(.white)
+    .padding(.horizontal, 12).frame(height: 36)
+    .background(Color.orange.gradient, in: Capsule())
+    .accessibilityHidden(true)
   }
 }

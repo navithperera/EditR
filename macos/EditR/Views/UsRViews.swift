@@ -131,8 +131,12 @@ private final class FloatingPanel: NSPanel {
   private var pointer: NSPanel?
   private var watching: AnyCancellable?
 
+  private var styleChanges: AnyCancellable?
+
   func watch() {
     guard watching == nil else { return }
+    styleChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)
+      .sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
     watching = UsRSession.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
       // objectWillChange fires before the change; look once it has happened.
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
@@ -165,8 +169,11 @@ private final class FloatingPanel: NSPanel {
         banner = panel(NSSize(width: 520, height: 44), level: .statusBar)
         banner?.contentView = NSHostingView(rootView: UsRBannerView())
       }
+      // The banner's width follows the stop style chosen in Settings.
+      let size = banner?.contentView?.fittingSize ?? NSSize(width: 520, height: 44)
+      banner?.setContentSize(size)
       let frame = screen.visibleFrame
-      banner?.setFrameOrigin(NSPoint(x: frame.midX - 260, y: frame.maxY - 52))
+      banner?.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 8))
       banner?.orderFrontRegardless()
     } else {
       banner?.orderOut(nil)
@@ -198,8 +205,65 @@ private final class FloatingPanel: NSPanel {
   }
 }
 
+/// How the banner offers a way out of Computer Use, from Settings. ⌃⌥Esc always stops it.
+enum UsRStopStyle: String, CaseIterable, Sendable {
+  /// A Stop button, with the shortcut beside it.
+  case both
+  /// The shortcut hint alone, which is also a button.
+  case clickableHint
+  /// A Stop button alone.
+  case button
+  /// The shortcut hint alone, not clickable: stop with the keys.
+  case hint
+
+  static let key = "usrStopStyle"
+  static var saved: UsRStopStyle { UsRStopStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .both }
+
+  var title: String {
+    switch self {
+    case .both: "Stop button and shortcut"
+    case .clickableHint: "Shortcut you can click"
+    case .button: "Stop button only"
+    case .hint: "Shortcut only"
+    }
+  }
+  var showsButton: Bool { self == .both || self == .button }
+  var showsHint: Bool { self != .button }
+}
+
+/// The keys that stop Computer Use, drawn as keycaps: ⌃ ⌥ esc.
+struct UsRStopKeys: View {
+  var tint: Color = .orange
+  var body: some View {
+    HStack(spacing: 3) {
+      ForEach(["⌃", "⌥", "esc"], id: \.self) { key in
+        Text(key).font(.system(size: 11, weight: .semibold, design: .rounded))
+          .foregroundStyle(tint)
+          .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+          .background(.white, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+          .shadow(color: .black.opacity(0.15), radius: 0, y: 1)
+      }
+    }
+  }
+}
+
+/// The banner's Stop button: white on the orange, like the shortcut bubble.
+struct UsRStopLabel: View {
+  var body: some View {
+    Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon)
+      .font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+      .padding(.horizontal, 12).padding(.vertical, 6)
+      .background(.white, in: Capsule())
+      .contentShape(Capsule())
+  }
+}
+
 private struct UsRBannerView: View {
   @ObservedObject var session = UsRSession.shared
+  @AppStorage(UsRStopStyle.key) private var styleName = UsRStopStyle.both.rawValue
+  @State private var hovering = false
+  private var style: UsRStopStyle { UsRStopStyle(rawValue: styleName) ?? .both }
+
   var body: some View {
     HStack(spacing: 10) {
       Image(systemName: "cursorarrow.rays").foregroundStyle(.white)
@@ -208,13 +272,43 @@ private struct UsRBannerView: View {
         Text(session.pending != nil ? "Waiting for your answer" : session.acting ?? "").lineLimit(1).truncationMode(.tail).opacity(0.85)
       }
       .foregroundStyle(.white).editrFont(.caption)
-      Spacer(minLength: 8)
-      Button("Stop") { session.stop() }.buttonStyle(.borderedProminent).tint(.white.opacity(0.25))
-        .help("Stop Computer Use (⌃⌥Esc). In the foreground, moving the mouse or typing also stops it.")
+      .frame(width: 250, alignment: .leading)
+      if style.showsHint { hint }
+      if style.showsButton {
+        Button { session.stop() } label: { UsRStopLabel() }.buttonStyle(.plain)
+          .help(stopHelp)
+      }
     }
-    .padding(.horizontal, 14).padding(.vertical, 6)
-    .frame(width: 520, height: 44)
+    .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
+    .frame(height: 44)
     .background(Color.orange.gradient, in: Capsule())
+    .fixedSize()
+  }
+
+  /// The bubble that says how to stop; a button too when the style says so.
+  @ViewBuilder private var hint: some View {
+    let bubble = HStack(spacing: 6) {
+      UsRStopKeys()
+      Text("to stop").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+      if style == .clickableHint {
+        Image(systemName: "stop.circle.fill").font(.system(size: 15)).foregroundStyle(.white)
+      }
+    }
+    .padding(.horizontal, 8).padding(.vertical, 5)
+    .background(.white.opacity(hovering && style == .clickableHint ? 0.35 : 0.2), in: Capsule())
+    .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+    if style == .clickableHint {
+      Button { session.stop() } label: { bubble }
+        .buttonStyle(.plain).onHover { hovering = $0 }
+        .help(stopHelp)
+        .accessibilityLabel("Stop Computer Use")
+    } else {
+      bubble.help(stopHelp).accessibilityLabel("Press Control Option Escape to stop Computer Use")
+    }
+  }
+
+  private var stopHelp: String {
+    "Stop Computer Use (⌃⌥Esc)." + (session.background ? "" : " Using the mouse or keyboard yourself also stops it.")
   }
 }
 
