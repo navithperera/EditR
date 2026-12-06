@@ -1,8 +1,16 @@
 # EditR
 
-EditR is a local-first Markdown memory vault for Apple Silicon Macs running macOS 26 or later. It includes a native SwiftUI app, an on-device Apple Intelligence organizer, and a Rust command-line engine that also serves MCP clients.
+EditR is a local-first Markdown memory vault for AI assistants. It runs on Apple Silicon Macs with macOS 26 or later (a native SwiftUI app with an on-device Apple Intelligence organizer) and on Windows 10 and 11 x64 (a Tauri app with an on-device Phi-4-mini organizer, in preview). An Android app pairs with either. All of them share one vault format and a Rust command-line engine that also serves MCP clients.
+
+| | Where | Status |
+|---|---|---|
+| **Mac** | `macos/` | Released (0.5.7) |
+| **Windows** | `windows/`, [see below](#editr-on-windows-preview) | Preview, on the `feature/windows` branch |
+| **Android** | `android/`, [see below](#editr-for-android) | Companion app for the Mac and the Windows PC |
 
 ## Open EditR
+
+This section is for the Mac app; for Windows, see [EditR on Windows](#editr-on-windows-preview).
 
 From this checkout, open the Release app after building it.
 
@@ -94,7 +102,7 @@ The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs it
 
 ## EditR for Android
 
-The Android app in `android/` connects to EditR on your Mac over your network. On the Mac, open Settings › Devices and choose **Pair a Phone**; on the phone, scan the QR code (or type the code) and check that both screens show the same number. Settings › Devices sets what each phone may do: read only, suggest changes for your review, or full access; which memories it sees; chats; and whether it may answer AI apps' permission requests. Allow and Deny on the phone need its fingerprint, face or screen lock. The phone reaches the Mac only while EditR is open; turn on Show EditR in Menu Bar to keep it reachable with the window closed.
+The Android app in `android/` connects to EditR on your Mac or Windows PC over your network. On the Mac (or the PC), open Settings › Devices and choose **Pair a Phone**; on the phone, scan the QR code (or type the code) and check that both screens show the same number. Settings › Devices sets what each phone may do: read only, suggest changes for your review, or full access; which memories it sees; chats; and whether it may answer AI apps' permission requests. Allow and Deny on the phone need its fingerprint, face or screen lock. The phone reaches the computer only while EditR is open; turn on Show EditR in Menu Bar to keep it reachable with the window closed.
 
 ### Another Mac
 
@@ -102,9 +110,9 @@ Settings › Devices also links two Macs. On one, choose **Pair a Phone or Mac**
 
 Build it with `make android`, or install it on a phone connected by USB with `make android-install` (turn on USB debugging in the phone's developer options first).
 
-## EditR on Windows (in progress)
+## EditR on Windows (preview)
 
-EditR for Windows is being built on the `feature/windows` branch, phase by phase; [docs/windows-parity.md](docs/windows-parity.md) lists every Mac feature and where it stands. The engine runs on Windows 10 and 11 (x64): the vault, search, the Review Queue, history and all 14 MCP tools, with the same vault format and the same channel to the app (named pipes in place of CFMessagePort).
+EditR for Windows lives in `windows/` on the `feature/windows` branch, which is not merged into `main` yet; [docs/windows-parity.md](docs/windows-parity.md) lists every Mac feature and where it stands, including what can't match exactly. The engine runs on Windows 10 and 11 (x64): the vault, search, the Review Queue, history and all 14 MCP tools, with the same vault format and the same channel to the app (named pipes in place of CFMessagePort).
 
 The app (in `windows/`, built with Tauri) now covers daily use: Home, notes with Edit, Split and Preview, Quick Search (Ctrl+K), the Review Queue, Conflicts, the Timeline, Check Memories, Share with Other AIs, Settings (General, Editor, Memory Folder, AI Changes, Search, Connected AIs, Atlas), the Memory Atlas (Orbit, Canopy, Clusters, Map and a List view, with Contents for each memory) and a tray panel with the mini atlas. It has the Mac's three styles, with Native following Windows 11: Segoe UI Variable, Mica and your accent colour. Settings › Devices pairs the Android app with your PC as with a Mac, and links your PC with a Mac or another PC to browse, add or replace memories. The first time phones can connect, Windows asks whether EditR may use the network: choose Allow for private networks. It also runs AIs itself, as the Mac does: chats in Group or Council mode with Claude Code, Codex, Gemini (through Antigravity), LM Studio and Ollama, AI apps' permission requests answered on the PC or a phone, Reorganize with AI, DreamR and Ask connected AIs. It has its own AI on the PC too, where the Mac uses Apple Intelligence: Phi-4-mini, downloaded once in Settings › On-Device AI, files memories from other AIs, organizes the Inbox and branches, suggests sections, titles changes, explains requests and can join chats, alongside search by meaning and Whisper dictation, all without memories leaving the PC. Ollama's models sit beside LM Studio's.
 
