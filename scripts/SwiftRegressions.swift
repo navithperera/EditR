@@ -1,6 +1,8 @@
 import Foundation
 import Combine
 import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
 import SwiftUI
 
 @main struct SwiftRegressions {
@@ -654,7 +656,19 @@ import SwiftUI
     precondition(UsRMode.tandem.tools == UsRMode.hybrid.tools && UsRMode.tandem.hasDriver && !UsRMode.onDevice.hasDriver)
     precondition(UsRMode.hands.tools.contains("type_text") && !UsRMode.hands.tools.contains("usr_do"))
     precondition(UsRMode.direct.tools.contains("type_text") && !UsRMode.direct.tools.contains("type"))
-    precondition(UsRMode.direct.tools.contains("click") && UsRMode.allCases.map(\.title) == ["Off", "Direct", "Hybrid", "Tandem", "On-Device"])
+    precondition(UsRMode.direct.tools.contains("click") && UsRMode.allCases.map(\.title) == ["Off", "Direct", "Hybrid", "Tandem", "Crew", "On-Device"])
+    // Crew: the leader starts and waits for workers, never clicks; workers fit in free memory.
+    precondition(UsRMode.crew.hasDriver && UsRMode.crew.tools.contains("crew_start") && !UsRMode.crew.tools.contains("click"))
+    precondition(AICommand.computerNote(.crew).contains("crew_wait"))
+    let crew: [UsRCrewMember] = [.cloud(.haiku, count: 3), .mage]
+    precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 1", "Claude Haiku 2", "Claude Haiku 3", "Mage"])
+    let gigabyte: UInt64 = 1 << 30
+    // 16 GB free: everything fits. 3.5 GB free: 1.5 GB above the reserve, room for one of each.
+    precondition(UsRCrewMember.fitted(crew, room: UsRCrewMember.room(for: crew, available: 16 * gigabyte, mageLoaded: false)) == crew)
+    let tight = UsRCrewMember.room(for: crew, available: 3 * gigabyte + gigabyte / 2, mageLoaded: true)
+    precondition(tight.cloud == 1 && tight.local >= 1)
+    precondition(UsRCrewMember.fitted(crew, room: tight).map(\.count) == [1, 1])
+    precondition(UsRCrewMember.room(for: [.cloud(.haiku, count: 20)], available: 64 * gigabyte, mageLoaded: false).cloud == 8)
     precondition(AICommand.computerNote(.tandem).contains("small, fast model") && AICommand.computerNote(.hands).contains("screenshot"))
     let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
     precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
@@ -673,6 +687,19 @@ import SwiftUI
     precondition(AICommand.geminiComputerSettings(["usr_do"]) == "{\"permissions\":{\"allow\":[\"mcp(editr_computer/usr_do)\"]}}")
     let usrArgs = UsRArgs(["x": 3, "text": "hi", "keys": ["cmd", "s"], "flag": true])
     precondition(usrArgs.number("x") == 3 && usrArgs.string("text") == "hi" && usrArgs.strings("keys") == ["cmd", "s"] && usrArgs.number("flag") == 0)
+    // Mage sees screenshots at 1920×1080, the size it was trained on, whatever the screen's shape.
+    do {
+      let context = CGContext(
+        data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+      let data = NSMutableData()
+      let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+      CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+      precondition(CGImageDestinationFinalize(destination))
+      let mage = UsRScreen.forMage(data as Data)
+      let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(mage as CFData, nil)!, 0, nil)!
+      precondition(image.width == 1920 && image.height == 1080)
+    }
     precondition(UsRScreen.keyCodes["s"] == 1 && UsRScreen.keyCodes["return"] == 36 && UsRScreen.modifiers["cmd"] == .maskCommand)
     // The port's start and status, with requests that never reach the screen.
     let usr = UsRSession.shared
@@ -702,6 +729,34 @@ import SwiftUI
       usr.close(token)
     }
     precondition(!usr.keepsAppOpen)
+
+    // Live voice: spoken commands, replies read aloud, and words reaching the working AI.
+    precondition(LiveVoice.command("Stop.", busy: true, paused: false) == .stop)
+    precondition(LiveVoice.command("stop", busy: false, paused: false) == nil)
+    precondition(LiveVoice.command("Hold on", busy: true, paused: false) == .pause)
+    precondition(LiveVoice.command("continue", busy: true, paused: true) == .resume)
+    precondition(LiveVoice.command("continue", busy: true, paused: false) == nil)
+    precondition(LiveVoice.command("stop and open Safari", busy: true, paused: false) == nil)
+    let spoken = LiveVoice.forSpeech("**Done.** See [the docs](https://x.y) and:\n```swift\nlet a = 1\n```\nhttps://example.com")
+    precondition(!spoken.contains("*") && spoken.contains("the docs") && spoken.contains("code in the chat") && spoken.contains("a link"))
+    precondition(LiveVoice.forSpeech(String(repeating: "This is a sentence. ", count: 60)).hasSuffix("The rest is in the chat."))
+    var unheard: [String] = []
+    usr.onUnheard = { unheard.append($0) }
+    usr.begin(.hybrid)
+    if let token = usr.open(tools: UsRMode.hybrid.tools) {
+      usr.hear("now open the second link", listener: .driver)
+      let refused = usr.receive(try! JSONSerialization.data(withJSONObject: ["action": "start", "tool": "drag", "args": [:]]), token: token)
+      let id = (try? JSONSerialization.jsonObject(with: refused) as? [String: Any])?["id"] as? String ?? ""
+      let status = usr.receive(try! JSONSerialization.data(withJSONObject: ["action": "status", "id": id]), token: token)
+      let text = (try? JSONSerialization.jsonObject(with: status) as? [String: Any])?["text"] as? String ?? ""
+      precondition(text.contains("now open the second link") && text.contains("owner"))
+      // Words the AI never got come back to the chat when its turn ends.
+      usr.hear("and then close it", listener: .driver)
+      usr.close(token)
+      precondition(unheard == ["and then close it"])
+    }
+    usr.onUnheard = nil
+    usr.begin(.off)
 
     let driverRoom = WavRRoom()
     driverRoom.start()

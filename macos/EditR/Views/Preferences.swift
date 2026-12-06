@@ -345,6 +345,9 @@ private struct ChatSettings: View {
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
+  @AppStorage("usrBorrowScreen") private var borrowsScreen = true
+  @AppStorage(UsRListener.key) private var listener = UsRListener.driver.rawValue
+  @AppStorage("liveReadsReplies") private var readsReplies = true
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
@@ -386,6 +389,15 @@ private struct ChatSettings: View {
         titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
       }
       UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
+      LabeledContent {
+        CrewEditor().frame(maxWidth: 360)
+      } label: {
+        titled("Crew", "The workers a Crew chat's driver leads. They work at the same time when Work in the Background is on, each in its own app; EditR starts only as many as fit in free memory.")
+      }
+      Toggle(isOn: $borrowsScreen) {
+        titled("Borrow the screen when needed", "In the background, a step that needs the real pointer, such as a drag, takes the screen for a moment, then puts back your app and pointer. Off, those steps fail instead.")
+      }
+      .disabled(!usr.background)
       Toggle(isOn: $usr.showPointer) {
         titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
       }
@@ -397,6 +409,20 @@ private struct ChatSettings: View {
       }
     } header: {
       Text("Computer Use")
+    }
+    Section {
+      Picker(selection: $listener) {
+        ForEach(UsRListener.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+      } label: {
+        titled("While Computer Use works, talk to", "The driver holds the plan, so it can change course and tell the model clicking. Talking to the model clicking is quicker for small fixes, and the driver hears what you said in its report.")
+      }
+      Toggle(isOn: $readsReplies) {
+        titled("Read replies aloud", "In Live, EditR reads each reply's first few sentences; the rest stays in the chat. It doesn't listen while it speaks.")
+      }
+    } header: {
+      Text("Live voice")
+    } footer: {
+      Text("Start Live with the waveform button beside a chat's message box. Say “pause”, “continue” or “stop” to control Computer Use at once.")
     }
     .task { installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind)) }
     Section {

@@ -147,8 +147,8 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone button in MixR, until you press it again, to turn what you say into a message.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text on this Mac for MixR messages.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.editr.app;
@@ -182,8 +182,8 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone button in MixR, until you press it again, to turn what you say into a message.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text on this Mac for MixR messages.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.editr.app;

@@ -98,6 +98,25 @@ import UniformTypeIdentifiers
     return Shot(jpeg: try jpeg(image), width: image.width, height: image.height, bounds: bounds)
   }
 
+  /// A screenshot as Mage-VL-Cowork was trained to see it: stretched to 1920×1080. Its 0–999
+  /// coordinates are fractions of the whole picture, so they map back to the screen unchanged.
+  /// At the Mac's own size and shape, its clicks missed every target in the click test; at
+  /// 1920×1080 they hit.
+  static let mageSize = (width: 1920, height: 1080)
+  static func forMage(_ jpeg: Data) -> Data {
+    guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      image.width != mageSize.width || image.height != mageSize.height,
+      let context = CGContext(
+        data: nil, width: mageSize.width, height: mageSize.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return jpeg }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: mageSize.width, height: mageSize.height))
+    guard let resized = context.makeImage(), let data = try? self.jpeg(resized) else { return jpeg }
+    return data
+  }
+
   private static func jpeg(_ image: CGImage) throws -> Data {
     let data = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {

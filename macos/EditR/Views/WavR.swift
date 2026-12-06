@@ -524,6 +524,17 @@ import SwiftUI
     append(sender: Self.ownerName, message: message, kind: .owner, attachments: files)
     return true
   }
+  /// Something the owner said in Live voice. While Computer Use runs, it reaches the working AI
+  /// mid-task and shows in the chat; otherwise it's a message like any typed one.
+  func sayLive(_ text: String) {
+    let usr = UsRSession.shared
+    guard live, usr.isBusy else {
+      say(text)
+      return
+    }
+    append(sender: Self.ownerName, message: text, kind: .owner, quiet: true)
+    usr.hear(text)
+  }
   private func runOnDevice(_ task: String) {
     computerRun?.cancel()
     typing.insert(Self.computerName)
@@ -587,6 +598,7 @@ import SwiftUI
       parts.append("_The rest of this reply was left out: it was longer than a chat shows._")
     }
     for part in parts { append(sender: sender, message: part, kind: kind, quiet: quiet) }
+    if kind != .owner { LiveVoice.shared.replied(self, sender: sender, message: message, named: members.count > 1) }
     return sequence
   }
   private func append(sender: String, message: String, kind: Post.Kind, quiet: Bool = false, attachments: [ChatAttachment] = []) {
@@ -1033,6 +1045,7 @@ struct ChatView: View {
   @ObservedObject var library = Brain.shared.chats
   @ObservedObject private var mixr = Brain.shared.mixr
   @StateObject private var dictation = Dictation()
+  @ObservedObject private var liveVoice = LiveVoice.shared
   /// The save sheet: nil when closed, true when ending the room.
   @State private var saving: Bool?
   /// The draft as it was when dictation started; speech is added after it.
@@ -1301,6 +1314,11 @@ struct ChatView: View {
           }
         }
       }
+      if liveVoice.on, liveVoice.room === room {
+        LiveBar(voice: liveVoice, reduced: reduced)
+      } else if !liveVoice.issue.isEmpty {
+        Label(liveVoice.issue, systemImage: "waveform.slash").editrFont(.caption).foregroundStyle(.orange)
+      }
       HStack(alignment: .bottom, spacing: 10) {
         Button {
           choosingFiles = true
@@ -1334,6 +1352,18 @@ struct ChatView: View {
         }.buttonStyle(.plain)
           .help(dictation.listening ? "Stop listening" : "Speak your message. EditR listens until you press this again.")
           .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
+          .disabled(liveVoice.on)
+        Button {
+          if dictation.listening { dictation.stop() }
+          liveVoice.toggle(room)
+        } label: {
+          Image(systemName: "waveform.circle.fill").font(.system(size: 26))
+            .foregroundStyle(liveVoice.on && liveVoice.room === room ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: liveVoice.on && liveVoice.room === room && !reduced)
+            .frame(width: 30, height: 30)
+        }.buttonStyle(.plain)
+          .help(liveVoice.on ? "End Live" : "Live: talk with the chat out loud. Each thing you say is sent when you pause, and replies are read aloud. While Computer Use runs, you can steer it as it works.")
+          .accessibilityLabel(liveVoice.on ? "End Live voice" : "Start Live voice")
         if council.running {
           Button("Stop", systemImage: "stop.circle.fill") { council.stop() }
             .editrButton(.primary).tint(.red).help("Stop the council")
@@ -1784,5 +1814,69 @@ private struct WavRMemberControls: View {
         EmptyView()
       }
     }.padding(.leading, 38)
+  }
+}
+
+/// Live voice's strip above the composer: the microphone level, what EditR hears or says, and
+/// buttons to mute or end Live.
+struct LiveBar: View {
+  @ObservedObject var voice: LiveVoice
+  @ObservedObject var usr = UsRSession.shared
+  var reduced: Bool
+
+  var body: some View {
+    HStack(spacing: 10) {
+      LiveMeter(level: voice.level, active: !voice.muted && !voice.speaking, reduced: reduced)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(title).bold()
+        Text(detail).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
+      }
+      .editrFont(.caption)
+      Spacer(minLength: 8)
+      Button(voice.muted ? "Unmute" : "Mute", systemImage: voice.muted ? "mic.slash.fill" : "mic.fill") { voice.muted.toggle() }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .help(voice.muted ? "Listen again" : "Stop listening for now; Live stays on")
+      Button("End Live", systemImage: "xmark.circle.fill") { voice.stop() }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .help("End Live voice")
+    }
+    .padding(.horizontal, 12).padding(.vertical, 8)
+    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1))
+  }
+
+  private var title: String {
+    if voice.speaking { return "Speaking…" }
+    if voice.muted { return "Live is muted" }
+    if usr.paused { return "Computer Use is paused" }
+    return voice.heard.isEmpty ? "Live: listening" : "Hearing you…"
+  }
+  private var detail: String {
+    if !voice.heard.isEmpty, !voice.speaking { return voice.heard }
+    if usr.paused { return "Say “continue” to go on, or “stop”." }
+    if usr.isBusy {
+      let to = UsRListener.saved == .driver ? "the driver" : "the model clicking"
+      return "Talk to steer Computer Use; your words go to \(to). Say “pause” or “stop” any time."
+    }
+    return "Say something and pause; it's sent like a message. Replies are read aloud."
+  }
+}
+
+/// Five bars that follow the microphone's level.
+struct LiveMeter: View {
+  var level: Float
+  var active: Bool
+  var reduced: Bool
+  var body: some View {
+    HStack(alignment: .center, spacing: 2) {
+      ForEach(0..<5, id: \.self) { bar in
+        let weight: Float = [0.55, 0.8, 1, 0.8, 0.55][bar]
+        Capsule().fill(active ? Color.orange : Color.secondary.opacity(0.5))
+          .frame(width: 3, height: CGFloat(4 + 16 * min(1, level * weight)))
+      }
+    }
+    .frame(width: 24, height: 22)
+    .animation(reduced ? nil : .easeOut(duration: 0.12), value: level)
+    .accessibilityHidden(true)
   }
 }

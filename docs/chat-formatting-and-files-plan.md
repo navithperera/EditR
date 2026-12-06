@@ -90,6 +90,23 @@ holds:
       to key events posted to the pid. Drag needs the foreground.
     - **Show AI Pointer:** an orange, click-through pointer with the AI's name glides to each
       point the AI acts on.
+  - Third pass (6 December 2026):
+    - **Mage at 1920×1080:** at the Mac's 2560×1600 its 0–999 clicks missed every target in the
+      click test; stretched to 1920×1080, the size it was trained on, it hit all three dialog
+      buttons within a few units of their centres (`UsRScreen.forMage`).
+    - **Pace:** a Careful–Fast slider sets how much the driver hands over per `usr_do` (`UsRPace`).
+    - **Live voice** (`LiveVoice.swift`): continuous on-device recognition, one request per
+      utterance, sent after 1.1 s of quiet; replies read aloud with the microphone ignored.
+      While Computer Use runs, words ride on the listener's next tool result (`UsRSession.hear`);
+      "pause", "continue" and "stop" act at once; unheard words post to the chat at turn end.
+      Talking to the driver is the default and recommended: it holds the plan.
+    - **Crew:** `crew_start` and `crew_wait`; each worker acts in its own `UsRLane` (app, last
+      screenshot, pointer), carried by a task-local value. Workers are limited by free memory
+      (`UsRCrewMember.room`), take turns in the foreground, and end with the leader's turn.
+    - **Borrowing the screen:** background drags take the screen for a moment and give it back.
+    - Considered and left out: one model thinking while another clicks on the same screen. The
+      thinker would plan from a screenshot that's already stale, and clicks take a fraction of a
+      second against seconds of thinking, so there's little to gain and wrong clicks to risk.
   - Still to do: invited AI chats, screenshots in saved chats, phones approving.
 - **Next:** the spike on Mac apps with made-up files, and Codex once its limit resets. Windows catches up later, on the owner's Windows PC.
   The Windows-specific sections below still describe the Windows design.

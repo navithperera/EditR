@@ -264,6 +264,8 @@ enum AICommand {
         "Take a screenshot, then click, type, press keys and scroll with its tools, in the screenshot's pixels. Take a new screenshot after acting to check."
       case .tandem:
         "usr_do hands a task to a small, fast model that carries it out and reports. \(pace.handOff) Number the steps and end with \"Done when:\" and what done looks like. It stops and reports at the first surprise. Use open_app to start in an app. Take a screenshot only when you need to see it yourself."
+      case .crew:
+        "You lead a crew of small models. crew_start hands a task to a worker and returns at once, so start several independent tasks, each in its own app (give app), then call crew_wait for their reports. Tasks that depend on each other go to one worker, in order. \(pace.handOff) Number the steps and end with \"Done when:\". Workers stop and report at the first surprise. Use usr_look or a screenshot to check the screen yourself."
       case .hands:
         "Take a screenshot, then click, type, press keys and scroll with its tools, in the screenshot's pixels."
       default:

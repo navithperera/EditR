@@ -10,6 +10,7 @@ struct ComputerUseMenu: View {
   var councilOn: Bool
   @State private var model: String?
   @State private var showingSteps = false
+  @State private var showingCrew = false
   @State private var installed: Set<AICommand.Kind> = []
 
   var body: some View {
@@ -29,6 +30,10 @@ struct ComputerUseMenu: View {
         }
       } else if room.computerUse.hasDriver, let driver = room.driver {
         Text("\(driver.name) drives")
+      }
+      if room.computerUse == .crew {
+        let workers = UsRCrewMember.workers(session.crew).count
+        Button("Crew: \(workers) Worker\(workers == 1 ? "" : "s")…", systemImage: "person.3") { showingCrew = true }
       }
       if room.computerUse == .tandem {
         Picker("Hands", selection: $session.hands) {
@@ -55,6 +60,14 @@ struct ComputerUseMenu: View {
     }
     .onAppear { UsRBanner.shared.watch() }
     .popover(isPresented: $showingSteps) { UsRSteps(log: session.log).frame(width: 380, height: 320) }
+    .popover(isPresented: $showingCrew) {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Crew").editrFont(.title3).bold()
+        Text("The driver leads; each worker takes a task and works in its own app.").editrFont(.callout).foregroundStyle(.secondary)
+        CrewEditor()
+      }
+      .padding(16).frame(width: 400)
+    }
   }
 
   private var handsChoices: [UsRSession.Hands] {
@@ -66,7 +79,7 @@ struct ComputerUseMenu: View {
     switch mode {
     case .off, .hands: return nil
     case .direct: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to drive." : nil
-    case .tandem: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to plan." : nil
+    case .tandem, .crew: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to lead." : nil
     case .hybrid:
       if room.driver == nil { return "Add Claude Code, Codex or Gemini to the chat to plan." }
       return model == nil ? "Load Mage-VL-Cowork in LM Studio." : nil
@@ -164,7 +177,7 @@ private final class FloatingPanel: NSPanel {
     let session = UsRSession.shared
     guard let screen = NSScreen.screens.first else { return }
     // The banner with Stop.
-    if session.acting != nil || session.pending != nil {
+    if session.acting != nil || session.pending != nil || session.crewActive > 0 {
       if banner == nil {
         banner = panel(NSSize(width: 520, height: 44), level: .statusBar)
         banner?.contentView = NSHostingView(rootView: UsRBannerView())
@@ -192,7 +205,7 @@ private final class FloatingPanel: NSPanel {
       approval?.orderOut(nil)
     }
     // The AI's pointer, over the main display.
-    if session.showPointer, session.pointer != nil {
+    if session.showPointer, !session.pointers.isEmpty {
       if pointer == nil {
         pointer = panel(screen.frame.size, level: .screenSaver, clickThrough: true)
         pointer?.contentView = NSHostingView(rootView: UsRPointerView())
@@ -260,6 +273,7 @@ struct UsRStopLabel: View {
 
 private struct UsRBannerView: View {
   @ObservedObject var session = UsRSession.shared
+  @ObservedObject var voice = LiveVoice.shared
   @AppStorage(UsRStopStyle.key) private var styleName = UsRStopStyle.both.rawValue
   @State private var hovering = false
   private var style: UsRStopStyle { UsRStopStyle(rawValue: styleName) ?? .both }
@@ -268,11 +282,16 @@ private struct UsRBannerView: View {
     HStack(spacing: 10) {
       Image(systemName: "cursorarrow.rays").foregroundStyle(.white)
       VStack(alignment: .leading, spacing: 1) {
-        Text(session.background ? "AI is working in the background" : "AI is using this Mac").bold()
-        Text(session.pending != nil ? "Waiting for your answer" : session.acting ?? "").lineLimit(1).truncationMode(.tail).opacity(0.85)
+        Text(headline).bold()
+        Text(status).lineLimit(1).truncationMode(.tail).opacity(0.85)
       }
       .foregroundStyle(.white).editrFont(.caption)
       .frame(width: 250, alignment: .leading)
+      if voice.on {
+        Image(systemName: voice.muted ? "mic.slash.fill" : "mic.fill").foregroundStyle(.white)
+          .opacity(voice.muted ? 0.6 : 0.6 + Double(voice.level) * 0.4)
+          .help(voice.muted ? "Live is muted" : "Live is listening: talk to steer, or say pause or stop")
+      }
       if style.showsHint { hint }
       if style.showsButton {
         Button { session.stop() } label: { UsRStopLabel() }.buttonStyle(.plain)
@@ -307,6 +326,20 @@ private struct UsRBannerView: View {
     }
   }
 
+  private var headline: String {
+    if session.paused { return "Computer Use is paused" }
+    if session.borrowing != nil { return "Borrowing your screen for a moment" }
+    if session.crewActive > 1 { return session.background ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
+    return session.background ? "AI is working in the background" : "AI is using this Mac"
+  }
+  private var status: String {
+    if session.pending != nil { return "Waiting for your answer" }
+    if session.paused { return voice.on ? "Say “continue” to go on" : "Press Stop, or continue from the chat" }
+    if let borrowing = session.borrowing { return borrowing }
+    if voice.on, !voice.heard.isEmpty { return "You: " + voice.heard }
+    return session.acting ?? (session.crewActive > 0 ? "\(session.crewActive) worker\(session.crewActive == 1 ? " is" : "s are") at work" : "")
+  }
+
   private var stopHelp: String {
     "Stop Computer Use (⌃⌥Esc)." + (session.background ? "" : " Using the mouse or keyboard yourself also stops it.")
   }
@@ -315,22 +348,89 @@ private struct UsRBannerView: View {
 /// Where the AI points: an orange pointer with the AI's name, gliding to each new spot.
 private struct UsRPointerView: View {
   @ObservedObject var session = UsRSession.shared
+  /// Crew workers get their own colours, so you can tell their pointers apart.
+  static let colors: [Color] = [.orange, .pink, .purple, .teal, .indigo, .green, .brown, .cyan]
   var body: some View {
     GeometryReader { _ in
-      if let pointer = session.pointer {
+      let pointers = session.pointers.sorted { $0.value.label < $1.value.label }
+      ForEach(Array(pointers.enumerated()), id: \.element.key) { index, entry in
+        let color = Self.colors[index % Self.colors.count]
         HStack(alignment: .top, spacing: 2) {
           Image(systemName: "cursorarrow").font(.system(size: 26, weight: .bold))
-            .foregroundStyle(.orange).shadow(color: .black.opacity(0.4), radius: 2)
-          Text(pointer.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange, in: Capsule())
+            .foregroundStyle(color).shadow(color: .black.opacity(0.4), radius: 2)
+          Text(entry.value.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2).background(color, in: Capsule())
             .offset(y: 18)
         }
         .fixedSize()
-        .position(x: pointer.point.x + 40, y: pointer.point.y + 16)
-        .animation(.easeInOut(duration: 0.35), value: pointer.point.x)
-        .animation(.easeInOut(duration: 0.35), value: pointer.point.y)
+        .position(x: entry.value.point.x + 40, y: entry.value.point.y + 16)
+        .animation(.easeInOut(duration: 0.35), value: entry.value.point.x)
+        .animation(.easeInOut(duration: 0.35), value: entry.value.point.y)
       }
     }
     .ignoresSafeArea()
+  }
+}
+
+/// The crew's workers: which models, how many of each, and how many fit in memory now.
+struct CrewEditor: View {
+  @ObservedObject var session = UsRSession.shared
+  @State private var installed: Set<AICommand.Kind> = []
+  @State private var mageLoaded = false
+  @State private var available: UInt64 = UsRCrewMember.availableBytes()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach($session.crew) { $member in
+        HStack {
+          Image(systemName: member.isLocal ? "desktopcomputer" : "cloud").foregroundStyle(.secondary).frame(width: 18)
+          Text(member.name)
+          Spacer()
+          Stepper(value: $member.count, in: 1...(member.isLocal ? 4 : 8)) { Text("× \(member.count)").monospacedDigit() }
+            .fixedSize()
+          Button("Remove", systemImage: "minus.circle") { session.crew.removeAll { $0.id == member.id } }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(session.crew.count == 1)
+        }
+      }
+      Menu("Add a Worker", systemImage: "plus") {
+        Button("Mage (on this Mac)") { add(.mage) }
+        Divider()
+        ForEach(UsRSession.handsChoices(installed: installed, current: .haiku), id: \.self) { hands in
+          Button(hands.name) { add(.cloud(hands)) }
+        }
+      }
+      .fixedSize()
+      Text(fitNote).editrFont(.caption).foregroundStyle(fits ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+        .fixedSize(horizontal: false, vertical: true)
+      if !session.background {
+        Label("Turn on Work in the Background so the crew works at the same time. In the foreground they take turns.", systemImage: "info.circle")
+          .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .task {
+      installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
+      mageLoaded = await UsRDriver.model() != nil
+      available = UsRCrewMember.availableBytes()
+    }
+  }
+
+  private func add(_ member: UsRCrewMember) {
+    if let index = session.crew.firstIndex(where: { $0.id == member.id }) {
+      session.crew[index].count += 1
+    } else {
+      session.crew.append(member)
+    }
+  }
+  private var room: (local: Int, cloud: Int) { UsRCrewMember.room(for: session.crew, available: available, mageLoaded: mageLoaded) }
+  private var fits: Bool { UsRCrewMember.fitted(session.crew, room: room) == session.crew }
+  private var fitNote: String {
+    let total = session.crew.reduce(0) { $0 + $1.count }
+    let gigabytes = String(format: "%.1f", Double(available) / 1_073_741_824)
+    if fits {
+      return "\(total) worker\(total == 1 ? "" : "s"). \(gigabytes) GB free now: room for up to \(room.local) on this Mac and \(room.cloud) in the cloud."
+        + (session.crew.contains(where: \.isLocal) ? " LM Studio runs as many Mage tasks at once as its Max Concurrent Predictions allows; the rest wait." : "")
+    }
+    let fitted = UsRCrewMember.fitted(session.crew, room: room).reduce(0) { $0 + $1.count }
+    return "Only \(fitted) of \(total) workers fit in the \(gigabytes) GB free now, so the crew starts with \(fitted). This keeps your Mac from swapping."
   }
 }
