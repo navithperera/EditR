@@ -651,7 +651,11 @@ import SwiftUI
     precondition(shot.point(-20, 9000) == CGPoint(x: 100, y: 998))
     precondition(UsRMode.off.tools.isEmpty && UsRMode.onDevice.tools.isEmpty)
     precondition(UsRMode.hybrid.tools.contains("usr_do") && !UsRMode.hybrid.tools.contains("click"))
-    precondition(UsRMode.direct.tools.contains("click") && UsRMode.allCases.map(\.title) == ["Off", "Direct", "Hybrid", "On-Device"])
+    precondition(UsRMode.tandem.tools == UsRMode.hybrid.tools && UsRMode.tandem.hasDriver && !UsRMode.onDevice.hasDriver)
+    precondition(UsRMode.hands.tools.contains("type_text") && !UsRMode.hands.tools.contains("usr_do"))
+    precondition(UsRMode.direct.tools.contains("type_text") && !UsRMode.direct.tools.contains("type"))
+    precondition(UsRMode.direct.tools.contains("click") && UsRMode.allCases.map(\.title) == ["Off", "Direct", "Hybrid", "Tandem", "On-Device"])
+    precondition(AICommand.computerNote(.tandem).contains("small, fast model") && AICommand.computerNote(.hands).contains("screenshot"))
     let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
     precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
     precondition(AICommand.computerNote(.hybrid).contains("usr_do") && AICommand.computerNote(.direct).contains("screenshot"))
@@ -685,6 +689,13 @@ import SwiftUI
     precondition((clicked["error"] as? String)?.contains("screenshot first") == true)
     precondition(ask(["action": "status", "id": "nope"])["error"] != nil && ask(["action": "what"])["error"] != nil)
     usr.begin(.off)
+    // While an AI's computer port is open, closing EditR's last window doesn't quit EditR.
+    precondition(!usr.keepsAppOpen)
+    if let token = usr.open(tools: UsRMode.direct.tools) {
+      precondition(usr.keepsAppOpen)
+      usr.close(token)
+    }
+    precondition(!usr.keepsAppOpen)
 
     let driverRoom = WavRRoom()
     driverRoom.start()
@@ -692,10 +703,25 @@ import SwiftUI
     precondition(driverRoom.driver == nil)
     driverRoom.add(.init(name: "Codex", engine: .command(kind: .codex, model: "", effort: "", search: false)))
     driverRoom.add(.init(name: "Claude", engine: .command(kind: .claude, model: "", effort: "", search: false)))
+    precondition(driverRoom.driver?.name == "Codex" && driverRoom.drivers.map(\.name) == ["Codex", "Claude"])
+    driverRoom.driverID = driverRoom.drivers[1].id
+    precondition(driverRoom.driver?.name == "Claude")
+    driverRoom.driverID = "gone"
     precondition(driverRoom.driver?.name == "Codex")
     driverRoom.computerUse = .hybrid
     driverRoom.stop()
     precondition(driverRoom.computerUse == .off)
+    // A new chat starts in the owner's default Computer Use mode when it has a driver for it.
+    UserDefaults.standard.set("direct", forKey: "usrDefaultMode")
+    driverRoom.newChat(members: [.init(name: "Local", engine: .apple)], saveHistory: false, onAir: false)
+    precondition(driverRoom.computerUse == .off)
+    driverRoom.newChat(
+      members: [.init(name: "Claude", engine: .command(kind: .claude, model: "", effort: "", search: false))], saveHistory: false,
+      onAir: false)
+    precondition(driverRoom.computerUse == .direct)
+    UserDefaults.standard.removeObject(forKey: "usrDefaultMode")
+    driverRoom.stop()
+    precondition(UsRMode.defaultForNewChats == .off)
     precondition((filesRoom.savedMessages.first?["attachments"] as? [[String: Any]])?.count == 2)
     filesRoom.goOnAir()
     func fileRequest(_ hash: String) -> [String: Any] {

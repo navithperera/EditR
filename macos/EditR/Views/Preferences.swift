@@ -340,7 +340,39 @@ private struct AISettings: View {
 private struct ChatSettings: View {
   @AppStorage("chatsStartOnAir") private var startsOnAir = false
   @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
+  @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
+  @AppStorage("usrAllowCommitting") private var allowsCommitting = false
+  @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
+  @ObservedObject private var usr = UsRSession.shared
+  @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
+    Section {
+      Picker(selection: $defaultMode) {
+        ForEach(UsRMode.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+      } label: {
+        titled("Computer Use in new chats", "The mode a new chat starts in. Direct, Hybrid and Tandem need Claude Code, Codex or Gemini in the chat; Hybrid and On-Device need Mage-VL-Cowork in LM Studio.")
+      }
+      Picker(selection: $usr.hands) {
+        ForEach(UsRSession.handsChoices(installed: installed, current: usr.hands), id: \.self) { Text($0.name).tag($0) }
+      } label: {
+        titled("Tandem's hands", "The small, fast model that looks and clicks in Tandem while the chat's driver plans.")
+      }
+      Toggle(isOn: $usr.background) {
+        titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard. Dragging needs the foreground.")
+      }
+      Toggle(isOn: $usr.showPointer) {
+        titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
+      }
+      Toggle(isOn: $allowsComputer) {
+        titled("Allow Computer Use without asking", "AIs see the screen and use apps as soon as Computer Use is on, without asking each time. EditR, password managers, Privacy and Security settings and password fields stay off limits, terminals stay look-only, and Stop still works. Buttons such as Send, Pay or Delete are a separate setting.")
+      }
+      Toggle(isOn: $allowsCommitting) {
+        titled("Also allow Send, Pay and Delete", "Off, buttons such as Send, Submit, Pay, Buy, Delete, Post or Confirm ask every time, with the screenshot.")
+      }
+    } header: {
+      Text("Computer Use")
+    }
+    .task { installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind)) }
     Section {
       Toggle(isOn: $searchesByDefault) {
         titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")

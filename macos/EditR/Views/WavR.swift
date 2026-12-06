@@ -112,13 +112,17 @@ import SwiftUI
   /// The sender of On-Device Computer Use's reports.
   static let computerName = "Computer Use"
   private var computerRun: Task<Void, Never>?
-  /// The member that drives in Direct and Hybrid: the chat's first Claude Code, Codex or
-  /// Gemini member. Only one AI drives, so they never fight over the mouse.
-  var driver: Member? {
-    members.first {
+  /// The member the owner chose to drive in Direct, Hybrid and Tandem.
+  @Published var driverID: String?
+  /// The Claude Code, Codex or Gemini members, which can drive.
+  var drivers: [Member] {
+    members.filter {
       if case .command = $0.engine { true } else { false }
     }
   }
+  /// The member that drives: the one the owner chose, or else the first that can. Only one AI
+  /// drives, so they never fight over the mouse.
+  var driver: Member? { drivers.first { $0.id == driverID } ?? drivers.first }
   /// Every message since the room went on air, for saving. AIs are served the last 100.
   @Published private(set) var transcript: [Post] = []
   /// The saved chat this room continues, so saving updates it instead of adding a copy.
@@ -214,6 +218,9 @@ import SwiftUI
     guard live else { return }
     autosave = saveHistory
     for member in members { add(member) }
+    // The owner's default Computer Use mode for new chats, if this chat can use it.
+    let mode = UsRMode.defaultForNewChats
+    if mode != .off, !mode.hasDriver || driver != nil { computerUse = mode }
   }
   /// End the room after saving anything not yet saved.
   func end() async {
@@ -262,6 +269,7 @@ import SwiftUI
     computerRun?.cancel()
     computerRun = nil
     computerUse = .off
+    driverID = nil
     saving?.cancel()
     saving = nil
     unsaved = false
@@ -797,7 +805,8 @@ import SwiftUI
     let prompt = "Conversation so far:\n" + transcript + "\n\nYour reply as \(member.name):"
     // Only the files of the message being answered go to the AI; earlier ones are named in the
     // transcript, so a long chat doesn't send everything again each turn.
-    let drives = (computerUse == .direct || computerUse == .hybrid) && member.id == driver?.id
+    let drives = computerUse.hasDriver && member.id == driver?.id
+    if drives { UsRSession.shared.actor = member.name }
     let context = Context(files: trigger.files, folders: folders, computer: drives ? computerUse : .off)
     do {
       let text: String

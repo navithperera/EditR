@@ -162,7 +162,7 @@ impl Computer {
     }
     #[tool(description = "Type text into the focused field (Direct mode).")]
     async fn type_text(&self, Parameters(a): Parameters<Typing>) -> CallToolResult {
-        relay("type", json!({"text": a.text})).await
+        relay("type_text", json!({"text": a.text})).await
     }
     #[tool(description = "Press keys together, such as [\"cmd\", \"s\"] (Direct mode).")]
     async fn key(&self, Parameters(a): Parameters<Keys>) -> CallToolResult {

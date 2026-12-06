@@ -11,6 +11,8 @@ import SwiftUI
     Brain.shared.dreamr.startSchedule(Brain.shared)
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    // Computer Use hides EditR's windows while an AI works; that isn't the owner closing them.
+    if UsRSession.shared.keepsAppOpen { return false }
     let brain = Brain.shared
     brain.visible(false)
     if brain.showMenu { sender.setActivationPolicy(.accessory) }

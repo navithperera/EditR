@@ -73,6 +73,23 @@ holds:
       agy hands to the server, and `--settings '{"permissions":{"allow":["mcp(editr_computer/…)"]}}'`.
       agy probes with `server/discover` first, so the computer server uses the same
       `SessionTransport` as the memory server. Checked live: agy called `list_apps` through it.
+  - Second pass (6 December 2026), after the owner's first try with Claude Haiku in Direct:
+    - Fixes: `type_text` was relayed as `type`, which the guard refused; EditR's window kept
+      keyboard focus and covered the screen, so it now hides while an AI looks or acts
+      (`stepAside`) and each click or key brings its app forward first; On-Device's Stop flag
+      was never reset. Approvals are a floating key panel instead of a sheet on EditR's window.
+    - **Driver picker:** with more than one Claude Code, Codex or Gemini in the chat, the menu
+      picks which one drives (`WavRRoom.driverID`, else the first).
+    - **Tandem:** the driver plans with `usr_do`, and a small cloud model (the "hands", Claude
+      Haiku by default, or Sonnet, a Codex or a Gemini model) runs the task with the Direct
+      tools in its own one-off run (`UsRMode.hands`). The session holds one port per run, so
+      the driver's and the hands' ports are open at once.
+    - **Work in the Background:** screenshots are of the work app's largest window
+      (`SCContentFilter(desktopIndependentWindow:)`), clicks try `AXPress` and then mouse
+      events posted to that app's pid, typing sets `kAXSelectedTextAttribute` and falls back
+      to key events posted to the pid. Drag needs the foreground.
+    - **Show AI Pointer:** an orange, click-through pointer with the AI's name glides to each
+      point the AI acts on.
   - Still to do: invited AI chats, screenshots in saved chats, phones approving.
 - **Next:** the spike on Mac apps with made-up files, and Codex once its limit resets. Windows catches up later, on the owner's Windows PC.
   The Windows-specific sections below still describe the Windows design.

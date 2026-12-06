@@ -72,22 +72,63 @@ import UniformTypeIdentifiers
     configuration.height = max(1, Int((bounds.height * scale).rounded()))
     configuration.showsCursor = true
     let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    return Shot(jpeg: try jpeg(image), width: image.width, height: image.height, bounds: bounds)
+  }
+
+  /// One app's main window, for working in the background: its pixels map to the window's
+  /// place on the screen, and other windows over it don't show.
+  static func windowShot(pid: pid_t, maxSide: Int = 1280) async throws -> Shot {
+    guard canSeeScreen else {
+      throw Failure(message: "EditR needs Screen Recording permission: System Settings › Privacy & Security › Screen & System Audio Recording.")
+    }
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+    let windows = content.windows.filter {
+      $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 120 && $0.frame.height > 80
+    }
+    guard let window = windows.max(by: { ($0.isOnScreen ? 1 : 0, $0.frame.width * $0.frame.height) < ($1.isOnScreen ? 1 : 0, $1.frame.width * $1.frame.height) })
+    else { throw Failure(message: "That app has no window to work in. Open one first.") }
+    let bounds = window.frame
+    let scale = min(1, Double(maxSide) / max(bounds.width, bounds.height))
+    let configuration = SCStreamConfiguration()
+    configuration.width = max(1, Int((bounds.width * scale).rounded()))
+    configuration.height = max(1, Int((bounds.height * scale).rounded()))
+    configuration.showsCursor = false
+    let image = try await SCScreenshotManager.captureImage(
+      contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
+    return Shot(jpeg: try jpeg(image), width: image.width, height: image.height, bounds: bounds)
+  }
+
+  private static func jpeg(_ image: CGImage) throws -> Data {
     let data = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
       throw Failure(message: "Couldn't make the screenshot.")
     }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
     guard CGImageDestinationFinalize(destination) else { throw Failure(message: "Couldn't make the screenshot.") }
-    return Shot(jpeg: data as Data, width: image.width, height: image.height, bounds: bounds)
+    return data as Data
   }
 
-  /// What's at a point on the screen.
-  static func target(at point: CGPoint) -> UsRGuard.Target? {
+  /// What's at a point on the screen, or, given an app, in that app's windows even when others cover them.
+  static func target(at point: CGPoint, in pid: pid_t? = nil) -> UsRGuard.Target? {
+    element(at: point, in: pid).flatMap(describe)
+  }
+  static func element(at point: CGPoint, in pid: pid_t? = nil) -> AXUIElement? {
+    let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
     var element: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success,
-      let element
-    else { return nil }
-    return describe(element)
+    guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &element) == .success else { return nil }
+    return element
+  }
+  /// What has the keyboard focus in one app.
+  static func focusedTarget(in pid: pid_t) -> UsRGuard.Target? {
+    if let element: AXUIElement = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute), let target = describe(element) {
+      return target
+    }
+    guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+    return UsRGuard.Target(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "")
+  }
+  /// The app a target belongs to.
+  static func pid(of bundleID: String) -> pid_t? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier
   }
   /// What has the keyboard focus, or the app in front when nothing does.
   static func focusedTarget() -> UsRGuard.Target? {
@@ -149,10 +190,63 @@ import UniformTypeIdentifiers
 
   // MARK: Acting
 
-  private static func post(_ event: CGEvent?) {
+  /// Posts an event, to the whole system or, in the background, to one app only.
+  private static func post(_ event: CGEvent?, to pid: pid_t? = nil) {
     guard let event else { return }
     event.setIntegerValueField(.eventSourceUserData, value: tag)
-    event.post(tap: .cghidEventTap)
+    if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
+  }
+
+  /// Brings an app forward before clicking in it, so the click lands instead of only activating it.
+  static func bringForward(_ bundleID: String) async {
+    guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleID,
+      let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    else { return }
+    app.activate()
+    try? await Task.sleep(for: .milliseconds(250))
+  }
+
+  // MARK: Acting in the background, without the owner's pointer or keyboard
+
+  /// Presses the control at a point in one app: its Accessibility action if it has one,
+  /// otherwise a click sent to that app alone.
+  static func backgroundClick(at point: CGPoint, pid: pid_t, button: String = "left", count: Int = 1) async {
+    if button == "left", count == 1, let element = element(at: point, in: pid),
+      AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+    {
+      return
+    }
+    let (down, up, which): (CGEventType, CGEventType, CGMouseButton) =
+      button == "right" ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
+    for n in 1...max(1, min(count, 3)) {
+      for type in [down, up] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
+        event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+        post(event, to: pid)
+        try? await Task.sleep(for: .milliseconds(25))
+      }
+    }
+  }
+  /// Types into one app's focused field: inserted through Accessibility, or as keys sent to that app.
+  static func backgroundType(_ text: String, pid: pid_t) async {
+    if let field: AXUIElement = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
+      AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+    {
+      return
+    }
+    for line in text.components(separatedBy: "\n").enumerated() {
+      if line.offset > 0 { _ = press(["return"], pid: pid) }
+      let units = Array(line.element.utf16)
+      for start in stride(from: 0, to: units.count, by: 16) {
+        let chunk = Array(units[start..<min(start + 16, units.count)])
+        for down in [true, false] {
+          let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+          event?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+          post(event, to: pid)
+        }
+        try? await Task.sleep(for: .milliseconds(8))
+      }
+    }
   }
 
   static func move(to point: CGPoint) {
@@ -167,14 +261,15 @@ import UniformTypeIdentifiers
       default: (.leftMouseDown, .leftMouseUp, .left)
       }
     move(to: point)
-    try? await Task.sleep(for: .milliseconds(40))
+    try? await Task.sleep(for: .milliseconds(60))
     for n in 1...max(1, min(count, 3)) {
       for type in [down, up] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
         post(event)
+        // Some apps miss a press and release that arrive together.
+        try? await Task.sleep(for: .milliseconds(30))
       }
-      try? await Task.sleep(for: .milliseconds(30))
     }
   }
 
@@ -191,9 +286,11 @@ import UniformTypeIdentifiers
   }
 
   /// Scrolls by lines: positive `down` scrolls down, positive `right` scrolls right.
-  static func scroll(at point: CGPoint, down: Int, right: Int) {
-    move(to: point)
-    post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(-down), wheel2: Int32(-right), wheel3: 0))
+  static func scroll(at point: CGPoint, down: Int, right: Int, pid: pid_t? = nil) {
+    if pid == nil { move(to: point) }
+    let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(-down), wheel2: Int32(-right), wheel3: 0)
+    event?.location = point
+    post(event, to: pid)
   }
 
   /// Types text as it is, whatever the keyboard layout. A new line presses Return.
@@ -214,7 +311,7 @@ import UniformTypeIdentifiers
   }
 
   /// Presses keys together, such as ["cmd", "s"]. Returns the keys it didn't know.
-  @discardableResult static func press(_ keys: [String]) -> [String] {
+  @discardableResult static func press(_ keys: [String], pid: pid_t? = nil) -> [String] {
     var flags: CGEventFlags = []
     var codes: [CGKeyCode] = []
     var unknown: [String] = []
@@ -231,7 +328,7 @@ import UniformTypeIdentifiers
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
       event?.flags = flags
-      post(event)
+      post(event, to: pid)
     }
     return []
   }
