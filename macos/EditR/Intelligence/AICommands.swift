@@ -102,6 +102,12 @@ enum AICommand {
     var newID: String?
     var usrToken: String?
     defer { if usrToken != nil { Task { @MainActor in UsRSession.shared.close() } } }
+    var environment: [String: String] = [:]
+    if computer != .off {
+      if tool.kind == .gemini { try await ensureGeminiComputer(tool) }
+      guard let token = await UsRSession.shared.open() else { throw Failure("EditR couldn't start Computer Use for this turn.") }
+      usrToken = token
+    }
     switch tool.kind {
     case .claude:
       // With files, Claude Code also gets its Read tool, which looks at pictures too. Read isn't
@@ -114,9 +120,7 @@ enum AICommand {
       // opens now and closes after. Its tools are pre-approved here because the app's guard
       // asks the owner itself; no other MCP server is loaded.
       var allowed = webSearch ? [searchTools] : []
-      if computer != .off {
-        guard let token = await UsRSession.shared.open() else { throw Failure("EditR couldn't start Computer Use for this turn.") }
-        usrToken = token
+      if let token = usrToken {
         arguments += ["--mcp-config", computerConfig(token: token), "--strict-mcp-config"]
         allowed += computer.tools.map { "mcp__\(computerServer)__" + $0 }
       }
@@ -144,6 +148,8 @@ enum AICommand {
       // Codex's top-level --search applies only to its interactive mode; `exec` reads the
       // web_search setting instead, so search is set explicitly, on or off, for every run.
       arguments += ["-c", codexSearch(webSearch)]
+      // Computer Use: the server for this run only, with its tools pre-approved; the app's guard asks the owner.
+      if let token = usrToken { arguments += codexComputer(token: token, tools: computer.tools).flatMap { ["-c", $0] } }
       if let model, !model.isEmpty { arguments += ["-m", model] }
       if let effort, !effort.isEmpty { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
       // Pictures go with the prompt; other files it reads from the folder in its read-only sandbox.
@@ -158,6 +164,12 @@ enum AICommand {
       // can run, since EditR never approves. Plan mode is not used: it writes a plan file
       // instead of answering.
       arguments = ["--sandbox", "--output-format", keep ? "json" : "text", "--print-timeout", "\(Int(seconds))s"]
+      // Computer Use: the inactive editr_computer server wakes with this run's token, and its
+      // tools are allowed for this run only.
+      if let token = usrToken {
+        environment["EDITR_USR_PORT"] = token
+        arguments += ["--settings", geminiComputerSettings(computer.tools)]
+      }
       if let resume { arguments += ["--conversation", resume.id] }
       if let model, !model.isEmpty { arguments += ["--model", model] }
       if let effort, !effort.isEmpty { arguments += ["--effort", effort] }
@@ -173,7 +185,7 @@ enum AICommand {
     if usrToken != nil { asked += computerNote(computer) }
     // The lead line also keeps a prompt from starting with "/", which agy reads as a command.
     arguments.append(tool.kind == .gemini ? (webSearch ? geminiLead : geminiLead + geminiNoSearch) + asked : asked)
-    let output = try await run(tool.url, arguments, in: folder, seconds: seconds)
+    let output = try await run(tool.url, arguments, in: folder, seconds: seconds, environment: environment)
     var text = output
     switch tool.kind {
     case .claude:
@@ -209,6 +221,38 @@ enum AICommand {
     ]
     let data = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
     return String(decoding: data, as: UTF8.self)
+  }
+  /// Codex's -c settings for one run: `editr-engine computer` with the run's port, only the
+  /// mode's tools, pre-approved, and time for a whole Computer Use step.
+  static func codexComputer(token: String, tools: [String], engine: URL = EditrEngineClient().executable) -> [String] {
+    let quoted = { (text: String) in "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+    let server = "mcp_servers.\(computerServer)."
+    return [
+      server + "command=" + quoted(engine.path),
+      server + "args=[\"computer\"]",
+      server + "env={EDITR_USR_PORT=" + quoted(token) + "}",
+      server + "enabled_tools=[" + tools.map(quoted).joined(separator: ",") + "]",
+      server + "default_tools_approval_mode=\"approve\"",
+      server + "tool_timeout_sec=900",
+    ]
+  }
+  /// Antigravity's --settings for one run: the mode's computer tools allowed without asking.
+  static func geminiComputerSettings(_ tools: [String]) -> String {
+    let settings = ["permissions": ["allow": tools.map { "mcp(\(computerServer)/\($0))" }]]
+    let data = (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+    return String(decoding: data, as: UTF8.self)
+  }
+  /// Antigravity reads MCP servers only from its own settings, so the first time Gemini drives,
+  /// EditR adds `editr_computer` there. It does nothing outside EditR's runs: without a run's
+  /// token it only says EditR didn't start it.
+  static func ensureGeminiComputer(_ tool: Tool, engine: URL = EditrEngineClient().executable) async throws {
+    let temp = FileManager.default.temporaryDirectory
+    let list = (try? await run(tool.url, ["mcp", "list"], in: temp, seconds: 20)) ?? ""
+    let line = list.split(separator: "\n").first { $0.hasPrefix(computerServer + " ") }
+    if let line, line.contains(engine.path + " computer") { return }
+    if line != nil { _ = try? await run(tool.url, ["mcp", "remove", computerServer], in: temp, seconds: 20) }
+    let added = try await run(tool.url, ["mcp", "add", computerServer, engine.path, "computer"], in: temp, seconds: 20)
+    guard added.contains("Added") else { throw Failure("EditR couldn't add its computer server to Antigravity.") }
   }
   /// Tells the driving AI how it may use the Mac this turn.
   static func computerNote(_ mode: UsRMode) -> String {
@@ -316,7 +360,9 @@ enum AICommand {
 
   /// Run a tool and return its output. Output is read as it arrives, so a long answer never
   /// fills the pipe and stalls the tool. The tool is stopped after `seconds`.
-  static func run(_ exe: URL, _ arguments: [String], in folder: URL, seconds: Double) async throws -> String {
+  static func run(_ exe: URL, _ arguments: [String], in folder: URL, seconds: Double, environment: [String: String] = [:]) async throws
+    -> String
+  {
     let process = Process()
     process.executableURL = exe
     process.arguments = arguments
@@ -324,6 +370,7 @@ enum AICommand {
     var env = ProcessInfo.processInfo.environment
     // The permission hook steps aside for EditR's own runs.
     env["EDITR_EXPLAINING"] = "1"
+    env.merge(environment) { _, new in new }
     process.environment = env
     let out = Pipe(), err = Pipe()
     process.standardOutput = out

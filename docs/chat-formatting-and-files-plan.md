@@ -61,9 +61,20 @@ holds:
     fields, ask-every-time words), `UsRScreen.swift` (ScreenCaptureKit, CGEvent, Accessibility),
     `UsRDriver.swift` (Mage's turn format and the 25-action, 2-minute loop), `UsRSession.swift`
     (the port, approvals, log, Stop) and `UsRViews.swift` (menu, approval sheet, banner).
-  - Only Claude Code drives for now (the chat's first Claude Code member). Codex and Gemini,
-    invited AI chats, screenshots in saved chats, and phones approving are still to do.
-- **Next:** the spike on Mac apps with made-up files, then Codex and Gemini as drivers. Windows catches up later, on the owner's Windows PC.
+  - Drivers: the chat's first Claude Code, Codex or Gemini member.
+    - Claude Code: `--mcp-config` and `--strict-mcp-config`, tools in `--allowedTools`.
+    - Codex: `-c mcp_servers.editr_computer.{command,args,env,enabled_tools}` for the run, with
+      `default_tools_approval_mode="approve"` (accepted values: auto, prompt, writes, approve) and
+      `tool_timeout_sec=900`. Not yet tried live: the account's Codex limit runs until 28 December
+      2026, so whether the read-only sandbox lets the MCP server reach EditR's port is unchecked.
+    - Gemini (`agy` 1.5): MCP servers come only from `~/.gemini/config/mcp_config.json`, so EditR
+      adds an `editr_computer` entry (`agy mcp add`) the first time Gemini drives (the owner
+      agreed on 6 December 2026). The run passes `EDITR_USR_PORT` in agy's environment, which
+      agy hands to the server, and `--settings '{"permissions":{"allow":["mcp(editr_computer/…)"]}}'`.
+      agy probes with `server/discover` first, so the computer server uses the same
+      `SessionTransport` as the memory server. Checked live: agy called `list_apps` through it.
+  - Still to do: invited AI chats, screenshots in saved chats, phones approving.
+- **Next:** the spike on Mac apps with made-up files, and Codex once its limit resets. Windows catches up later, on the owner's Windows PC.
   The Windows-specific sections below still describe the Windows design.
 
 ## Where things stand

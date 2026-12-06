@@ -22,6 +22,9 @@ struct ComputerUseMenu: View {
       if let problem = problem(room.computerUse == .off ? .hybrid : room.computerUse) {
         Text(problem)
       }
+      if let driver = room.driver, room.computerUse == .direct || room.computerUse == .hybrid {
+        Text("\(driver.name) drives")
+      }
       Divider()
       Button("Steps…", systemImage: "list.bullet") { showingSteps = true }.disabled(session.log.isEmpty)
       if !UsRScreen.canSeeScreen || !UsRScreen.canControl {
@@ -46,9 +49,9 @@ struct ComputerUseMenu: View {
   private func problem(_ mode: UsRMode) -> String? {
     switch mode {
     case .off: return nil
-    case .direct: return room.driver == nil ? "Add Claude Code to the chat to drive." : nil
+    case .direct: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to drive." : nil
     case .hybrid:
-      if room.driver == nil { return "Add Claude Code to the chat to plan." }
+      if room.driver == nil { return "Add Claude Code, Codex or Gemini to the chat to plan." }
       return model == nil ? "Load Mage-VL-Cowork in LM Studio." : nil
     case .onDevice: return model == nil ? "Load Mage-VL-Cowork in LM Studio." : nil
     }

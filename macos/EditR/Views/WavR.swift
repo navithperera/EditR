@@ -112,10 +112,11 @@ import SwiftUI
   /// The sender of On-Device Computer Use's reports.
   static let computerName = "Computer Use"
   private var computerRun: Task<Void, Never>?
-  /// The member that drives in Direct and Hybrid: the chat's first Claude Code member.
+  /// The member that drives in Direct and Hybrid: the chat's first Claude Code, Codex or
+  /// Gemini member. Only one AI drives, so they never fight over the mouse.
   var driver: Member? {
     members.first {
-      if case .command(.claude, _, _, _) = $0.engine { true } else { false }
+      if case .command = $0.engine { true } else { false }
     }
   }
   /// Every message since the room went on air, for saving. AIs are served the last 100.

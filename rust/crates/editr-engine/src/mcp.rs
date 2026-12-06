@@ -496,7 +496,7 @@ impl ServerHandler for Brain {
 }
 // Keep the connection open when a client probes for sessionless MCP. Returning
 // Method Not Found lets it fall back to the supported initialize handshake.
-struct SessionTransport<T>(T);
+pub(crate) struct SessionTransport<T>(pub(crate) T);
 
 impl<T: Transport<RoleServer>> Transport<RoleServer> for SessionTransport<T> {
     type Error = T::Error;

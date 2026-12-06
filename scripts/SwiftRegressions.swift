@@ -655,15 +655,44 @@ import SwiftUI
     let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
     precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
     precondition(AICommand.computerNote(.hybrid).contains("usr_do") && AICommand.computerNote(.direct).contains("screenshot"))
+    let codexSettings = AICommand.codexComputer(token: "t1", tools: ["usr_do", "usr_look"], engine: URL(fileURLWithPath: "/A \"B\"/editr-engine"))
+    precondition(codexSettings.contains("mcp_servers.editr_computer.command=\"/A \\\"B\\\"/editr-engine\""))
+    precondition(codexSettings.contains("mcp_servers.editr_computer.env={EDITR_USR_PORT=\"t1\"}"))
+    precondition(codexSettings.contains("mcp_servers.editr_computer.enabled_tools=[\"usr_do\",\"usr_look\"]"))
+    precondition(codexSettings.contains("mcp_servers.editr_computer.default_tools_approval_mode=\"approve\""))
+    precondition(AICommand.geminiComputerSettings(["usr_do"]) == "{\"permissions\":{\"allow\":[\"mcp(editr_computer/usr_do)\"]}}")
     let usrArgs = UsRArgs(["x": 3, "text": "hi", "keys": ["cmd", "s"], "flag": true])
     precondition(usrArgs.number("x") == 3 && usrArgs.string("text") == "hi" && usrArgs.strings("keys") == ["cmd", "s"] && usrArgs.number("flag") == 0)
     precondition(UsRScreen.keyCodes["s"] == 1 && UsRScreen.keyCodes["return"] == 36 && UsRScreen.modifiers["cmd"] == .maskCommand)
+    // The port's start and status, with requests that never reach the screen.
+    let usr = UsRSession.shared
+    let ask = { (request: [String: Any]) -> [String: Any] in
+      let reply = usr.receive(try! JSONSerialization.data(withJSONObject: request))
+      return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
+    }
+    usr.begin(.hybrid)
+    let refusedID = ask(["action": "start", "tool": "click", "args": ["x": 1, "y": 1]])["id"] as? String ?? ""
+    let notInMode = ask(["action": "status", "id": refusedID])
+    precondition(notInMode["done"] as? Bool == true && (notInMode["error"] as? String)?.contains("Hybrid") == true)
+    usr.begin(.direct)
+    let clickID = ask(["action": "start", "tool": "click", "args": ["x": 1, "y": 1]])["id"] as? String ?? ""
+    var clicked: [String: Any] = [:]
+    for _ in 0..<200 {
+      clicked = ask(["action": "status", "id": clickID])
+      if clicked["done"] as? Bool == true { break }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    precondition((clicked["error"] as? String)?.contains("screenshot first") == true)
+    precondition(ask(["action": "status", "id": "nope"])["error"] != nil && ask(["action": "what"])["error"] != nil)
+    usr.begin(.off)
+
     let driverRoom = WavRRoom()
     driverRoom.start()
     driverRoom.add(.init(name: "Local", engine: .apple))
     precondition(driverRoom.driver == nil)
+    driverRoom.add(.init(name: "Codex", engine: .command(kind: .codex, model: "", effort: "", search: false)))
     driverRoom.add(.init(name: "Claude", engine: .command(kind: .claude, model: "", effort: "", search: false)))
-    precondition(driverRoom.driver?.name == "Claude")
+    precondition(driverRoom.driver?.name == "Codex")
     driverRoom.computerUse = .hybrid
     driverRoom.stop()
     precondition(driverRoom.computerUse == .off)

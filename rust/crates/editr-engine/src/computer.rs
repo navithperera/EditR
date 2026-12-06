@@ -214,8 +214,13 @@ pub async fn serve() -> anyhow::Result<()> {
     let computer = Computer {
         tool_router: Computer::tool_router(),
     };
+    // Like the memory server, answer a sessionless probe (Antigravity sends one) so the client
+    // falls back to initialize.
+    let (input, output) = rmcp::transport::stdio();
     computer
-        .serve(rmcp::transport::stdio())
+        .serve(crate::mcp::SessionTransport(
+            rmcp::transport::async_rw::AsyncRwTransport::new_server(input, output),
+        ))
         .await?
         .waiting()
         .await?;
