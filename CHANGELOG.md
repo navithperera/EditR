@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Go Live, hands-free** on Home: one press starts Computer Use with Live voice. Claude Haiku drives in Direct on the full screen by default (choose the AI, the mode and background work in Settings › Computer Use › Go Live, hands-free), and EditR steps aside so you watch the screen. The Live bubble grows to show what the AI is doing, its replies, approvals with the screenshot, and options it asks you to pick from as buttons. Say “allow”, “always” or “deny” to answer an approval, or say the option.
 - **Computer Use from your phone**, a remote control for the Mac. Turn it on for a phone in Settings › Devices: **Follow and stop** shows what Computer Use is doing and lets you stop it; **Control** also lets you choose a chat's mode, answer its approvals with the screenshot, pause and resume, and steer it. Off by default. Allow and Deny need the phone's fingerprint or face, as for AI permission requests, and an approval sends a notification when the app is in the background.
 - In a phone chat with Computer Use on, what you type reaches the working AI at its next step, as Live does on the Mac.
 - **Live voice on the phone**: the waveform button beside the message box listens with the phone's speech recognition, sends each thing you say when you pause (marked as spoken, in quotes and italics), and reads replies aloud with the phone's voice. While Computer Use works, what you say steers it. EditR for Android asks for the microphone the first time.

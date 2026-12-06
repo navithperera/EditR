@@ -304,7 +304,11 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   static var allowsCommitting: Bool { UserDefaults.standard.bool(forKey: "usrAllowCommitting") }
   @Published var background = UserDefaults.standard.bool(forKey: "usrBackground") {
     didSet { UserDefaults.standard.set(background, forKey: "usrBackground") }
-  }
+  }  /// Hands-free Go Live sets this for its session, from its own setting, without changing the
+  /// owner's Work in the Background.
+  @Published var backgroundOverride: Bool?
+  var worksInBackground: Bool { backgroundOverride ?? background }
+
   /// Draw where the AI points.
   @Published var showPointer = UserDefaults.standard.object(forKey: "usrShowPointer") as? Bool ?? true {
     didSet { UserDefaults.standard.set(showPointer, forKey: "usrShowPointer") }
@@ -615,7 +619,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     case "screenshot":
       let shot = try await look()
       record("Took a screenshot for the AI")
-      let what = background ? "Screenshot of the window the AI works in" : "Screenshot"
+      let what = worksInBackground ? "Screenshot of the window the AI works in" : "Screenshot"
       return ["text": "\(what), \(shot.width)×\(shot.height) pixels. Give clicks in these pixels.", "picture": shot.jpeg.base64EncodedString()]
     case "list_apps":
       try await needScreen("List open apps")
@@ -655,7 +659,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     }
     try await allow(UsRGuard.Target(bundleID: bundle, appName: name), needs: .click, step: "Open \(name)")
     let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = !background
+    configuration.activates = !worksInBackground
     // Each crew worker keeps to its own app, so their clicks and typing don't collide.
     if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
       let other = crewLanes.values.first(where: { $0 !== lane && $0.workApp == running.processIdentifier })
@@ -666,7 +670,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     lane.workApp = app.processIdentifier
     try? await Task.sleep(for: .milliseconds(600))
     record("Opened \(name)")
-    return background ? "Opened \(name). You're working in its window in the background." : "Opened \(name)."
+    return worksInBackground ? "Opened \(name). You're working in its window in the background." : "Opened \(name)."
   }
 
   /// A screenshot, once the owner has let AIs see the screen: the screen with EditR out of the
@@ -674,7 +678,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private func look() async throws -> UsRScreen.Shot {
     try await needScreen("Look at the screen")
     let shot: UsRScreen.Shot
-    if background {
+    if worksInBackground {
       guard let pid = lane.workApp ?? frontApp() else {
         throw UsRScreen.Failure(message: "Working in the background: open an app first with open_app.")
       }
@@ -741,7 +745,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// Runs one action after the guard, and says what was done.
   private func act(_ action: UsRDriver.Action, at point: CGPoint?, to end: CGPoint? = nil, shot: UsRScreen.Shot) async throws -> String {
     try await waitWhilePaused()
-    let pid = background ? lane.workApp : nil
+    let pid = worksInBackground ? lane.workApp : nil
     if pid == nil { try checkOwner() }
     switch action.name {
     case "click", "double_click", "triple_click", "move", "drag", "scroll":
@@ -920,7 +924,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
 
   private func crewRun(_ task: String, member: UsRCrewMember) async -> String {
     // In the foreground, one worker at a time.
-    let turns = !background
+    let turns = !worksInBackground
     if turns {
       while crewTurnTaken, !stopped, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(150)) }
       crewTurnTaken = true

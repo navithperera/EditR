@@ -174,6 +174,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   func stop() {
     guard on else { return }
+    defer { HandsFree.shared.liveEnded() }
     quiet?.cancel()
     restartRequest(listen: false)
     engine?.stop()
@@ -308,8 +309,32 @@ enum LiveReplies: String, CaseIterable, Sendable {
     }
   }
 
+  /// An answer to a Computer Use approval, when what was said is only that.
+  static func approvalAnswer(_ said: String, canAllowForChat: Bool) -> UsRSession.Answer? {
+    let words = said.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")
+    switch words {
+    case "allow", "yes", "yes please", "yeah", "yep", "ok", "okay", "sure", "allow it", "allow once", "allow this", "do it",
+      "go ahead", "approve", "yes allow":
+      return .once
+    case "allow in this chat", "allow for this chat", "always", "always allow", "allow always", "allow all", "yes always":
+      return canAllowForChat ? .chat : .once
+    case "deny", "no", "nope", "dont", "don't", "deny it", "no thanks", "cancel", "dont do it", "don't do it":
+      return .deny
+    default: return nil
+    }
+  }
+
   private func route(_ said: String) {
     let usr = UsRSession.shared
+    // An approval is waiting: "allow" or "deny" answers it, hands-free.
+    if let pending = usr.pending {
+      let forChat: Bool
+      if case .confirm = pending.kind { forChat = false } else { forChat = true }
+      if let answer = Self.approvalAnswer(said, canAllowForChat: forChat) {
+        usr.respond(answer)
+        return
+      }
+    }
     switch Self.command(said, busy: usr.isBusy, paused: usr.paused) {
     case .stop?:
       usr.stop("You said stop.")

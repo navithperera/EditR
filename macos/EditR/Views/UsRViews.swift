@@ -196,8 +196,8 @@ private final class FloatingPanel: NSPanel {
     } else {
       banner?.orderOut(nil)
     }
-    // An approval, in the middle of the screen.
-    if let pending = session.pending {
+    // An approval, in the middle of the screen; hands-free asks in the Live bubble instead.
+    if let pending = session.pending, !HandsFree.shared.on {
       let view = NSHostingView(rootView: UsRApprovalView(approval: pending))
       let size = view.fittingSize
       if approval == nil { approval = panel(size, level: .modalPanel, key: true) }
@@ -334,8 +334,8 @@ private struct UsRBannerView: View {
   private var headline: String {
     if session.paused { return "Computer Use is paused" }
     if session.borrowing != nil { return "Borrowing your screen for a moment" }
-    if session.crewActive > 1 { return session.background ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
-    return session.background ? "AI is working in the background" : "AI is using this Mac"
+    if session.crewActive > 1 { return session.worksInBackground ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
+    return session.worksInBackground ? "AI is working in the background" : "AI is using this Mac"
   }
   private var status: String {
     if session.pending != nil { return "Waiting for your answer" }
@@ -346,7 +346,7 @@ private struct UsRBannerView: View {
   }
 
   private var stopHelp: String {
-    "Stop Computer Use (⌃⌥Esc)." + (session.background ? "" : " Using the mouse or keyboard yourself also stops it.")
+    "Stop Computer Use (⌃⌥Esc)." + (session.worksInBackground ? "" : " Using the mouse or keyboard yourself also stops it.")
   }
 }
 
@@ -407,7 +407,7 @@ struct CrewEditor: View {
       .fixedSize()
       Text(fitNote).editrFont(.caption).foregroundStyle(fits ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
         .fixedSize(horizontal: false, vertical: true)
-      if !session.background {
+      if !session.worksInBackground {
         Label("Turn on Work in the Background so the crew works at the same time. In the foreground they take turns.", systemImage: "info.circle")
           .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }

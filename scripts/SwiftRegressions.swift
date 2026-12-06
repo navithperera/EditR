@@ -792,6 +792,27 @@ import SwiftUI
     precondition(LiveBubble.shows(on: true, active: true, replies: .bubble, enabled: false))
     precondition(!LiveBubble.shows(on: false, active: false, replies: .bubble, enabled: true))
     precondition(!LiveBubble.shows(on: true, active: false, replies: .aloud, enabled: false))
+    precondition(LiveBubble.shows(on: true, active: true, replies: .aloud, enabled: false, handsFree: true))
+    precondition(LiveBubble.size(handsFree: true).height > LiveBubble.size(handsFree: false).height)
+    // Hands-free: approvals answered by voice, and options in a reply become buttons.
+    precondition(LiveVoice.approvalAnswer("Yes.", canAllowForChat: true) == .once)
+    precondition(LiveVoice.approvalAnswer("Always", canAllowForChat: true) == .chat)
+    precondition(LiveVoice.approvalAnswer("Always", canAllowForChat: false) == .once)
+    precondition(LiveVoice.approvalAnswer("Don't.", canAllowForChat: true) == .deny)
+    precondition(LiveVoice.approvalAnswer("yes open Safari", canAllowForChat: true) == nil)
+    precondition(HandsFree.choices(in: "Which one should I open?\n1. **Safari**: the browser\n2. Mail\n3) Notes") == ["Safari", "Mail", "Notes"])
+    precondition(HandsFree.choices(in: "Done. I opened:\n- Safari\n- Mail") == [])
+    precondition(HandsFree.choices(in: "Which?\n- only one") == [])
+    precondition(HandsFree.driver == .haiku && HandsFree.mode == .direct && !HandsFree.background)
+    UserDefaults.standard.set("onDevice", forKey: HandsFree.modeKey)
+    precondition(HandsFree.mode == .direct)
+    UserDefaults.standard.removeObject(forKey: HandsFree.modeKey)
+    // Its session's background choice leaves the owner's setting alone.
+    let ownBackground = UsRSession.shared.background
+    UsRSession.shared.backgroundOverride = !ownBackground
+    precondition(UsRSession.shared.worksInBackground == !ownBackground && UsRSession.shared.background == ownBackground)
+    UsRSession.shared.backgroundOverride = nil
+    precondition(UsRSession.shared.worksInBackground == ownBackground)
     // Speech on this Mac: Parakeet's word pieces, loudness, and joining dictated pieces.
     precondition(Parakeet.text([0, 1, 5, 2], [0: "▁Hello", 1: ",", 2: "▁world", 3: "<unk>"]) == "Hello, world")
     precondition(Parakeet.displayName(URL(fileURLWithPath: "/m/parakeet-tdt-0.6b-v2-coreml")) == "Parakeet TDT 0.6B v2")

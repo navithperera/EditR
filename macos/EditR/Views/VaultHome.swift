@@ -380,6 +380,7 @@ struct Overview: View {
             }.buttonStyle(.link).editrFont(.callout).help("Open your memory folder in Finder")
           }
         }
+        GoLiveCard()
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
           stat(brain.proposals.count, "Review Queue", Area.review.symbol, .review)
           stat(brain.conflicts.count, "Conflicts", Area.conflicts.symbol, .conflicts)
@@ -607,5 +608,39 @@ private struct PlaceSwitch: View {
   private func place(at x: CGFloat) -> Area {
     let index = Int(((x - Self.inset) / Self.segment).rounded(.down))
     return Area.places[min(max(index, 0), Area.places.count - 1)]
+  }
+}
+
+/// On Home: hands-free Computer Use in one press. An AI uses the Mac while the owner talks, and the
+/// Live bubble shows what it does and asks.
+private struct GoLiveCard: View {
+  @ObservedObject private var handsFree = HandsFree.shared
+  @ObservedObject private var voice = LiveVoice.shared
+  @AppStorage(HandsFree.modeKey) private var modeName = UsRMode.direct.rawValue
+  @AppStorage(HandsFree.backgroundKey) private var background = false
+  var body: some View {
+    HStack(alignment: .center, spacing: 14) {
+      Image(systemName: handsFree.on ? "waveform.circle.fill" : "waveform.circle")
+        .font(.system(size: 34)).foregroundStyle(.orange)
+        .symbolEffect(.variableColor.iterative, isActive: handsFree.on)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(handsFree.on ? "Live with Computer Use" : "Go Live, hands-free").editrFont(.headline)
+        Text(detail).editrFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !handsFree.issue.isEmpty {
+          Label(handsFree.issue, systemImage: "exclamationmark.triangle").editrFont(.caption).foregroundStyle(.orange)
+        }
+      }
+      Spacer(minLength: 8)
+      Button(handsFree.on ? "End" : "Go Live", systemImage: handsFree.on ? "stop.fill" : "mic.fill") { handsFree.toggle() }
+        .editrButton(handsFree.on ? .secondary : .primary).controlSize(.large)
+        .help(handsFree.on ? "End hands-free Computer Use and Live voice" : "Start Computer Use with Live voice; EditR steps aside so you can watch")
+    }
+    .editrCard(padding: 16, accented: true)
+  }
+  private var detail: String {
+    if handsFree.on { return "Talk to tell it what to do. The Live bubble shows what it's doing and asks you there." }
+    let mode = UsRMode(rawValue: modeName)?.title ?? "Direct"
+    return "\(HandsFree.driver.name) uses your Mac in \(mode)\(background ? ", in the background" : ", on the full screen") while you talk. "
+      + "Approvals and choices show in the bubble; say “allow” or “deny”. Change it in Settings › Computer Use."
   }
 }

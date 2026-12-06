@@ -375,6 +375,9 @@ private struct ComputerUseSettings: View {
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
   @AppStorage("usrBorrowScreen") private var borrowsScreen = true
+  @AppStorage(HandsFree.modeKey) private var handsFreeMode = UsRMode.direct.rawValue
+  @AppStorage(HandsFree.backgroundKey) private var handsFreeBackground = false
+  @State private var handsFreeDriver = HandsFree.driver
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
@@ -387,6 +390,25 @@ private struct ComputerUseSettings: View {
         }
       } header: {
         Text("Starting")
+      }
+      Section {
+        Picker(selection: Binding(get: { handsFreeDriver }, set: { HandsFree.driver = $0; handsFreeDriver = $0 })) {
+          ForEach(UsRSession.handsChoices(installed: installed, current: handsFreeDriver), id: \.self) { Text($0.name).tag($0) }
+        } label: {
+          titled("AI", "The AI that uses your Mac when you press Go Live on Home. A small, fast model keeps it quick.")
+        }
+        Picker(selection: $handsFreeMode) {
+          ForEach(HandsFree.modes, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("Mode", "Direct: the AI sees and clicks itself. Tandem and Crew add Tandem's hands or the crew below.")
+        }
+        Toggle(isOn: $handsFreeBackground) {
+          titled("Work in the background", "Off, it uses the full screen while you watch, with the Live bubble on top. On, it works in one app's window and leaves your pointer alone.")
+        }
+      } header: {
+        Text("Go Live, hands-free")
+      } footer: {
+        Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices the AI asks for show in the Live bubble: click, or say “allow”, “deny” or the option.")
       }
       Section {
         Picker(selection: $usr.hands) {

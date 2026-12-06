@@ -33,28 +33,40 @@ private final class BubblePanel: NSPanel {
         // $on publishes before the change; look once it has happened.
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
       })
+      watching.append(HandsFree.shared.$on.receive(on: RunLoop.main).sink { [weak self] _ in
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+      })
     }
     refresh()
   }
 
   /// Whether the bubble shows, given Live and Settings.
-  static func shows(on: Bool, active: Bool, replies: LiveReplies, enabled: Bool) -> Bool {
+  static func shows(on: Bool, active: Bool, replies: LiveReplies, enabled: Bool, handsFree: Bool = false) -> Bool {
     guard on else { return false }
-    // Silent replies need somewhere to appear, even with EditR in front.
-    return replies == .bubble || (enabled && !active)
+    // Silent replies need somewhere to appear, even with EditR in front; hands-free lives in it.
+    return handsFree || replies == .bubble || (enabled && !active)
   }
+  /// The bubble's size: hands-free has room for what the AI does, approvals and choices.
+  static func size(handsFree: Bool) -> NSSize { handsFree ? NSSize(width: 400, height: 340) : NSSize(width: 340, height: 180) }
 
   private func refresh() {
-    guard Self.shows(on: LiveVoice.shared.on, active: NSApp.isActive, replies: LiveReplies.saved, enabled: Self.enabled) else {
+    let handsFree = HandsFree.shared.on
+    guard Self.shows(on: LiveVoice.shared.on, active: NSApp.isActive, replies: LiveReplies.saved, enabled: Self.enabled, handsFree: handsFree) else {
       panel?.orderOut(nil)
       return
     }
     if panel == nil { panel = makePanel() }
+    if let panel, panel.frame.size != Self.size(handsFree: handsFree) {
+      // Grow or shrink from the bottom-right corner, so it stays where it was put.
+      let old = panel.frame
+      let size = Self.size(handsFree: handsFree)
+      panel.setFrame(NSRect(x: old.maxX - size.width, y: old.minY, width: size.width, height: size.height), display: true)
+    }
     panel?.orderFrontRegardless()
   }
 
   private func makePanel() -> NSPanel {
-    let size = NSSize(width: 340, height: 180)
+    let size = Self.size(handsFree: HandsFree.shared.on)
     let panel = BubblePanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     panel.level = .floating
     panel.isOpaque = false
@@ -87,6 +99,7 @@ private final class BubblePanel: NSPanel {
 private struct LiveBubbleView: View {
   @ObservedObject var voice = LiveVoice.shared
   @ObservedObject var usr = UsRSession.shared
+  @ObservedObject var handsFree = HandsFree.shared
   @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
@@ -110,7 +123,15 @@ private struct LiveBubbleView: View {
       if !voice.heard.isEmpty {
         Text(voice.heard).editrFont(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.head)
       }
-      if let reply = voice.lastReply {
+      if handsFree.on, let acting = usr.acting {
+        Label(acting, systemImage: "cursorarrow.rays").editrFont(.caption).foregroundStyle(.orange).lineLimit(2)
+      } else if handsFree.on, let room = handsFree.room, !room.typing.isEmpty, voice.heard.isEmpty {
+        Label("\(room.typing.sorted().joined(separator: ", ")) is thinking…", systemImage: "ellipsis.bubble")
+          .editrFont(.caption).foregroundStyle(.secondary)
+      }
+      if handsFree.on, let pending = usr.pending {
+        BubbleApproval(approval: pending)
+      } else if let reply = voice.lastReply {
         ScrollView {
           VStack(alignment: .leading, spacing: 2) {
             Text(reply.sender).editrFont(.caption).bold().foregroundStyle(.orange)
@@ -119,17 +140,29 @@ private struct LiveBubbleView: View {
           }
         }
         .frame(maxHeight: .infinity)
+        // The AI asks the owner to pick: each option is a button, or say it.
+        let choices = handsFree.on ? HandsFree.choices(in: reply.text) : []
+        if !choices.isEmpty {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+              ForEach(choices, id: \.self) { choice in
+                Button(choice) { handsFree.room?.steer(choice) }.controlSize(.small)
+              }
+            }
+          }
+        }
       } else {
         Text(hint).editrFont(.caption).foregroundStyle(.secondary).frame(maxHeight: .infinity, alignment: .top)
       }
     }
     .padding(12)
-    .frame(width: 340, height: 180, alignment: .topLeading)
+    .frame(width: LiveBubble.size(handsFree: handsFree.on).width, height: LiveBubble.size(handsFree: handsFree.on).height, alignment: .topLeading)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
   }
 
   private var state: String {
+    if handsFree.on, usr.pending != nil { return "Waiting for you" }
     if voice.loading { return "Loading Parakeet…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
@@ -138,10 +171,47 @@ private struct LiveBubbleView: View {
   }
   private var hint: String {
     if !voice.issue.isEmpty { return voice.issue }
+    if handsFree.on {
+      return "Hands-free: say what to do on your Mac, then watch it work. Say “pause” or “stop” any time; ⌃⌥Esc stops it too."
+    }
     return "Talk and pause; it's sent to the chat. Replies show here" + (LiveVoice.readsReplies ? " and are read aloud." : ".")
   }
   private func open() {
     NSApp.activate()
     if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) { window.makeKeyAndOrderFront(nil) }
+  }
+}
+
+/// A Computer Use approval inside the hands-free bubble: say "allow" or "deny", or click.
+private struct BubbleApproval: View {
+  let approval: UsRSession.Approval
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Label(approval.title, systemImage: "hand.raised.fill").editrFont(.callout).bold()
+      Text(approval.step).editrFont(.caption).lineLimit(3)
+      Text(approval.message).editrFont(.caption).foregroundStyle(.secondary).lineLimit(3)
+      if let data = approval.picture, let image = NSImage(data: data) {
+        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 90)
+          .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+      }
+      Spacer(minLength: 0)
+      HStack {
+        Button("Deny", role: .cancel) { UsRSession.shared.respond(.deny) }
+        Spacer()
+        if case .confirm = approval.kind {
+          Button("Allow") { UsRSession.shared.respond(.once) }.buttonStyle(.borderedProminent)
+        } else {
+          Button("Once") { UsRSession.shared.respond(.once) }
+          Button("In This Chat") { UsRSession.shared.respond(.chat) }.buttonStyle(.borderedProminent)
+        }
+      }
+      .controlSize(.small)
+      Text(approvalHint).editrFont(.caption2).foregroundStyle(.secondary)
+    }
+    .frame(maxHeight: .infinity, alignment: .top)
+  }
+  private var approvalHint: String {
+    if case .confirm = approval.kind { return "Or say “allow” or “deny”." }
+    return "Or say “allow”, “always” for this chat, or “deny”."
   }
 }
