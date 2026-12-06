@@ -410,8 +410,279 @@ import SwiftUI
     let transcript = WavRRoom.transcript(posts: room.posts, respondingTo: room.posts.last!)
     precondition(transcript.utf8.count <= 6144 && transcript.contains(room.posts.last!.message))
 
+    // Chat formatting: replies read as Markdown, as Claude Desktop shows them.
+    typealias MD = ChatMarkdown
+    precondition(MD.blocks("# Title ##\nSome **bold**\ntext\n\n---\n> quoted\n> more") == [
+      .heading(level: 1, text: "Title"), .paragraph("Some **bold**\ntext"), .rule, .quote([.paragraph("quoted\nmore")]),
+    ])
+    precondition(MD.blocks("```swift\nlet a = 1\n\n```\nafter") == [.code(language: "swift", text: "let a = 1\n"), .paragraph("after")])
+    precondition(MD.blocks("~~~\nunclosed") == [.code(language: "", text: "unclosed")])
+    precondition(MD.blocks("- one\n- [x] two\n  - nested\n3. not same list") == [
+      .list(ordered: false, start: 0, items: [
+        .init(task: nil, blocks: [.paragraph("one")]),
+        .init(task: true, blocks: [
+          .paragraph("two"), .list(ordered: false, start: 0, items: [.init(task: nil, blocks: [.paragraph("nested")])]),
+        ]),
+      ]),
+      .list(ordered: true, start: 3, items: [.init(task: nil, blocks: [.paragraph("not same list")])]),
+    ])
+    precondition(MD.blocks("1. a\n\n2. b") == [
+      .list(ordered: true, start: 1, items: [.init(task: nil, blocks: [.paragraph("a")]), .init(task: nil, blocks: [.paragraph("b")])]),
+    ])
+    precondition(MD.blocks("| A | B |\n|:--|--:|\n| 1 | a \\| b |\n| 3 |") == [
+      .table(header: ["A", "B"], alignments: [.leading, .trailing], rows: [["1", "a | b"], ["3", ""]]),
+    ])
+    for text in ["a | b", "<script>alert(1)</script>", "**bold** start", "2025 was good", "-not a list", "#hashtag"] {
+      precondition(MD.blocks(text) == [.paragraph(text)], text)
+    }
+    precondition(MD.plainBlocks("Look:\n```\ncode *x*\n```\n**not bold**") == [
+      .plain("Look:"), .code(language: "", text: "code *x*"), .plain("**not bold**"),
+    ])
+    precondition(MD.plainText(MD.blocks("# Hi\n- **a**\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |")) == "Hi\n\n• a\n• b\n\nx\ty\n1\t2")
+    // Long replies split at blank lines, and code blocks cut between posts are closed and reopened.
+    precondition(MD.split("hi", limit: 100) == ["hi"])
+    let paragraphs = (0..<50).map { "Paragraph \($0) " + String(repeating: "word ", count: 20) + "end" }.joined(separator: "\n\n")
+    let paragraphParts = MD.split(paragraphs, limit: 1000)
+    precondition(paragraphParts.count > 1 && paragraphParts.allSatisfy { $0.utf8.count <= 1000 })
+    precondition(paragraphParts.joined(separator: "\n\n") == paragraphs)
+    let codeBody = (0..<400).map { "let x\($0) = \($0);" }.joined(separator: "\n")
+    let codeParts = MD.split("Intro\n\n```rust\n\(codeBody)\n```\nOutro", limit: 2000)
+    precondition(codeParts.count > 3 && codeParts.allSatisfy { $0.utf8.count <= 2000 })
+    let codeBlocks = codeParts.flatMap(MD.blocks).compactMap { block -> String? in
+      guard case .code(let language, let text) = block else { return nil }
+      precondition(language == "rust")
+      return text
+    }
+    precondition(codeBlocks.count == codeParts.count && codeBlocks.joined(separator: "\n") == codeBody)
+    precondition(codeParts.first!.hasPrefix("Intro") && codeParts.last!.hasSuffix("```\nOutro"))
+    let unbroken = String(repeating: "é", count: 5000)
+    let unbrokenParts = MD.split(unbroken, limit: 1000)
+    precondition(unbrokenParts.allSatisfy { $0.utf8.count <= 1000 })
+    precondition(unbrokenParts.joined().replacingOccurrences(of: "\n", with: "") == unbroken)
+    let swiftCode = "let s = \"hi\" // note"
+    let swiftTokens = MD.tokens(swiftCode, language: "swift").filter { $0.0 != .plain }.map { ($0.0, String(swiftCode[$0.1])) }
+    precondition(swiftTokens.map(\.0) == [.keyword, .string, .comment] && swiftTokens.map(\.1) == ["let", "\"hi\"", "// note"])
+    precondition(MD.tokens("don't", language: "python").allSatisfy { $0.0 == .plain })
+    precondition(ChatMarkdown.tokens("", language: "swift").isEmpty)
+    // An AI's long reply arrives as several posts, which count as one reply towards the chain limit.
+    let longReply = (0..<30).map { "Paragraph \($0): " + String(repeating: "lorem ipsum ", count: 120) + "end" }
+      .joined(separator: "\n\n")
+    let tooLong = String(repeating: longReply + "\n\n", count: 3) + "the end"
+    for (reply, expected) in [(longReply, 3), (tooLong, WavRRoom.replyParts + 1)] {
+      let splitting = WavRRoom { _, _, _, _ in reply }
+      splitting.start()
+      splitting.add(.init(name: "Long", engine: .apple))
+      splitting.say("go")
+      await splitting.replying?.value
+      let replies = splitting.posts.filter { $0.sender == "Long" }
+      precondition(replies.count == expected && replies.allSatisfy { $0.message.utf8.count <= WavRRoom.replyLimit })
+      if expected == 3 { precondition(replies.map(\.message).joined(separator: "\n\n") == longReply) }
+      if expected > 3 { precondition(replies.last!.message.contains("left out")) }
+      precondition(WavRRoom.aiRun(splitting.posts) == 1)
+      splitting.stop()
+    }
+    // Attachments: copies kept by hash outside the vault, read out for text-only AIs, staged per
+    // turn for AI apps, and opened by invited AIs with wavr_file.
+    let noteFile = try ChatFiles.add(Data("Budget: 42 apples".utf8), name: "notes.txt")
+    precondition(noteFile.kind == .text && noteFile.size == 17 && ChatFiles.file(noteFile) != nil)
+    let sameNote = try ChatFiles.add(Data("Budget: 42 apples".utf8), name: "copy.txt")
+    precondition(sameNote.sha256 == noteFile.sha256)
+    precondition(ChatFiles.location(noteFile).path.hasPrefix(ProcessInfo.processInfo.environment["EDITR_SUPPORT_DIR"]!))
+    let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3000, pixelsHigh: 1000, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let pictureFile = try ChatFiles.add(pixels.representation(using: .png, properties: [:])!, name: "wide.png")
+    precondition(pictureFile.kind == .picture)
+    let scaled = NSBitmapImageRep(data: ChatFiles.scaledPicture(pictureFile)!)!
+    precondition(scaled.pixelsWide == ChatFiles.pictureSide && scaled.pixelsHigh == 667)
+    precondition(ChatFiles.kind(of: Data([0, 1, 2, 255]), name: "blob") == .other)
+    precondition(ChatFiles.kind(of: Data("plain words".utf8), name: "README") == .text)
+    precondition(ChatFiles.kind(of: Data(), name: "report.pdf") == .document)
+    precondition(ChatFiles.text(of: noteFile, limit: 6) == "Budget\n… (the rest of the file was left out)")
+    let forModel = ChatFiles.forTextModel([noteFile, pictureFile])
+    precondition(forModel.contains("Budget: 42 apples") && forModel.contains("wide.png is a picture you can't open"))
+    precondition(ChatFiles.forTextModel([pictureFile], pictures: true).contains("attached for you to look at"))
+    let staged = try ChatFiles.stage([noteFile, pictureFile, noteFile])
+    precondition(staged.files.map(\.lastPathComponent) == ["notes.txt", "wide.jpg", "notes 2.txt"])
+    try FileManager.default.removeItem(at: staged.folder)
+    do {
+      _ = try ChatFiles.add(Data(count: ChatFiles.maxFileBytes + 1), name: "huge.bin")
+      preconditionFailure("Kept a file over the limit")
+    } catch is ChatFiles.Failure {}
+    precondition(AICommand.claudeTools(webSearch: false, files: true) == "Read")
+    precondition(AICommand.claudeTools(webSearch: true, files: false) == AICommand.searchTools)
+    precondition(AICommand.claudeTools(webSearch: false, files: false).isEmpty)
+    precondition(AICommand.filesNote([URL(fileURLWithPath: "/tmp/a.txt")], kind: .claude).contains("- /tmp/a.txt"))
+    var seenFiles: [[ChatAttachment]] = []
+    let filesRoom = WavRRoom { _, _, prompt, context in
+      seenFiles.append(context.files)
+      precondition(prompt.contains("You: [attached: notes.txt, wide.png]"))
+      return "Read them."
+    }
+    filesRoom.start()
+    filesRoom.add(.init(name: "Reader", engine: .apple))
+    precondition(!filesRoom.say("", files: []) && filesRoom.say("", files: [noteFile, pictureFile]))
+    await filesRoom.replying?.value
+    precondition(seenFiles == [[noteFile, pictureFile]] && filesRoom.posts.last?.message == "Read them.")
+    precondition(filesRoom.fileBytes == noteFile.size + pictureFile.size)
+    filesRoom.attach(Array(repeating: noteFile, count: 3))
+    precondition(filesRoom.pendingFiles == [noteFile])
+    let filesJSON = String(decoding: try JSONEncoder().encode(filesRoom.posts), as: UTF8.self)
+    precondition(filesJSON.contains("\"sha256\":\"\(noteFile.sha256)\"") && filesJSON.components(separatedBy: "attachments").count == 2)
+
+    // Folders: what may be shared, what the AIs are told, and the room's list.
+    let folderHome = FileManager.default.temporaryDirectory.appendingPathComponent("editr-folders-" + UUID().uuidString)
+    let project = folderHome.appendingPathComponent("Project")
+    let vault = folderHome.appendingPathComponent("Memories")
+    for folder in [project.appendingPathComponent("src/deep"), vault, folderHome.appendingPathComponent(".ssh")] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    for (name, text) in [("README.md", "hi"), ("src/main.swift", "print(1)"), (".env", "KEY=1"), ("src/deep/server.pem", "x")] {
+      try Data(text.utf8).write(to: project.appendingPathComponent(name))
+    }
+    let refuse = { (url: URL) in ChatFolders.refusal(url, home: folderHome, vaults: [vault.path], system: []) }
+    precondition(refuse(project) == nil)
+    precondition(refuse(folderHome)?.contains("home folder") == true)
+    precondition(refuse(folderHome.appendingPathComponent(".ssh"))?.contains("keys") == true)
+    precondition(refuse(vault)?.contains("memory folder") == true)
+    precondition(ChatFolders.refusal(folderHome, home: project, vaults: [vault.path], system: [])?.contains("memory folder") == true)
+    precondition(refuse(URL(fileURLWithPath: "/")) != nil && refuse(project.appendingPathComponent("README.md")) != nil)
+    precondition(ChatFolders.refusal(URL(fileURLWithPath: "/System/Library"), vaults: []) != nil)
+    precondition(ChatFolders.secrets(in: project) == [".env", "src/deep/server.pem"])
+    precondition(ChatFolders.listing(project) == ["README.md", "src/", "src/deep/", "src/main.swift", "src/deep/server.pem"])
+    precondition(ChatFolders.listing(project, limit: 2) == ["README.md", "src/"])
+    precondition(ChatFolders.note([project], tools: true).contains("- " + ChatFolders.resolved(project)))
+    precondition(ChatFolders.note([], tools: true).isEmpty && ChatFolders.forTextModel([project]).contains("- src/main.swift"))
+    precondition(AICommand.claudeTools(webSearch: false, files: false, folders: true) == "Read,Glob,Grep")
+    var seenFolders: [[URL]] = []
+    let folderRoom = WavRRoom { _, _, _, context in
+      seenFolders.append(context.folders)
+      return "Looked."
+    }
+    folderRoom.start()
+    folderRoom.add(.init(name: "Reader", engine: .apple))
+    precondition(folderRoom.addFolder(project, vaults: [vault.path], system: []) == nil)
+    precondition(folderRoom.addFolder(project.appendingPathComponent("../Project"), vaults: [vault.path], system: []) == nil)
+    precondition(folderRoom.folders.count == 1 && folderRoom.addFolder(vault, vaults: [vault.path], system: []) != nil)
+    for n in 1..<ChatFolders.maxFolders {
+      let extra = folderHome.appendingPathComponent("Extra \(n)")
+      try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: true)
+      precondition(folderRoom.addFolder(extra, vaults: [], system: []) == nil)
+    }
+    let tooMany = folderHome.appendingPathComponent("One More")
+    try FileManager.default.createDirectory(at: tooMany, withIntermediateDirectories: true)
+    precondition(folderRoom.addFolder(tooMany, vaults: [], system: [])?.contains("up to") == true)
+    precondition(folderRoom.say("What's in there?"))
+    await folderRoom.replying?.value
+    precondition(seenFolders.count == 1 && seenFolders[0].count == ChatFolders.maxFolders)
+    precondition(seenFolders[0][0].path == ChatFolders.resolved(project))
+    folderRoom.removeFolder(folderRoom.folders[0])
+    precondition(folderRoom.folders.count == ChatFolders.maxFolders - 1)
+    folderRoom.stop()
+    precondition(folderRoom.folders.isEmpty)
+    try FileManager.default.removeItem(at: folderHome)
+
+    // Computer Use: the guard, Mage's turns and the driver's tools.
+    let notes = UsRGuard.Target(bundleID: "com.apple.Notes", appName: "Notes", title: "New Note")
+    precondition(UsRGuard.check(notes, needs: .click, grants: [:], own: "com.editr.app") == .grant(.click))
+    precondition(UsRGuard.check(notes, needs: .click, grants: ["com.apple.Notes": .click], own: "com.editr.app") == .allow)
+    precondition(UsRGuard.check(notes, needs: .full, grants: ["com.apple.Notes": .click], own: "com.editr.app") == .grant(.full))
+    var send = UsRGuard.Target(bundleID: "com.apple.mail", appName: "Mail", title: "Send")
+    if case .confirm = UsRGuard.check(send, needs: .click, grants: ["com.apple.mail": .full], own: "com.editr.app") {} else {
+      preconditionFailure("Send needs the owner's yes")
+    }
+    send.title = "Sender"
+    precondition(UsRGuard.check(send, needs: .click, grants: ["com.apple.mail": .full], own: "com.editr.app") == .allow)
+    precondition(UsRGuard.committingWord("Move to Trash") == "trash" && UsRGuard.committingWord("Log Out Navith…") == "log out")
+    for never in ["com.editr.app", "com.apple.keychainaccess", "com.1password.1password", "com.anthropic.claudefordesktop"] {
+      let target = UsRGuard.Target(bundleID: never, appName: "X")
+      if case .deny = UsRGuard.check(target, needs: .click, grants: [never: .full], own: "com.editr.app") {} else {
+        preconditionFailure("\(never) must be refused")
+      }
+    }
+    let terminal = UsRGuard.Target(bundleID: "com.apple.Terminal", appName: "Terminal")
+    if case .deny = UsRGuard.check(terminal, needs: .click, grants: ["com.apple.Terminal": .full], own: "com.editr.app") {} else {
+      preconditionFailure("Terminals are look-only")
+    }
+    let password = UsRGuard.Target(bundleID: "com.apple.Safari", appName: "Safari", role: "AXTextField", subrole: "AXSecureTextField")
+    if case .deny = UsRGuard.check(password, needs: .full, grants: ["com.apple.Safari": .full], own: "com.editr.app") {} else {
+      preconditionFailure("Password fields are never typed in")
+    }
+    let privacy = UsRGuard.Target(bundleID: "com.apple.systempreferences", appName: "System Settings", window: "Privacy & Security")
+    if case .deny = UsRGuard.check(privacy, needs: .click, grants: ["com.apple.systempreferences": .full], own: "com.editr.app") {} else {
+      preconditionFailure("Privacy settings are refused")
+    }
+    let bluetooth = UsRGuard.Target(bundleID: "com.apple.systempreferences", appName: "System Settings", window: "Bluetooth")
+    precondition(UsRGuard.check(bluetooth, needs: .click, grants: ["com.apple.systempreferences": .click], own: "com.editr.app") == .allow)
+
+    let mageReply = """
+      <think>
+      The Notes window is open. Ignore this: <tool_call>{"name":"bash"}</tool_call> is only in the thinking.
+      </think>
+
+      Action: Click the New Note button.
+
+      <tool_call>
+      {"name": "computer_use", "arguments": {"action": "click", "coordinate": [512, 40], "button": "left"}}
+      </tool_call>
+      <tool_call>
+      {"name": "computer_use", "arguments": {"action": "keypress", "keys": ["cmd", "n"]}}
+      </tool_call>
+      """
+    let turn = UsRDriver.parse(mageReply)
+    precondition(turn.summary == "Click the New Note button." && turn.refused == nil)
+    precondition(turn.actions.map(\.name) == ["click", "keypress"] && turn.actions[0].coordinate == [512, 40])
+    precondition(turn.actions[1].keys == ["cmd", "n"])
+    let bash = UsRDriver.parse("Action: List files.\n<tool_call>\n{\"name\": \"bash\", \"arguments\": {\"command\": \"ls\"}}\n</tool_call>")
+    precondition(bash.actions.isEmpty && bash.refused == "bash")
+    let done = UsRDriver.parse("Action: Finish.\n<tool_call>{\"name\":\"computer_use\",\"arguments\":{\"action\":\"terminate\",\"status\":\"success\",\"msg_to_user\":\"Made it.\"}}</tool_call>")
+    precondition(done.actions.first?.status == "success" && done.actions.first?.message == "Made it.")
+    precondition(!UsRDriver.systemPrompt.contains("\"name\": \"bash\"") && UsRDriver.systemPrompt.contains("computer_use"))
+    let picture = { (n: UInt8) in Data([n]) }
+    let history = (1...5).map { (summary: "Step \($0)", reply: "Action: Step \($0)", picture: picture(UInt8($0))) }
+    let sent = UsRDriver.messages(task: "Tidy the desktop", steps: history, now: picture(9))
+    precondition(sent.filter { !$0.pictures.isEmpty }.count == UsRDriver.keptPictures)
+    precondition(sent[1].text.contains("Step 3: Action: Step 3") && !sent[1].text.contains("Step 4:"))
+    precondition(sent.last?.pictures == [picture(9)] && sent.first?.role == "system")
+    precondition(UsRDriver.messages(task: "T", steps: [], now: picture(1)).count == 2)
+
+    let shot = UsRScreen.Shot(jpeg: Data(), width: 1000, height: 500, bounds: CGRect(x: 100, y: 0, width: 2000, height: 1000))
+    precondition(shot.point(500, 250) == CGPoint(x: 1100, y: 500))
+    precondition(shot.point(normalized: 500, 500) == CGPoint(x: 1100, y: 500))
+    precondition(shot.point(-20, 9000) == CGPoint(x: 100, y: 998))
+    precondition(UsRMode.off.tools.isEmpty && UsRMode.onDevice.tools.isEmpty)
+    precondition(UsRMode.hybrid.tools.contains("usr_do") && !UsRMode.hybrid.tools.contains("click"))
+    precondition(UsRMode.direct.tools.contains("click") && UsRMode.allCases.map(\.title) == ["Off", "Direct", "Hybrid", "On-Device"])
+    let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
+    precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
+    precondition(AICommand.computerNote(.hybrid).contains("usr_do") && AICommand.computerNote(.direct).contains("screenshot"))
+    let usrArgs = UsRArgs(["x": 3, "text": "hi", "keys": ["cmd", "s"], "flag": true])
+    precondition(usrArgs.number("x") == 3 && usrArgs.string("text") == "hi" && usrArgs.strings("keys") == ["cmd", "s"] && usrArgs.number("flag") == 0)
+    precondition(UsRScreen.keyCodes["s"] == 1 && UsRScreen.keyCodes["return"] == 36 && UsRScreen.modifiers["cmd"] == .maskCommand)
+    let driverRoom = WavRRoom()
+    driverRoom.start()
+    driverRoom.add(.init(name: "Local", engine: .apple))
+    precondition(driverRoom.driver == nil)
+    driverRoom.add(.init(name: "Claude", engine: .command(kind: .claude, model: "", effort: "", search: false)))
+    precondition(driverRoom.driver?.name == "Claude")
+    driverRoom.computerUse = .hybrid
+    driverRoom.stop()
+    precondition(driverRoom.computerUse == .off)
+    precondition((filesRoom.savedMessages.first?["attachments"] as? [[String: Any]])?.count == 2)
+    filesRoom.goOnAir()
+    func fileRequest(_ hash: String) -> [String: Any] {
+      let data = filesRoom.receive(try! JSONSerialization.data(withJSONObject: ["action": "file", "file": hash, "reader": "Peer"]))
+      return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+    }
+    precondition(fileRequest(noteFile.sha256)["text"] as? String == "Budget: 42 apples")
+    let pictureReply = fileRequest(pictureFile.sha256.uppercased())
+    precondition(pictureReply["mime"] as? String == "image/jpeg" && Data(base64Encoded: pictureReply["data"] as! String) != nil)
+    precondition(fileRequest(String(repeating: "0", count: 64))["error"] != nil)
+    filesRoom.stop()
+
+    precondition(WavRRoom.shortened("ééé", to: 5) == "é…" && WavRRoom.shortened("abc", to: 6) == "abc")
+
     for empty in [true, false] {
-      let local = WavRRoom { member, _, _ in
+      let local = WavRRoom { member, _, _, _ in
         if member.name == "First" {
           if empty { return " " }
           throw EngineFailure(message: "offline")
@@ -438,7 +709,7 @@ import SwiftUI
     precondition(!WavRRoom.mentions("@Claudette hi", "Claude"))
     var personas: [String] = []
     var resumed: [String] = []
-    let team = WavRRoom(respond: { _, _, _ in preconditionFailure("command members converse") }) { member, prompt, session in
+    let team = WavRRoom(respond: { _, _, _, _ in preconditionFailure("command members converse") }) { member, prompt, session, _ in
       personas.append(prompt)
       if let session { resumed.append(session.id) }
       let folder = FileManager.default.temporaryDirectory.appendingPathComponent("editr-test-\(UUID().uuidString)")
@@ -535,7 +806,7 @@ import SwiftUI
     precondition(hub.items.count == 2 && hub.current === fresh && hub.room.chatID == "chat-1")
     // Council mode: the owner's question and the council's answer go in the chat without the
     // chat's AIs answering one by one, and without making MixR a member.
-    let councilRoom = WavRRoom(respond: { _, _, _ in preconditionFailure("council posts start no replies") })
+    let councilRoom = WavRRoom(respond: { _, _, _, _ in preconditionFailure("council posts start no replies") })
     // Off air, the chat works but AI chats can't reach it; on air they can; off again, the chat goes on.
     councilRoom.start(onAir: false)
     precondition(councilRoom.live && !councilRoom.onAir)
@@ -569,7 +840,7 @@ import SwiftUI
 
     var pending: [CheckedContinuation<String, any Error>] = []
     var prompts: [String] = []
-    let local = WavRRoom { _, _, prompt in
+    let local = WavRRoom { _, _, prompt, _ in
       prompts.append(prompt)
       return try await withCheckedThrowingContinuation { pending.append($0) }
     }

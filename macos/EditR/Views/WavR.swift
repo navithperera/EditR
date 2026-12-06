@@ -19,6 +19,10 @@ import SwiftUI
     let message: String
     let date: Date
     let kind: Kind
+    /// Files and pictures added to the message; nil when there are none, so posts without any
+    /// look as they always have to connected AIs and phones.
+    var attachments: [ChatAttachment]? = nil
+    var files: [ChatAttachment] { attachments ?? [] }
   }
   /// Everyone who has read or posted, in joining order.
   final class Participant: Identifiable {
@@ -87,6 +91,33 @@ import SwiftUI
   @Published var issue = ""
   /// What the owner has typed but not sent, kept with the chat while they look at others.
   @Published var draft = ""
+  /// Files and pictures waiting to go with the owner's next message.
+  @Published var pendingFiles: [ChatAttachment] = []
+  /// Folders the AIs in this chat may read, read-only. Only paths are kept; nothing is copied.
+  @Published private(set) var folders: [URL] = []
+  /// Folders a continued chat could read before, offered again but off until the owner agrees.
+  @Published private(set) var offeredFolders: [URL] = []
+  /// What a member gets with a turn besides the prompt.
+  struct Context: Equatable {
+    var files: [ChatAttachment] = []
+    var folders: [URL] = []
+    /// Computer Use for this turn: only the driver gets it, in Direct or Hybrid.
+    var computer: UsRMode = .off
+  }
+  /// How this chat may use the computer (UsR). Off until the owner turns it on, and off again
+  /// when the room ends.
+  @Published var computerUse: UsRMode = .off {
+    didSet { if computerUse != oldValue { UsRSession.shared.begin(computerUse) } }
+  }
+  /// The sender of On-Device Computer Use's reports.
+  static let computerName = "Computer Use"
+  private var computerRun: Task<Void, Never>?
+  /// The member that drives in Direct and Hybrid: the chat's first Claude Code member.
+  var driver: Member? {
+    members.first {
+      if case .command(.claude, _, _, _) = $0.engine { true } else { false }
+    }
+  }
   /// Every message since the room went on air, for saving. AIs are served the last 100.
   @Published private(set) var transcript: [Post] = []
   /// The saved chat this room continues, so saving updates it instead of adding a copy.
@@ -107,9 +138,10 @@ import SwiftUI
   private var latestOwner: Post?
   private struct RequestKey: Hashable { let sender, id: String }
   private var requests: [RequestKey: Int] = [:]
-  typealias Respond = @MainActor (Member, String, String) async throws -> String
+  /// One reply from an on-device member: the persona, the prompt and the files to consider.
+  typealias Respond = @MainActor (Member, String, String, Context) async throws -> String
   /// One turn for a command-line member: the prompt and the conversation to continue, if any.
-  typealias Converse = @MainActor (Member, String, AICommand.Session?) async throws
+  typealias Converse = @MainActor (Member, String, AICommand.Session?, Context) async throws
     -> (text: String, session: AICommand.Session?)
   private let respond: Respond
   private let converse: Converse
@@ -226,6 +258,9 @@ import SwiftUI
   func stop() {
     replying?.cancel()
     replying = nil
+    computerRun?.cancel()
+    computerRun = nil
+    computerUse = .off
     saving?.cancel()
     saving = nil
     unsaved = false
@@ -248,7 +283,36 @@ import SwiftUI
     chatID = nil
     chatTitle = ""
     chatProject = ""
+    folders = []
+    offeredFolders = []
   }
+
+  // MARK: Folders
+
+  /// Lets the chat's AIs read a folder. Returns why not, if it's refused.
+  @discardableResult func addFolder(_ url: URL, vaults: [String], system: [String] = ChatFolders.systemFolders) -> String? {
+    if let refusal = ChatFolders.refusal(url, vaults: vaults, system: system) { return refusal }
+    let path = ChatFolders.resolved(url)
+    guard !folders.contains(where: { ChatFolders.resolved($0) == path }) else { return nil }
+    guard folders.count < ChatFolders.maxFolders else {
+      return "A chat can read up to \(ChatFolders.maxFolders) folders. Remove one first."
+    }
+    folders.append(URL(fileURLWithPath: path, isDirectory: true))
+    offeredFolders.removeAll { ChatFolders.resolved($0) == path }
+    scheduleSave()
+    return nil
+  }
+  func removeFolder(_ url: URL) {
+    folders.removeAll { $0 == url }
+    scheduleSave()
+  }
+  /// Turns a continued chat's folders back on, checking each again.
+  func restoreFolders(vaults: [String], system: [String] = ChatFolders.systemFolders) -> [String] {
+    let offered = offeredFolders
+    offeredFolders = []
+    return offered.compactMap { addFolder($0, vaults: vaults, system: system) }
+  }
+  func dismissOfferedFolders() { offeredFolders = [] }
   /// Go on air with a saved chat's messages, so the conversation carries on where it stopped.
   /// AIs need the new room code; they can read the earlier messages.
   func resume(_ chat: SavedChatContent, onAir: Bool = true) {
@@ -257,7 +321,8 @@ import SwiftUI
     transcript = chat.messages.map {
       Post(
         id: $0.id, sender: $0.sender, message: $0.message,
-        date: formatter.date(from: $0.date) ?? .now, kind: Post.Kind(rawValue: $0.kind) ?? .ai)
+        date: formatter.date(from: $0.date) ?? .now, kind: Post.Kind(rawValue: $0.kind) ?? .ai,
+        attachments: $0.attachments.flatMap { $0.isEmpty ? nil : $0 })
     }
     posts = Array(transcript.suffix(100))
     sequence = transcript.map(\.id).max() ?? 0
@@ -265,6 +330,8 @@ import SwiftUI
     chatID = chat.id
     chatTitle = chat.title
     chatProject = chat.project
+    offeredFolders = (chat.folders ?? []).map { URL(fileURLWithPath: $0, isDirectory: true) }
+      .filter { FileManager.default.fileExists(atPath: $0.path) }
     savedThrough = transcript.last?.id
     // A continued chat is already saved; keep saving to it.
     autosave = true
@@ -272,9 +339,17 @@ import SwiftUI
   /// The transcript as the engine saves it.
   var savedMessages: [[String: Any]] {
     let formatter = ISO8601DateFormatter()
-    return transcript.map {
-      ["id": $0.id, "sender": $0.sender, "message": $0.message, "kind": $0.kind.rawValue,
-       "date": formatter.string(from: $0.date)]
+    return transcript.map { post in
+      var message: [String: Any] = [
+        "id": post.id, "sender": post.sender, "message": post.message, "kind": post.kind.rawValue,
+        "date": formatter.string(from: post.date),
+      ]
+      if !post.files.isEmpty {
+        message["attachments"] = post.files.map {
+          ["name": $0.name, "kind": $0.kind.rawValue, "size": $0.size, "sha256": $0.sha256] as [String: Any]
+        }
+      }
+      return message
     }
   }
 
@@ -417,6 +492,7 @@ import SwiftUI
     Join my EditR WavR group chat. Room code: \(code)
     Use the EditR MCP tools. wavr_read (room: "\(code)", reader: your name) catches you up. \
     wavr_post (room: "\(code)", sender: your name, message) sends a message; address someone with @Name. \
+    Files the owner attaches are listed in a post's attachments; wavr_file (room: "\(code)", file: its sha256) opens one. \
     \(stayTuned ? "Stay Tuned is on: after each read or post, call wavr_listen (room, after: the latest number returned by read or listen, reader: your name) to wait for the next message, and keep listening until the owner ends the task." : "Read the room again before each step.")
     """
   }
@@ -425,29 +501,93 @@ import SwiftUI
 
   /// The owner's own message. On-device members may answer it.
   static let messageLimit = 4096
-  @discardableResult func say(_ text: String) -> Bool {
+  @discardableResult func say(_ text: String, files: [ChatAttachment] = []) -> Bool {
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard live, !message.isEmpty, text.utf8.count <= Self.messageLimit else { return false }
-    append(sender: Self.ownerName, message: message, kind: .owner)
+    guard live, !message.isEmpty || !files.isEmpty, text.utf8.count <= Self.messageLimit,
+      files.count <= ChatFiles.maxPerMessage, fileBytes + files.reduce(0, { $0 + $1.size }) <= ChatFiles.maxPerChat
+    else { return false }
+    // On-Device Computer Use: the message is a task for the model on this Mac, not the AIs.
+    if computerUse == .onDevice, !message.isEmpty {
+      append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, attachments: files)
+      runOnDevice(message)
+      return true
+    }
+    append(sender: Self.ownerName, message: message, kind: .owner, attachments: files)
     return true
+  }
+  private func runOnDevice(_ task: String) {
+    computerRun?.cancel()
+    typing.insert(Self.computerName)
+    computerRun = Task {
+      defer { typing.remove(Self.computerName) }
+      let text: String
+      do {
+        text = try await UsRSession.shared.do(task)
+      } catch {
+        text = "Couldn't do that: \(error.localizedDescription)"
+      }
+      guard !Task.isCancelled, live else { return }
+      appendReply(sender: Self.computerName, message: text, kind: .onDevice, quiet: true)
+    }
+  }
+  /// The bytes of every file already in the chat, which is limited to `ChatFiles.maxPerChat`.
+  var fileBytes: Int { Set(transcript.flatMap(\.files)).reduce(0) { $0 + $1.size } }
+  /// Adds files to the next message, within the limits on files per message and per chat.
+  func attach(_ files: [ChatAttachment]) {
+    var added = pendingFiles
+    for file in files where !added.contains(file) {
+      guard added.count < ChatFiles.maxPerMessage else {
+        issue = "A message can have up to \(ChatFiles.maxPerMessage) files."
+        break
+      }
+      guard fileBytes + added.reduce(0, { $0 + $1.size }) + file.size <= ChatFiles.maxPerChat else {
+        issue = "A chat can hold up to \(ChatFiles.maxPerChat >> 20) MB of files; \(file.name) doesn't fit."
+        break
+      }
+      added.append(file)
+    }
+    pendingFiles = added
   }
   /// A council message: the owner's question or the council's answer, or a council's step from
   /// another feature. It never prompts the AIs in the room to reply. Returns the post's number.
-  @discardableResult func councilPost(sender: String, message: String, owner: Bool = false) -> Int? {
+  @discardableResult func councilPost(
+    sender: String, message: String, owner: Bool = false, attachments: [ChatAttachment] = []
+  ) -> Int? {
     guard live else { return nil }
-    var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-    while text.utf8.count > Self.messageLimit { text = String(text.dropLast(text.count / 10 + 1)) + "…" }
-    guard !text.isEmpty else { return nil }
-    append(sender: owner ? Self.ownerName : sender, message: text, kind: owner ? .owner : .ai, quiet: true)
+    let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty || !attachments.isEmpty else { return nil }
+    if !attachments.isEmpty {
+      append(sender: owner ? Self.ownerName : sender, message: text, kind: owner ? .owner : .ai, quiet: true,
+        attachments: attachments)
+      return sequence
+    }
+    return appendReply(sender: owner ? Self.ownerName : sender, message: text, kind: owner ? .owner : .ai, quiet: true)
+  }
+  /// The most text `wavr_file` returns from one file, in characters.
+  static let fileTextLimit = 400_000
+  /// The most an AI's reply puts in one post, in UTF-8 bytes. Longer replies are split.
+  static let replyLimit = 16_384
+  /// The most posts one reply is split into.
+  static let replyParts = 4
+  /// A reply in as many posts as it needs, each cut where Markdown allows (a code block cut
+  /// between posts is closed and reopened). Returns the last post's number.
+  @discardableResult private func appendReply(sender: String, message: String, kind: Post.Kind, quiet: Bool = false) -> Int {
+    var parts = ChatMarkdown.split(message, limit: Self.replyLimit)
+    if parts.count > Self.replyParts {
+      parts = Array(parts.prefix(Self.replyParts))
+      parts.append("_The rest of this reply was left out: it was longer than a chat shows._")
+    }
+    for part in parts { append(sender: sender, message: part, kind: kind, quiet: quiet) }
     return sequence
   }
-  private func append(sender: String, message: String, kind: Post.Kind, quiet: Bool = false) {
+  private func append(sender: String, message: String, kind: Post.Kind, quiet: Bool = false, attachments: [ChatAttachment] = []) {
     sequence += 1
     if posts.count >= 100 {
       let expired = posts.removeFirst().id
       requests = requests.filter { $0.value != expired }
     }
-    posts.append(Post(id: sequence, sender: sender, message: message, date: .now, kind: kind))
+    posts.append(Post(id: sequence, sender: sender, message: message, date: .now, kind: kind,
+      attachments: attachments.isEmpty ? nil : attachments))
     transcript.append(posts[posts.count - 1])
     if transcript.count > 5000 { transcript.removeFirst(transcript.count - 5000) }
     scheduleSave()
@@ -460,6 +600,8 @@ import SwiftUI
 
   private struct Request: Decodable {
     var action: String, sender: String?, message: String?, after: Int?, reader: String?, request_id: String?
+    /// For "file": the SHA-256 of a file attached in this chat.
+    var file: String?
   }
   private struct Reply: Encodable {
     var posts: [Post]? = nil
@@ -469,6 +611,12 @@ import SwiftUI
     var stayTuned: Bool? = nil
     var hint: String? = nil
     var error: String? = nil
+    /// For "file": the file's name and kind, then a picture as base64 JPEG or a file's text.
+    var name: String? = nil
+    var kind: String? = nil
+    var mime: String? = nil
+    var data: String? = nil
+    var text: String? = nil
   }
   private var hint: String {
     stayTuned
@@ -525,11 +673,41 @@ import SwiftUI
       } else { append(sender: sender, message: message, kind: .ai) }
       return encode(Reply(members: memberNames, stayTuned: stayTuned,
         hint: "Posted. Keep your last read cursor. " + hint))
+    case "file":
+      seen(reader, read: true)
+      guard let hash = q.file?.lowercased(), let file = transcript.flatMap(\.files).first(where: { $0.sha256 == hash })
+      else { return encode(Reply(error: "No file with that hash was attached in this chat.")) }
+      var reply = Reply(name: file.name, kind: file.kind.rawValue)
+      switch file.kind {
+      case .picture:
+        guard let jpeg = ChatFiles.scaledPicture(file) else {
+          return encode(Reply(error: "\(file.name) isn't on this Mac or couldn't be read."))
+        }
+        // A room's reply is at most 3 MB; a scaled picture is far smaller.
+        guard jpeg.count < 2_000_000 else { return encode(Reply(error: "\(file.name) is too large to send.")) }
+        reply.mime = "image/jpeg"
+        reply.data = jpeg.base64EncodedString()
+      case .text, .document:
+        guard let text = ChatFiles.text(of: file, limit: Self.fileTextLimit) else {
+          return encode(Reply(error: "\(file.name) isn't on this Mac or has no text to read."))
+        }
+        reply.text = text
+      case .other:
+        return encode(Reply(error: "\(file.name) is a kind of file AIs can't open. Ask the owner about it."))
+      }
+      return encode(reply)
     default: return encode(Reply(error: "Unknown room operation."))
     }
   }
 
   // MARK: On-device members
+
+  /// How many AI replies have followed the owner's latest post. A reply split into several posts
+  /// counts once.
+  static func aiRun(_ posts: [Post]) -> Int {
+    let run = posts.reversed().prefix(while: { $0.kind != .owner })
+    return zip(run, run.dropFirst()).filter { $0.sender != $1.sender }.count + (run.isEmpty ? 0 : 1)
+  }
 
   /// Members EditR runs answer the owner, and anyone who @mentions them, one at a time. After
   /// `chainLimit` AI posts in a row they wait for the owner, so AIs cannot talk forever.
@@ -546,7 +724,7 @@ import SwiftUI
         for member in due {
           guard !Task.isCancelled else { return }
           if let owner = latestOwner, owner.id > trigger.id { break }
-          if posts.reversed().prefix(while: { $0.kind != .owner }).count >= Self.chainLimit { break }
+          if Self.aiRun(posts) >= Self.chainLimit { break }
           // The member as it is now, in case its effort or web search changed.
           if let current = members.first(where: { $0.id == member.id }) { await reply(as: current, to: trigger) }
         }
@@ -575,16 +753,30 @@ import SwiftUI
 
   /// Reserve space for the triggering post, then include as much recent context as fits.
   static func transcript(posts: [Post], respondingTo trigger: Post, count: Int = 14, limit: Int = 6144) -> String {
-    let target = "Reply to \(trigger.sender): \(trigger.message)"
+    let target = "Reply to \(trigger.sender): \(shortened(trigger.message, to: min(messageLimit, limit / 2 + 1024)))"
+      + fileNote(trigger)
     var remaining = limit - target.utf8.count
     var context: [String] = []
     for post in posts.suffix(count).reversed() where post.id != trigger.id {
-      let line = "\(post.sender): \(post.message)"
+      let line = "\(post.sender): \(shortened(post.message, to: 1500))" + Self.fileNote(post)
       remaining -= line.utf8.count + 1
       guard remaining >= 0 else { break }
       context.append(line)
     }
     return (context.reversed() + [target]).joined(separator: "\n")
+  }
+
+  /// " [attached: a.png]" after a post's text in a transcript.
+  static func fileNote(_ post: Post) -> String {
+    post.files.isEmpty ? "" : (post.message.isEmpty ? "" : " ") + ChatFiles.note(post.files)
+  }
+  /// A long post cut to at most `limit` UTF-8 bytes, ending in "…", so one long reply doesn't
+  /// crowd the rest of the chat out of an AI's context.
+  static func shortened(_ text: String, to limit: Int) -> String {
+    guard text.utf8.count > limit else { return text }
+    var bytes = text.utf8.prefix(limit - 3)
+    while String(bytes: bytes, encoding: .utf8) == nil { bytes = bytes.dropLast() }
+    return String(decoding: bytes, as: UTF8.self) + "…"
   }
 
   private func reply(as member: Member, to trigger: Post) async {
@@ -602,10 +794,14 @@ import SwiftUI
       Write only your message, without your name in front.
       """
     let prompt = "Conversation so far:\n" + transcript + "\n\nYour reply as \(member.name):"
+    // Only the files of the message being answered go to the AI; earlier ones are named in the
+    // transcript, so a long chat doesn't send everything again each turn.
+    let drives = (computerUse == .direct || computerUse == .hybrid) && member.id == driver?.id
+    let context = Context(files: trigger.files, folders: folders, computer: drives ? computerUse : .off)
     do {
       let text: String
       if member.onDevice {
-        text = try await respond(member, persona, prompt)
+        text = try await respond(member, persona, prompt, context)
       } else {
         // Command-line members keep their own conversation: a new one starts with the recent
         // chat, and later turns send only what others said since this member last replied.
@@ -620,15 +816,15 @@ import SwiftUI
             + Self.transcript(posts: unseen, respondingTo: trigger, count: 100, limit: 16000)
             + "\n\nYour reply as \(member.name):"
           do {
-            result = try await converse(member, next, known.session)
+            result = try await converse(member, next, known.session, context)
           } catch {
             // The AI couldn't continue its conversation: start a new one with the recent chat.
             guard !Task.isCancelled else { return }
             forget(member.id)
-            result = try await converse(member, fresh, nil)
+            result = try await converse(member, fresh, nil, context)
           }
         } else {
-          result = try await converse(member, fresh, nil)
+          result = try await converse(member, fresh, nil, context)
         }
         if let session = result.session, members.contains(where: { $0.id == member.id }), live {
           if let old = sessions[member.id]?.session, old != session { try? FileManager.default.removeItem(at: old.folder) }
@@ -643,29 +839,37 @@ import SwiftUI
         message = String(message.dropFirst(member.name.count + 1)).trimmingCharacters(in: .whitespaces)
       }
       guard !message.isEmpty else { return }
-      var bytes = message.utf8.prefix(Self.messageLimit)
-      while String(bytes: bytes, encoding: .utf8) == nil { bytes = bytes.dropLast() }
-      append(sender: member.name, message: String(decoding: bytes, as: UTF8.self), kind: member.onDevice ? .onDevice : .ai)
+      appendReply(sender: member.name, message: message, kind: member.onDevice ? .onDevice : .ai)
     } catch {
       guard !Task.isCancelled, live, members.contains(where: { $0.id == member.id }) else { return }
       issue = "\(member.name) couldn't reply: \(error.localizedDescription)"
     }
   }
-  static func generate(_ member: Member, _ persona: String, _ prompt: String) async throws -> String {
+  static func generate(_ member: Member, _ persona: String, _ prompt: String, _ context: Context) async throws -> String {
+    let files = context.files
+    // On-device models can't open folders; they see what's in them by name.
+    let prompt = prompt + ChatFolders.forTextModel(context.folders)
     switch member.engine {
     case .apple:
       guard case .available = SystemLanguageModel.default.availability else {
         throw EngineFailure(message: "Apple Intelligence is unavailable on this Mac.")
       }
-      return try await LanguageModelSession(instructions: persona).respond(to: prompt).content
+      // Apple Intelligence reads text only: documents' text goes in the prompt, kept short.
+      return try await LanguageModelSession(instructions: persona)
+        .respond(to: prompt + ChatFiles.forTextModel(files, budget: 4000)).content
     case .lmStudio(let model):
-      return try await LMStudio.chat(model: model, system: persona, user: prompt)
+      // A vision model sees the pictures; any model gets the documents' text.
+      let pictures = files.filter { $0.kind == .picture }
+      let sees = !pictures.isEmpty ? await LMStudio.seesPictures(model) : false
+      return try await LMStudio.chat(
+        model: model, system: persona, user: prompt + ChatFiles.forTextModel(files, pictures: sees),
+        pictures: sees ? pictures.compactMap(ChatFiles.scaledPicture) : [])
     case .command:
       throw EngineFailure(message: "\(member.name) replies through its own conversation.")
     }
   }
   /// A command-line member's turn, continuing its conversation when there is one.
-  static func converseCommand(_ member: Member, _ prompt: String, _ session: AICommand.Session?) async throws
+  static func converseCommand(_ member: Member, _ prompt: String, _ session: AICommand.Session?, _ context: Context) async throws
     -> (text: String, session: AICommand.Session?)
   {
     guard case .command(let kind, let model, let effort, let search) = member.engine else {
@@ -677,7 +881,8 @@ import SwiftUI
       throw EngineFailure(message: "\(kind == .gemini ? "Antigravity" : kind == .codex ? "Codex" : "Claude Code") isn't installed on this Mac.")
     }
     return try await AICommand.reply(
-      tool, prompt, model: model, effort: effort, webSearch: search, keep: true, resume: session, seconds: 300)
+      tool, prompt, model: model, effort: effort, webSearch: search, keep: true, resume: session,
+      seconds: context.computer == .off ? 300 : 1800, files: context.files, folders: context.folders, computer: context.computer)
   }
 
 }
@@ -723,9 +928,44 @@ enum LMStudio {
     else { return [] }
     return list.data.map(\.id).filter { !$0.localizedCaseInsensitiveContains("embed") }
   }
-  static func chat(model: String, system: String, user: String) async throws -> String {
+  /// Whether a model reads pictures: LM Studio's own API calls vision models "vlm".
+  static func seesPictures(_ model: String) async -> Bool {
+    struct Info: Decodable { let type: String? }
+    guard let url = URL(string: "http://127.0.0.1:1234/api/v0/models/")?.appendingPathComponent(model) else { return false }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 2
+    guard let (data, _) = try? await session.data(for: request), let info = try? JSONDecoder().decode(Info.self, from: data)
+    else { return false }
+    return info.type == "vlm"
+  }
+  static func chat(model: String, system: String, user: String, pictures: [Data] = []) async throws -> String {
     struct Body: Encodable {
-      struct Message: Encodable { let role, content: String }
+      struct Message: Encodable {
+        let role: String
+        let content: Content
+      }
+      /// Text alone, or text and pictures as OpenAI-style parts.
+      enum Content: Encodable {
+        case text(String)
+        case parts(String, [Data])
+        func encode(to encoder: any Encoder) throws {
+          var container = encoder.singleValueContainer()
+          switch self {
+          case .text(let text):
+            try container.encode(text)
+          case .parts(let text, let pictures):
+            struct Part: Encodable {
+              struct Picture: Encodable { let url: String }
+              let type: String
+              var text: String? = nil
+              var image_url: Picture? = nil
+            }
+            try container.encode(
+              [Part(type: "text", text: text)]
+                + pictures.map { Part(type: "image_url", image_url: .init(url: "data:image/jpeg;base64," + $0.base64EncodedString())) })
+          }
+        }
+      }
       let model: String
       let messages: [Message]
       let max_tokens: Int
@@ -741,7 +981,11 @@ enum LMStudio {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(
       Body(
-        model: model, messages: [.init(role: "system", content: system), .init(role: "user", content: user)],
+        model: model,
+        messages: [
+          .init(role: "system", content: .text(system)),
+          .init(role: "user", content: pictures.isEmpty ? .text(user) : .parts(user, pictures)),
+        ],
         max_tokens: 300, temperature: 0.7))
     let (data, response) = try await session.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -784,6 +1028,12 @@ struct ChatView: View {
   /// The draft as it was when dictation started; speech is added after it.
   @State private var beforeSpeech = ""
   @State private var showMore = false
+  @State private var choosingFiles = false
+  @State private var choosingFolders = false
+  /// A folder waiting for the owner to confirm, with the secret-looking files found in it.
+  @State private var risky: (folder: URL, secrets: [String])?
+  @State private var pasteMonitor: Any?
+  @FocusState private var composing: Bool
   @Environment(\.accessibilityReduceMotion) private var reduced
 
   var body: some View {
@@ -804,6 +1054,17 @@ struct ChatView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    // Files dropped anywhere on the chat go with the next message.
+    .dropDestination(for: URL.self) { urls, _ in
+      // Folders are shared for reading; files go with the next message.
+      let dropped = urls.filter(\.isFileURL)
+      guard room.live, !dropped.isEmpty else { return false }
+      let isFolder = { (url: URL) in (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+      dropped.filter(isFolder).forEach(share)
+      let files = dropped.filter { !isFolder($0) }
+      if !files.isEmpty { attach(files) }
+      return true
+    }
     // A chat is on air from the start: add AIs EditR runs or invite AI chats beside it at any time.
     .task(id: room.live) { if !room.live { room.newChat(members: [], saveHistory: true, onAir: WavRRoom.startsOnAir) } }
     .task { await mixr.load() }
@@ -847,7 +1108,9 @@ struct ChatView: View {
           .pickerStyle(.segmented).labelsHidden().fixedSize()
           .disabled(council.running)
           .help("Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).")
+          .disabled(room.computerUse != .off)
           if room.live {
+            ComputerUseMenu(room: room, councilOn: council.on)
             Menu {
               Toggle("Stay Tuned", isOn: $room.stayTuned)
               Toggle("Save History", isOn: Binding(get: { room.autosave }, set: { room.keepHistory($0) }))
@@ -860,11 +1123,100 @@ struct ChatView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Stay Tuned for invited AI chats, saving and the chat's name")
+            Button {
+              choosingFolders = true
+            } label: {
+              Label("Folders", systemImage: "folder.badge.plus")
+            }
+            .buttonStyle(.borderless).fixedSize()
+            .help("Let the AIs in this chat read a folder. They can't change anything in it.")
+            .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
+              if case .success(let urls) = result { urls.forEach(share) }
+            }
           }
         }.padding(.top, 4)
+        if !room.folders.isEmpty { sharedFolders }
+        if !room.offeredFolders.isEmpty { offeredFolders }
       }
       Spacer(minLength: 0)
     }
+    .alert(
+      "Let AIs read \(risky?.folder.lastPathComponent ?? "this folder")?",
+      isPresented: Binding(get: { risky != nil }, set: { if !$0 { risky = nil } }),
+      presenting: risky
+    ) { item in
+      Button("Let Them Read It") { add(item.folder) }
+      Button("Cancel", role: .cancel) {}
+    } message: { item in
+      Text("It has files that may hold passwords or keys: \(item.secrets.prefix(4).joined(separator: ", "))\(item.secrets.count > 4 ? ", and more" : ""). The AIs could read them and send them to their companies.")
+    }
+  }
+
+  /// The folders the AIs may read, each with its own × and Show in Finder.
+  private var sharedFolders: some View {
+    HStack(spacing: 6) {
+      Image(systemName: "eye").foregroundStyle(.orange)
+        .help("The AIs in this chat can read these folders, but not change them.")
+      Text("AIs can read").foregroundStyle(.secondary)
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 6) {
+          ForEach(room.folders, id: \.self) { folder in
+            HStack(spacing: 4) {
+              Image(systemName: "folder.fill").foregroundStyle(.tint)
+              Text(folder.lastPathComponent).lineLimit(1)
+              Button {
+                room.removeFolder(folder)
+              } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+              }
+              .buttonStyle(.plain)
+              .help("Stop letting AIs read \(folder.lastPathComponent)")
+              .accessibilityLabel("Stop sharing \(folder.lastPathComponent)")
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(.quaternary.opacity(0.6), in: Capsule())
+            .help(folder.path)
+            .contextMenu {
+              Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+              Button("Stop Sharing") { room.removeFolder(folder) }
+            }
+          }
+        }
+      }
+    }
+    .editrFont(.caption).padding(.top, 4)
+  }
+
+  /// A continued chat's folders, off until the owner turns them back on.
+  private var offeredFolders: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "folder").foregroundStyle(.secondary)
+      Text("This chat could read \(room.offeredFolders.map(\.lastPathComponent).joined(separator: ", ")).")
+        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+      Button("Let AIs Read Again") {
+        let refusals = room.restoreFolders(vaults: vaults)
+        if let first = refusals.first { room.issue = first }
+      }.buttonStyle(.link)
+      Button("Dismiss") { room.dismissOfferedFolders() }.buttonStyle(.link)
+    }
+    .editrFont(.caption).padding(.top, 4)
+  }
+
+  private var vaults: [String] { Brain.shared.config?.vaults.map(\.path) ?? [] }
+
+  /// Shares a folder, asking first when it has files that look like secrets.
+  private func share(_ folder: URL) {
+    let scoped = folder.startAccessingSecurityScopedResource()
+    defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+    if let refusal = ChatFolders.refusal(folder, vaults: vaults) {
+      room.issue = refusal
+      return
+    }
+    let secrets = ChatFolders.secrets(in: folder)
+    if secrets.isEmpty { add(folder) } else { risky = (folder, secrets) }
+  }
+  private func add(_ folder: URL) {
+    if let refusal = room.addFolder(folder, vaults: vaults) { room.issue = refusal }
   }
 
   private var status: String {
@@ -930,11 +1282,32 @@ struct ChatView: View {
       if !dictation.issue.isEmpty {
         Label(dictation.issue, systemImage: "mic.slash").editrFont(.caption).foregroundStyle(.orange)
       }
+      if !room.pendingFiles.isEmpty {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(room.pendingFiles) { file in
+              ChatFileChip(file: file) { room.pendingFiles.removeAll { $0 == file } }
+            }
+          }
+        }
+      }
       HStack(alignment: .bottom, spacing: 10) {
+        Button {
+          choosingFiles = true
+        } label: {
+          Image(systemName: "paperclip").editrFont(.title3).foregroundStyle(.secondary).frame(width: 30, height: 30)
+        }
+        .buttonStyle(.plain)
+        .help("Add files or pictures. You can also drop them on the chat, or paste a picture.")
+        .accessibilityLabel("Add files")
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+          if case .success(let urls) = result { attach(urls) }
+        }
         TextField(council.on ? "Ask the council…" : "Message the chat · @Name to address an AI", text: $room.draft, axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...5)
           .padding(.horizontal, 12).padding(.vertical, 8)
           .editrField()
+          .focused($composing)
           .onSubmit(send)
         if room.draft.utf8.count > WavRRoom.messageLimit {
           Text("\(room.draft.utf8.count) / \(WavRRoom.messageLimit) bytes").foregroundStyle(.orange)
@@ -958,7 +1331,8 @@ struct ChatView: View {
           Button(action: send) {
             Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
           }.buttonStyle(.plain).foregroundStyle(.tint)
-            .disabled(room.draft.utf8.count > WavRRoom.messageLimit || room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(room.draft.utf8.count > WavRRoom.messageLimit
+              || (room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && room.pendingFiles.isEmpty))
             .keyboardShortcut(.return, modifiers: .command)
             .help("Send (⌘↩)")
         }
@@ -980,17 +1354,56 @@ struct ChatView: View {
     }
     .padding(.horizontal, 18).padding(.vertical, 12)
     .background(.bar)
+    .onAppear {
+      // ⌘V with copied files or a picture attaches them; text pastes as usual.
+      pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard composing, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+          event.charactersIgnoringModifiers == "v"
+        else { return event }
+        do {
+          let files = try ChatFiles.fromPasteboard()
+          if files.isEmpty { return event }
+          room.attach(files)
+        } catch {
+          room.issue = error.localizedDescription
+        }
+        return nil
+      }
+    }
+    .onDisappear {
+      if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
+      pasteMonitor = nil
+    }
+  }
+
+  /// Copies the files into the chat's files off the main thread, then adds them to the message.
+  private func attach(_ urls: [URL]) {
+    Task {
+      let result = await Task.detached { () -> (files: [ChatAttachment], problems: [String]) in
+        var files: [ChatAttachment] = []
+        var problems: [String] = []
+        for url in urls {
+          do { files.append(try ChatFiles.add(url)) } catch { problems.append(error.localizedDescription) }
+        }
+        return (files, problems)
+      }.value
+      room.attach(result.files)
+      if let problem = result.problems.first { room.issue = problem }
+    }
   }
 
   private func send() {
     guard !council.running, room.draft.utf8.count <= WavRRoom.messageLimit else { return }
+    let files = room.pendingFiles
+    guard !room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
     if dictation.listening { dictation.stop() }
     if council.on {
-      council.ask(room.draft)
-    } else if !room.say(room.draft) {
+      council.ask(room.draft, files: files)
+    } else if !room.say(room.draft, files: files) {
       return
     }
     room.draft = ""
+    room.pendingFiles = []
     beforeSpeech = ""
   }
 }
@@ -998,6 +1411,8 @@ struct ChatView: View {
 struct WavRBubble: View {
   let post: WavRRoom.Post
   let showName: Bool
+  @State private var hovering = false
+  @State private var copied = false
   var body: some View {
     let mine = post.kind == .owner
     let tint = mine ? Color.accentColor : WavRColor.of(post.sender)
@@ -1017,21 +1432,49 @@ struct WavRBubble: View {
             }
           }
         }
-        Text(verbatim: post.message)
-          .textSelection(.enabled)
-          .foregroundStyle(mine ? Color.white : Color.primary)
-          .padding(.horizontal, 12).padding(.vertical, 8)
-          .background(
-            mine ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.14)),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-          .overlay {
-            if !mine {
-              RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.3))
+        if !post.files.isEmpty {
+          ChatAttachments(files: post.files, alignment: mine ? .trailing : .leading)
+        }
+        if !post.message.isEmpty {
+          ChatMessageBody(text: post.message, markdown: !mine, onAccent: mine)
+            .foregroundStyle(mine ? Color.white : Color.primary)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(
+              mine ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.14)),
+              in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+              if !mine {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.3))
+              }
             }
+        }
+        HStack(spacing: 6) {
+          Text(post.date, style: .time).editrFont(.caption2).foregroundStyle(.tertiary)
+          Button { copy(post.message) } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").editrFont(.caption2)
           }
-        Text(post.date, style: .time).editrFont(.caption2).foregroundStyle(.tertiary)
+          .buttonStyle(.borderless).foregroundStyle(.secondary)
+          .help("Copy the message")
+          .opacity(hovering || copied ? 1 : 0)
+        }
       }
       if !mine { Spacer(minLength: 80) }
+    }
+    .onHover { hovering = $0 }
+    .contextMenu {
+      Button("Copy") { copy(post.message) }
+      if !mine {
+        Button("Copy as Plain Text") { copy(ChatMarkdown.plainText(ChatMarkdown.blocks(post.message))) }
+      }
+    }
+  }
+  private func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    copied = true
+    Task {
+      try? await Task.sleep(for: .seconds(1.5))
+      copied = false
     }
   }
 }

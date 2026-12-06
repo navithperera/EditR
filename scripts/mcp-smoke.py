@@ -40,7 +40,7 @@ def run(binary, directory):
                  clientInfo=dict(name="EditR verification", version="1")), 1)
             send("notifications/initialized", {})
             names = {t["name"] for t in send("tools/list", {}, 2)["tools"]}
-            assert len(names) == 14 and {"wavr_read","wavr_post","wavr_listen"} <= names
+            assert len(names) == 15 and {"wavr_read","wavr_post","wavr_listen","wavr_file"} <= names
             unavailable = send("tools/call", dict(name="wavr_read", arguments={"room": "invalid"}), 6)
             assert unavailable.get("isError")
             overview = tool("get_brain_overview")
@@ -78,4 +78,4 @@ def run(binary, directory):
         assert child.returncode == 0
 with tempfile.TemporaryDirectory() as tmp:
     run(sys.argv[1], Path(tmp))
-print("MCP stdio passed: initialize, fourteen tools, review, live vault switching, JSON-only stdout")
+print("MCP stdio passed: initialize, fifteen tools, review, live vault switching, JSON-only stdout")

@@ -6,12 +6,14 @@ enum AtlasLayout: String, CaseIterable {
   case canopy = "Canopy"
   case clusters = "Clusters"
   case map = "Map"
+  case list = "List"
   var symbol: String {
     switch self {
     case .orbit: "globe"
     case .canopy: "tree"
     case .clusters: "circle.hexagongrid"
     case .map: "brain.head.profile"
+    case .list: "list.bullet"
     }
   }
   var hint: String {
@@ -20,6 +22,7 @@ enum AtlasLayout: String, CaseIterable {
     case .canopy: "Each branch grows from the memory it links to · Drag to pan · Click to select"
     case .clusters: "Grouped by memory type · Drag to pan · Click a memory to select it"
     case .map: "Your memories as categories and branches · Drag to pan · Click to rename, move or edit"
+    case .list: "Your memories by kind, newest first · Click a memory to select it · Open a category to see its branches"
     }
   }
 }
@@ -126,7 +129,7 @@ struct AtlasGeometry {
           taken[slot] = true
         }
       }
-    case .clusters, .map:
+    case .clusters, .map, .list:
       let groups = Dictionary(grouping: 0..<n, by: { notes[$0].type })
       let kinds = groups.keys.sorted { MemoryKind.order($0) < MemoryKind.order($1) }
       let largest = Double(groups.values.map(\.count).max() ?? 1)
@@ -270,7 +273,7 @@ struct AtlasGeometry {
           let angle = 2 * Double.pi * Double(k) / max(n, 1)
           let r = 0.13 + 0.01 * n
           point = simd_normalize(normal + r * (cos(angle) * u + sin(angle) * v)) * 1.06
-        case .clusters, .map:
+        case .clusters, .map, .list:
           let out = simd_length(SIMD2(p.x, p.y)) > 1e-6 ? atan2(p.y, p.x) : -Double.pi / 2
           let angle = out + spread * min(Double.pi * 1.4, 0.45 * n)
           let r = 0.09 + 0.004 * n
@@ -527,7 +530,7 @@ struct AtlasPlot: View {
     var occupied: [CGRect] = []
     switch graph.layout {
     case .orbit: drawSphere(&ctx, cam)
-    case .clusters, .map: occupied = drawClusters(&ctx, cam)
+    case .clusters, .map, .list: occupied = drawClusters(&ctx, cam)
     case .canopy: drawTrunk(&ctx, cam, f)
     }
     if folderGuides { occupied += drawFolders(&ctx, cam, f, selected) }

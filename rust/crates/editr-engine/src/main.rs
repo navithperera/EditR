@@ -1,3 +1,4 @@
+mod computer;
 mod linked;
 mod mcp;
 mod permission_hook;
@@ -52,6 +53,14 @@ async fn main() {
             .cloned()
             .unwrap_or_default();
         permission_hook::run(&app);
+        return;
+    }
+    // UsR's computer-use tools for one AI's turn in a chat; the app opens the port.
+    if args == ["computer"] {
+        if computer::serve().await.is_err() {
+            eprintln!("EditR computer-use transport closed with an error.");
+            std::process::exit(1)
+        }
         return;
     }
     if args == ["mcp"] {

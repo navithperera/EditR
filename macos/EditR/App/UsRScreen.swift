@@ -1,0 +1,262 @@
+import AppKit
+import ApplicationServices
+import ImageIO
+import ScreenCaptureKit
+import UniformTypeIdentifiers
+
+/// What UsR does on the screen: screenshots, the mouse and keyboard, and what Accessibility says
+/// is where. Only `UsRSession` calls this, after the guard says yes. Every event EditR posts is
+/// tagged, so the owner's own mouse and keys can be told apart and pause UsR.
+@MainActor enum UsRScreen {
+  /// Marks events EditR posts ("EDTR").
+  static let tag: Int64 = 0x4544_5452
+
+  /// A screenshot and how its pixels map to the screen.
+  struct Shot: Sendable {
+    let jpeg: Data
+    let width: Int
+    let height: Int
+    /// The display's frame in global screen points, top-left origin, as CGEvent uses.
+    let bounds: CGRect
+    /// A point on the screen for a pixel in the screenshot.
+    func point(_ x: Double, _ y: Double) -> CGPoint {
+      CGPoint(
+        x: bounds.minX + min(max(x, 0), Double(width - 1)) * bounds.width / Double(width),
+        y: bounds.minY + min(max(y, 0), Double(height - 1)) * bounds.height / Double(height))
+    }
+    /// A point on the screen for Mage's 0–999 coordinates.
+    func point(normalized x: Double, _ y: Double) -> CGPoint {
+      point(x * Double(width) / 1000, y * Double(height) / 1000)
+    }
+  }
+
+  struct Failure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+  }
+
+  // MARK: Permissions
+
+  static var canSeeScreen: Bool { CGPreflightScreenCaptureAccess() }
+  static var canControl: Bool { AXIsProcessTrusted() }
+  /// Asks macOS for Screen Recording and Accessibility, showing its own prompts.
+  static func requestPermissions() {
+    if !canSeeScreen { _ = CGRequestScreenCaptureAccess() }
+    if !canControl { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
+  }
+  static func openPrivacySettings(_ pane: String) {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
+      NSWorkspace.shared.open(url)
+    }
+  }
+
+  // MARK: Looking
+
+  /// The main display, scaled so its long side is at most `maxSide`, with EditR's windows and
+  /// apps no AI may see left out.
+  static func screenshot(maxSide: Int = 1280) async throws -> Shot {
+    guard canSeeScreen else {
+      throw Failure(message: "EditR needs Screen Recording permission: System Settings › Privacy & Security › Screen & System Audio Recording.")
+    }
+    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    let main = CGMainDisplayID()
+    guard let display = content.displays.first(where: { $0.displayID == main }) ?? content.displays.first else {
+      throw Failure(message: "No display to look at.")
+    }
+    let hidden = content.applications.filter { UsRGuard.isNeverAllowed($0.bundleIdentifier) }
+    let filter = SCContentFilter(display: display, excludingApplications: hidden, exceptingWindows: [])
+    let bounds = CGDisplayBounds(display.displayID)
+    let scale = min(1, Double(maxSide) / max(bounds.width, bounds.height))
+    let configuration = SCStreamConfiguration()
+    configuration.width = max(1, Int((bounds.width * scale).rounded()))
+    configuration.height = max(1, Int((bounds.height * scale).rounded()))
+    configuration.showsCursor = true
+    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+      throw Failure(message: "Couldn't make the screenshot.")
+    }
+    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else { throw Failure(message: "Couldn't make the screenshot.") }
+    return Shot(jpeg: data as Data, width: image.width, height: image.height, bounds: bounds)
+  }
+
+  /// What's at a point on the screen.
+  static func target(at point: CGPoint) -> UsRGuard.Target? {
+    var element: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success,
+      let element
+    else { return nil }
+    return describe(element)
+  }
+  /// What has the keyboard focus, or the app in front when nothing does.
+  static func focusedTarget() -> UsRGuard.Target? {
+    if let element: AXUIElement = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute), let target = describe(element) {
+      return target
+    }
+    guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+    return UsRGuard.Target(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "")
+  }
+
+  private static func describe(_ element: AXUIElement) -> UsRGuard.Target? {
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(element, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+    var target = UsRGuard.Target(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "")
+    target.role = attribute(element, kAXRoleAttribute) ?? ""
+    target.subrole = attribute(element, kAXSubroleAttribute) ?? ""
+    // A button's label is often on the element or the one just above it.
+    var current: AXUIElement? = element
+    for _ in 0..<3 where target.title.isEmpty {
+      guard let node = current else { break }
+      target.title = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+        .lazy.compactMap { (key: String) -> String? in attribute(node, key) }.first { !$0.isEmpty } ?? ""
+      current = attribute(node, kAXParentAttribute)
+    }
+    if let window: AXUIElement = attribute(element, kAXWindowAttribute) {
+      target.window = attribute(window, kAXTitleAttribute) ?? ""
+    }
+    target.title = String(target.title.prefix(120))
+    return target
+  }
+
+  private static func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
+    return value as? T
+  }
+
+  /// The apps with windows, the one in front first.
+  static func apps() -> [String] {
+    let front = NSWorkspace.shared.frontmostApplication
+    return NSWorkspace.shared.runningApplications
+      .filter { $0.activationPolicy == .regular && !UsRGuard.isNeverAllowed($0.bundleIdentifier ?? "") }
+      .sorted { a, _ in a == front }
+      .compactMap { app in app.localizedName.map { app == front ? $0 + " (in front)" : $0 } }
+  }
+
+  /// An installed app by name, such as "Notes".
+  static func appURL(named name: String) -> URL? {
+    let wanted = name.lowercased().replacingOccurrences(of: ".app", with: "")
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities"]
+      .map { URL(fileURLWithPath: $0) } + [home.appendingPathComponent("Applications")]
+    for folder in folders {
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+      if let match = names.first(where: { $0.lowercased() == wanted + ".app" }) { return folder.appendingPathComponent(match) }
+    }
+    return nil
+  }
+
+  // MARK: Acting
+
+  private static func post(_ event: CGEvent?) {
+    guard let event else { return }
+    event.setIntegerValueField(.eventSourceUserData, value: tag)
+    event.post(tap: .cghidEventTap)
+  }
+
+  static func move(to point: CGPoint) {
+    post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+  }
+
+  static func click(at point: CGPoint, button: String = "left", count: Int = 1) async {
+    let (down, up, which): (CGEventType, CGEventType, CGMouseButton) =
+      switch button {
+      case "right": (.rightMouseDown, .rightMouseUp, .right)
+      case "middle": (.otherMouseDown, .otherMouseUp, .center)
+      default: (.leftMouseDown, .leftMouseUp, .left)
+      }
+    move(to: point)
+    try? await Task.sleep(for: .milliseconds(40))
+    for n in 1...max(1, min(count, 3)) {
+      for type in [down, up] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
+        event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+        post(event)
+      }
+      try? await Task.sleep(for: .milliseconds(30))
+    }
+  }
+
+  static func drag(from start: CGPoint, to end: CGPoint) async {
+    move(to: start)
+    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
+    for step in 1...12 {
+      let t = Double(step) / 12
+      let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+      post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+      try? await Task.sleep(for: .milliseconds(15))
+    }
+    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left))
+  }
+
+  /// Scrolls by lines: positive `down` scrolls down, positive `right` scrolls right.
+  static func scroll(at point: CGPoint, down: Int, right: Int) {
+    move(to: point)
+    post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(-down), wheel2: Int32(-right), wheel3: 0))
+  }
+
+  /// Types text as it is, whatever the keyboard layout. A new line presses Return.
+  static func type(_ text: String) async {
+    for (index, line) in text.components(separatedBy: "\n").enumerated() {
+      if index > 0 { _ = press(["return"]) }
+      let units = Array(line.utf16)
+      for start in stride(from: 0, to: units.count, by: 16) {
+        let chunk = Array(units[start..<min(start + 16, units.count)])
+        for down in [true, false] {
+          let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+          event?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+          post(event)
+        }
+        try? await Task.sleep(for: .milliseconds(8))
+      }
+    }
+  }
+
+  /// Presses keys together, such as ["cmd", "s"]. Returns the keys it didn't know.
+  @discardableResult static func press(_ keys: [String]) -> [String] {
+    var flags: CGEventFlags = []
+    var codes: [CGKeyCode] = []
+    var unknown: [String] = []
+    for key in keys.map({ $0.lowercased() }) {
+      if let flag = modifiers[key] {
+        flags.insert(flag)
+      } else if let code = keyCodes[key] {
+        codes.append(code)
+      } else {
+        unknown.append(key)
+      }
+    }
+    guard unknown.isEmpty, let code = codes.last else { return unknown.isEmpty ? keys : unknown }
+    for down in [true, false] {
+      let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+      event?.flags = flags
+      post(event)
+    }
+    return []
+  }
+
+  static let modifiers: [String: CGEventFlags] = [
+    "cmd": .maskCommand, "command": .maskCommand, "meta": .maskCommand, "super": .maskCommand, "win": .maskCommand,
+    "ctrl": .maskControl, "control": .maskControl, "alt": .maskAlternate, "option": .maskAlternate, "opt": .maskAlternate,
+    "shift": .maskShift, "fn": .maskSecondaryFn,
+  ]
+  /// US keyboard key codes; letters keep their place on other layouts closely enough for shortcuts.
+  static let keyCodes: [String: CGKeyCode] = {
+    var codes: [String: CGKeyCode] = [
+      "return": 36, "enter": 36, "tab": 48, "space": 49, "backspace": 51, "delete": 51, "escape": 53, "esc": 53,
+      "forwarddelete": 117, "home": 115, "end": 119, "pageup": 116, "page_up": 116, "pagedown": 121, "page_down": 121,
+      "left": 123, "right": 124, "down": 125, "up": 126, "arrowleft": 123, "arrowright": 124, "arrowdown": 125, "arrowup": 126,
+      "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+    ]
+    let keys: [(String, CGKeyCode)] = [
+      ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12),
+      ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("6", 22), ("5", 23),
+      ("=", 24), ("9", 25), ("7", 26), ("-", 27), ("8", 28), ("0", 29), ("]", 30), ("o", 31), ("u", 32), ("[", 33), ("i", 34),
+      ("p", 35), ("l", 37), ("j", 38), ("'", 39), ("k", 40), (";", 41), ("\\", 42), (",", 43), ("/", 44), ("n", 45), ("m", 46),
+      (".", 47), ("`", 50),
+    ]
+    for (key, code) in keys { codes[key] = code }
+    return codes
+  }()
+}

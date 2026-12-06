@@ -273,14 +273,19 @@ struct LMStudioSeat: MixRSeat {
 
   /// Ask the council. The question and the answer are posted in the chat; the AIs in it don't
   /// also answer one by one.
-  func ask(_ question: String) {
+  /// The council reads attached files as text: documents' and text files' contents go with the
+  /// question, and pictures are named, since not every member can look at them.
+  func ask(_ question: String, files: [ChatAttachment] = []) {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, !running else { return }
+    guard !text.isEmpty || !files.isEmpty, !running else { return }
     let room = self.room
     if !room.live { room.newChat(members: [], saveHistory: true) }
     // The chat so far, as the council's context: Group replies, invited AIs and earlier answers.
-    let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" }.joined(separator: "\n\n")
-    room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true)
+    let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" + WavRRoom.fileNote($0) }
+      .joined(separator: "\n\n")
+    room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true, attachments: files)
+    // Council members run without tools, so shared folders reach them as lists of names.
+    let question = text + ChatFiles.forTextModel(files) + ChatFolders.forTextModel(room.folders)
     running = true
     live = []
     started = .now
@@ -297,7 +302,7 @@ struct LMStudioSeat: MixRSeat {
       let council = MixRCouncil(
         seats: seats, budget: setup.budget, leadership: setup.leadership,
         onEvent: { event in self.live.append(event) })
-      let outcome = await council.run(question: text, context: context)
+      let outcome = await council.run(question: question, context: context)
       if Task.isCancelled { return }
       if let id = room.councilPost(sender: "MixR", message: outcome.answer) { outcomes[id] = outcome }
       finish()

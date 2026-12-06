@@ -44,7 +44,7 @@ Settings › DreamR runs a full audit and reorganization of your memories with t
 
 ## Connected AIs
 
-Settings › Connected AIs copies a setup code for Claude Desktop, Claude Code, ChatGPT and Codex, Cursor, Google Antigravity or LM Studio. The code includes the helper's path. If you move the app, copy it again. Connected AIs get 14 tools to:
+Settings › Connected AIs copies a setup code for Claude Desktop, Claude Code, ChatGPT and Codex, Cursor, Google Antigravity or LM Studio. The code includes the helper's path. If you move the app, copy it again. Connected AIs get 15 tools to:
 
 - read the overview and notes;
 - search;

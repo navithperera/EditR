@@ -9,9 +9,15 @@ struct SavedChat: Decodable, Identifiable, Hashable, Sendable {
 }
 /// A saved chat with its messages.
 struct SavedChatContent: Decodable, Sendable {
-  struct Message: Decodable, Sendable { let id: Int; let sender, message, date, kind: String }
+  struct Message: Decodable, Sendable {
+    let id: Int
+    let sender, message, date, kind: String
+    var attachments: [ChatAttachment]? = nil
+  }
   let id, title, project, path, updated: String
   let messages: [Message]
+  /// Folders the chat's AIs could read, offered again when it's continued.
+  var folders: [String]? = nil
 }
 
 /// Saved WavR chats, kept in `_chats/` in the memory folder and grouped into projects.
@@ -42,6 +48,7 @@ struct SavedChatContent: Decodable, Sendable {
   func save(_ room: WavRRoom, title: String, project: String) async -> Bool {
     struct Saved: Decodable { let id: String }
     var input: [String: Any] = ["title": title, "project": project, "posts": room.savedMessages]
+    if !room.folders.isEmpty { input["folders"] = room.folders.map(\.path) }
     if let id = room.chatID { input["id"] = id }
     do {
       let data = try JSONSerialization.data(withJSONObject: input)
@@ -178,7 +185,8 @@ struct SavedChatView: View {
             WavRRoom.Post(
               id: $0.id, sender: $0.sender, message: $0.message,
               date: ISO8601DateFormatter().date(from: $0.date) ?? .now,
-              kind: WavRRoom.Post.Kind(rawValue: $0.kind) ?? .ai)
+              kind: WavRRoom.Post.Kind(rawValue: $0.kind) ?? .ai,
+              attachments: $0.attachments.flatMap { $0.isEmpty ? nil : $0 })
           }
           ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
             WavRBubble(post: post, showName: index == 0 || posts[index - 1].sender != post.sender)

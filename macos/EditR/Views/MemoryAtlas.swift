@@ -110,7 +110,7 @@ struct MemoryAtlas: View {
   private var controls: some View {
     HStack(spacing: 10) {
       if showsLayoutPicker {
-        AtlasLayoutPicker(layout: $layout).labelsHidden().frame(maxWidth: 330)
+        AtlasLayoutPicker(layout: $layout).labelsHidden().frame(maxWidth: 400)
       } else {
         Button(action: openAtlasSettings) {
           Label(layout.rawValue, systemImage: layout.symbol)
@@ -125,7 +125,13 @@ struct MemoryAtlas: View {
       // A flat surface: no gradients in any style.
       RoundedRectangle(cornerRadius: 18, style: .continuous).fill(
         theme.isNative ? Color(nsColor: .controlBackgroundColor) : theme.surface)
-      if layout == .map {
+      if layout == .list {
+        AtlasList(select: { brain.selection = $0 }) { path, heading in
+          guard let n = brain.notes.first(where: { $0.path == path }) else { return }
+          brain.selection = path
+          outline = OpenOutline(note: n, heading: heading)
+        }
+      } else if layout == .map {
         MemoryMapView(accent: tint, zoom: $zoom) { path, heading in
           guard let n = brain.notes.first(where: { $0.path == path }) else { return }
           brain.selection = path
@@ -149,7 +155,7 @@ struct MemoryAtlas: View {
         } actions: {
           Button("Add Memory", systemImage: "plus") { action = .create }.editrButton(.primary)
         }
-      } else if links.isEmpty {
+      } else if links.isEmpty && layout != .list {
         Text("Select a memory, then choose Connect to link it to another.")
           .editrFont(.callout).foregroundStyle(.secondary)
           .padding(.horizontal, 14).padding(.vertical, 8)
@@ -158,8 +164,8 @@ struct MemoryAtlas: View {
           .allowsHitTesting(false)
       }
     }
-    .overlay(alignment: .topLeading) { legend.padding(12) }
-    .overlay(alignment: .bottomTrailing) { zoomControls.padding(12) }
+    .overlay(alignment: .topLeading) { if layout != .list { legend.padding(12) } }
+    .overlay(alignment: .bottomTrailing) { if layout != .list { zoomControls.padding(12) } }
     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(

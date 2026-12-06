@@ -586,7 +586,7 @@ struct MenuUtility: View {
   }
 }
 
-/// A small Memory Atlas for the menu bar panel, in any of its four views.
+/// A small Memory Atlas for the menu bar panel, in any of its five views.
 struct MiniAtlas: View {
   @EnvironmentObject var brain: Brain
   @AppStorage("menuAtlasLayout") private var layout = AtlasLayout.orbit
@@ -601,6 +601,8 @@ struct MiniAtlas: View {
       ZStack {
         if brain.notes.isEmpty {
           Text("No memories yet").foregroundStyle(.secondary)
+        } else if layout == .list {
+          AtlasList(select: open, openSection: { path, _ in open(path) }, compact: true)
         } else if layout == .map {
           MemoryMapView(accent: theme.primary, zoom: $zoom) { path, _ in open(path) }
         } else {
