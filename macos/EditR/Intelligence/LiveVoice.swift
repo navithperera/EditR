@@ -79,6 +79,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
   private var utterance = 0
   private var ignoring = false
   private var transcribingPartial = false
+  /// Apple's transcript of the current request, kept whole when it starts over after a pause.
+  private var appleHeard = HeardText()
+  /// Parakeet's transcript of what the owner is saying, piece by piece.
+  private let pieces = SpeechPieces()
 
   /// The recognition request, shared with the audio thread.
   private final class Feed: @unchecked Sendable {
@@ -162,7 +166,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
     lastReply = nil
     on = true
     muted = false
-    UsRSession.shared.onUnheard = { [weak room] words in room?.say(words) }
+    UsRSession.shared.onUnheard = { [weak room] words in room?.say(words, spoken: true) }
     if chosen == .apple { restartRequest(listen: true) }
     if let folder = parakeet { loadParakeet(folder) }
     LiveBubble.shared.watch()
@@ -209,6 +213,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
     case .started:
       utterance += 1
       ignoring = false
+      pieces.reset()
       guard speaking else { return }
       // The owner is talking over EditR.
       if Self.interrupts { interruptSpeaking() } else { ignoring = true }
@@ -219,20 +224,22 @@ enum LiveReplies: String, CaseIterable, Sendable {
       Task {
         let text = (try? await ParakeetService.shared.text(samples, folder: folder)) ?? ""
         transcribingPartial = false
-        if current == utterance, on, !text.isEmpty { heard = text }
+        if current == utterance, on, !text.isEmpty { heard = SpeechText.join(pieces.known, text) }
       }
+    case .segment(let samples):
+      // A long talk: this piece is kept, and the rest follows.
+      guard engineInUse == .parakeet, !ignoring, let folder = parakeet else { return }
+      pieces.add(samples, folder: folder)
     case .ended(let samples):
       guard engineInUse == .parakeet, !ignoring, let folder = parakeet else { return }
       let current = utterance
+      let all = pieces.add(samples, folder: folder)
       Task {
-        do {
-          let text = try await ParakeetService.shared.text(samples, folder: folder).trimmingCharacters(in: .whitespacesAndNewlines)
-          guard on else { return }
-          if current == utterance { heard = "" }
-          if !text.isEmpty { route(text) }
-        } catch {
-          issue = "Parakeet couldn't transcribe: \(error.localizedDescription)"
-        }
+        let text = await all.value
+        if let failure = pieces.failure, current == utterance { issue = "Parakeet couldn't transcribe: \(failure)" }
+        guard on else { return }
+        if current == utterance { heard = "" }
+        if !text.isEmpty { route(text) }
       }
     }
   }
@@ -246,6 +253,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
     feed.set(nil)
     task = nil
     request = nil
+    appleHeard = HeardText()
     if engineInUse == .apple { heard = "" }
     guard listen, on, !muted, !speaking, let recognizer else { return }
     let request = SFSpeechAudioBufferRecognitionRequest()
@@ -264,7 +272,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   private func recognized(_ text: String?, final: Bool, failed: Bool, from source: SFSpeechAudioBufferRecognitionRequest) {
     guard source === request else { return }
-    if let text { heard = text }
+    if let text { heard = appleHeard.update(text) }
     quiet?.cancel()
     if final || failed {
       finish()

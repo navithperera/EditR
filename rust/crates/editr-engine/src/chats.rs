@@ -34,6 +34,9 @@ pub struct Post {
     /// folder, named by hash; the chat file records only what they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    /// Said in Live voice and written down by speech recognition.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -191,6 +194,8 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
             date: String,
             #[serde(default)]
             attachments: Vec<Attachment>,
+            #[serde(default)]
+            spoken: bool,
         }
         let Ok(head) = serde_json::from_str::<Head>(head.trim()) else {
             continue;
@@ -216,6 +221,7 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
             date: head.date,
             kind: head.kind,
             attachments: head.attachments,
+            spoken: head.spoken,
         });
     }
     Ok((meta, posts))
@@ -226,6 +232,9 @@ fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
         let mut head = json!({"id": p.id, "sender": p.sender, "kind": p.kind, "date": p.date});
         if !p.attachments.is_empty() {
             head["attachments"] = json!(p.attachments);
+        }
+        if p.spoken {
+            head["spoken"] = json!(true);
         }
         let when = chrono::DateTime::parse_from_rfc3339(&p.date)
             .map(|d| {
@@ -452,6 +461,7 @@ mod tests {
                 date: "2026-11-26T03:00:00Z".into(),
                 kind: "owner".into(),
                 attachments: vec![],
+                spoken: false,
             },
             Post {
                 id: 2,
@@ -461,6 +471,7 @@ mod tests {
                 date: "2026-11-26T03:01:00Z".into(),
                 kind: "ai".into(),
                 attachments: vec![],
+                spoken: false,
             },
         ];
         let text = write(&meta, &posts).unwrap();
@@ -515,6 +526,7 @@ mod tests {
                     file("chart.png", "picture", 1_400_000),
                     file("notes.pdf", "document", 820),
                 ],
+                spoken: false,
             },
             Post {
                 id: 2,
@@ -523,6 +535,7 @@ mod tests {
                 date: "2026-12-06T03:01:00Z".into(),
                 kind: "owner".into(),
                 attachments: vec![file("log.txt", "text", 12_345)],
+                spoken: true,
             },
             Post {
                 id: 3,
@@ -531,6 +544,7 @@ mod tests {
                 date: "2026-12-06T03:02:00Z".into(),
                 kind: "ai".into(),
                 attachments: vec![],
+                spoken: false,
             },
         ];
         let text = write(&meta, &posts).unwrap();
@@ -543,8 +557,10 @@ mod tests {
         let mut bad = meta.members[0].clone();
         bad.engine = "shell".into();
         assert!(bad.check().is_err());
-        // Posts without files are written as before.
+        // Posts without files, or typed, are written as before; spoken ones say so.
         assert!(!text.contains("\"attachments\":[]"));
+        assert_eq!(text.matches("\"spoken\":true").count(), 1);
+        assert!(!text.contains("\"spoken\":false"));
         for bad in [
             file("a/b.png", "picture", 1),
             file("a.png", "virus", 1),

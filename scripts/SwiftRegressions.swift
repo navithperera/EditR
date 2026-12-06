@@ -365,6 +365,12 @@ import SwiftUI
     precondition(saved.live && saved.posts.map(\.message) == ["Earlier", "Reply"] && saved.posts[1].kind == .ai)
     precondition(saved.chatID == "chat-1" && saved.chatTitle == "Plans" && saved.chatProject == "EditR")
     precondition(saved.say("Next") && saved.posts.last?.id == 6 && saved.transcript.count == 3)
+    // What the owner said in Live is marked as speech for the chat, for saving and for the AIs.
+    precondition(saved.say("open the weather", spoken: true) && saved.posts.last?.isSpoken == true && saved.posts[2].spoken == nil)
+    precondition(saved.savedMessages.last?["spoken"] as? Bool == true && saved.savedMessages[2]["spoken"] == nil)
+    let spokenContext = WavRRoom.transcript(posts: saved.posts, respondingTo: saved.posts.last!)
+    precondition(spokenContext.hasSuffix("Reply to You (said aloud in Live voice; speech recognition wrote it down, so some words may be misheard: go by the meaning): open the weather"))
+    precondition(spokenContext.contains("\nYou: Next"))
     saved.stop()
     precondition(saved.transcript.isEmpty && saved.chatID == nil && saved.chatTitle.isEmpty)
     // A continued chat brings its AIs back, each resuming its own conversation, and saves them again.
@@ -772,7 +778,17 @@ import SwiftUI
     precondition(Parakeet.displayName(URL(fileURLWithPath: "/m/parakeet-tdt-0.6b-v2-coreml")) == "Parakeet TDT 0.6B v2")
     precondition(VoiceActivity.level([]) == 0 && VoiceActivity.level([Float](repeating: 0.5, count: 160)) > 0.8)
     precondition(VoiceActivity.level([Float](repeating: 0.0001, count: 160)) < 0.1)
-    precondition(Dictation.join("", " hi ") == "hi" && Dictation.join("one", "two") == "one two" && Dictation.join("one", " ") == "one")
+    precondition(SpeechText.join("", " hi ") == "hi" && SpeechText.join("one", "two") == "one two" && SpeechText.join("one", " ") == "one")
+    // Apple's recogniser starts over after a pause; everything said is kept. Revisions aren't.
+    var heardText = HeardText()
+    _ = heardText.update("Open the")
+    _ = heardText.update("Open the browser and find")
+    _ = heardText.update("Open the browser and find the weather.")
+    _ = heardText.update("Then")
+    precondition(heardText.update("Then write a note.") == "Open the browser and find the weather. Then write a note.", heardText.text)
+    precondition(!HeardText.startedOver(from: "Open the browser and find", to: "Open the browser and fine"))
+    precondition(!HeardText.startedOver(from: "I want to", to: "I want two"))
+    precondition(HeardText.startedOver(from: "a long first sentence that went on", to: "Second"))
     precondition(SpeechEngine(rawValue: "parakeet") == .parakeet)
     final class Events: @unchecked Sendable { var list: [String] = [] }
     let heardEvents = Events()
@@ -780,6 +796,7 @@ import SwiftUI
       switch event {
       case .started: heardEvents.list.append("started")
       case .ended(let samples): heardEvents.list.append("ended \(samples.count > 16_000 / 2)")
+      case .segment(let samples): heardEvents.list.append("segment \(samples.count <= Parakeet.maxSamples)")
       default: break
       }
     }
@@ -796,6 +813,11 @@ import SwiftUI
     feed(0.3, 8)
     feed(0.001, 6)
     precondition(heardEvents.list == ["started", "ended true"], "\(heardEvents.list)")
+    // A long talk without a pause is held whole, in pieces that each fit one Parakeet pass.
+    heardEvents.list = []
+    feed(0.3, 320)
+    feed(0.001, 6)
+    precondition(heardEvents.list == ["started", "segment true", "segment true", "ended true"], "\(heardEvents.list)")
     let spoken = LiveVoice.forSpeech("**Done.** See [the docs](https://x.y) and:\n```swift\nlet a = 1\n```\nhttps://example.com")
     precondition(!spoken.contains("*") && spoken.contains("the docs") && spoken.contains("code in the chat") && spoken.contains("a link"))
     precondition(LiveVoice.forSpeech(String(repeating: "This is a sentence. ", count: 60)).hasSuffix("The rest is in the chat."))

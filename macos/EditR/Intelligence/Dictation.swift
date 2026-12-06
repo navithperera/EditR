@@ -11,27 +11,47 @@ enum SpeechPermission {
   }
 }
 
-/// Speech to text for MixR messages. It listens only while switched on, asks macOS for the
-/// microphone and speech permissions first, and recognises on this Mac: with Apple's recogniser
-/// when the language allows, or a Parakeet model already on the Mac when Settings chooses it.
+/// Speech to text for MixR messages. It listens until switched off and keeps everything said,
+/// however long and however many pauses. It asks macOS for the microphone and speech permissions
+/// first, and recognises on this Mac: with Apple's recogniser when the language allows, or a
+/// Parakeet model already on the Mac when Settings chooses it.
 @MainActor final class Dictation: ObservableObject {
   @Published private(set) var listening = false
   /// What has been heard since listening started.
   @Published private(set) var text = ""
   @Published var issue = ""
   private var engine: AVAudioEngine?
+  private let feed = Feed()
+
+  // Apple's recogniser: each request ends after a pause or about a minute, so finished ones
+  // are kept in `said` and a new request carries on.
+  private var recognizer: SFSpeechRecognizer?
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
-  /// Parakeet: what was said before the current pause, and the one being said.
+  private var heard = HeardText()
   private var said = ""
-  private var utterance = 0
-  private var transcribingPartial = false
-  private var activity: VoiceActivity?
 
-  /// The recognition request, handed to the audio thread.
+  // Parakeet.
+  private var activity: VoiceActivity?
+  private let pieces = SpeechPieces()
+  private var transcribingPartial = false
+  private var utterance = 0
+
+  /// The recognition request, shared with the audio thread.
   private final class Feed: @unchecked Sendable {
-    let request: SFSpeechAudioBufferRecognitionRequest
-    init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+      lock.lock()
+      self.request = request
+      lock.unlock()
+    }
+    func append(_ buffer: AVAudioPCMBuffer) {
+      lock.lock()
+      let request = request
+      lock.unlock()
+      request?.append(buffer)
+    }
   }
 
   func toggle() {
@@ -44,8 +64,7 @@ enum SpeechPermission {
       await startParakeet(folder)
       return
     }
-    let speech = await SpeechPermission.request()
-    guard speech == .authorized else {
+    guard await SpeechPermission.request() == .authorized else {
       issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
       return
     }
@@ -57,36 +76,65 @@ enum SpeechPermission {
       issue = "Speech recognition isn't available for your language right now."
       return
     }
-    let request = SFSpeechAudioBufferRecognitionRequest()
-    request.shouldReportPartialResults = true
-    // Keep speech on this Mac when the language supports it.
-    if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+    let feed = feed
+    guard startMicrophone({ buffer in feed.append(buffer) }) else { return }
+    self.recognizer = recognizer
+    said = ""
+    text = ""
+    listening = true
+    nextRequest()
+  }
+
+  /// Starts the microphone, handing each buffer to `take` on the audio thread.
+  private func startMicrophone(_ take: @escaping @Sendable (AVAudioPCMBuffer) -> Void) -> Bool {
     let engine = AVAudioEngine()
     let input = engine.inputNode
-    let feed = Feed(request)
     input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
-      feed.request.append(buffer)
+      take(buffer)
     }
     engine.prepare()
     do { try engine.start() } catch {
       input.removeTap(onBus: 0)
       issue = "The microphone couldn't start: \(error.localizedDescription)"
-      return
+      return false
     }
     self.engine = engine
+    return true
+  }
+
+  // MARK: Apple's recogniser
+
+  private func nextRequest() {
+    guard listening, let recognizer else { return }
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    request.shouldReportPartialResults = true
+    request.addsPunctuation = true
+    // Keep speech on this Mac when the language supports it.
+    if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+    heard = HeardText()
     self.request = request
-    text = ""
-    listening = true
+    feed.set(request)
     task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
-      let heard = result?.bestTranscription.formattedString
+      let words = result?.bestTranscription.formattedString
       let done = (result?.isFinal ?? false) || error != nil
-      Task { @MainActor in
-        guard let self else { return }
-        if let heard { self.text = heard }
-        if done { self.stop() }
-      }
+      Task { @MainActor in self?.recognized(words, done: done, from: request) }
     }
   }
+
+  private func recognized(_ words: String?, done: Bool, from source: SFSpeechAudioBufferRecognitionRequest) {
+    guard source === request else { return }
+    if let words { text = SpeechText.join(said, heard.update(words)) }
+    guard done else { return }
+    // This request is over; keep what it heard and carry on listening.
+    said = SpeechText.join(said, heard.text)
+    text = said
+    task = nil
+    request = nil
+    feed.set(nil)
+    nextRequest()
+  }
+
+  // MARK: Parakeet
 
   private func startParakeet(_ folder: URL) async {
     guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -96,20 +144,9 @@ enum SpeechPermission {
     let activity = VoiceActivity(pause: 0.8) { [weak self] event in
       Task { @MainActor in self?.heard(event, folder: folder) }
     }
-    let engine = AVAudioEngine()
-    let input = engine.inputNode
-    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
-      activity.process(buffer)
-    }
-    engine.prepare()
-    do { try engine.start() } catch {
-      input.removeTap(onBus: 0)
-      issue = "The microphone couldn't start: \(error.localizedDescription)"
-      return
-    }
-    self.engine = engine
+    guard startMicrophone({ buffer in activity.process(buffer) }) else { return }
     self.activity = activity
-    said = ""
+    pieces.reset()
     text = ""
     listening = true
     // Loading takes a few seconds the first time; speech meanwhile is kept and transcribed after.
@@ -127,39 +164,35 @@ enum SpeechPermission {
       Task {
         let partial = (try? await ParakeetService.shared.text(samples, folder: folder)) ?? ""
         transcribingPartial = false
-        if listening, current == utterance, !partial.isEmpty { text = Self.join(said, partial) }
+        if listening, current == utterance, !partial.isEmpty { text = SpeechText.join(pieces.known, partial) }
       }
-    case .ended(let samples):
+    case .segment(let samples), .ended(let samples):
       // Also the words still being said when the owner pressed stop.
+      let all = pieces.add(samples, folder: folder)
       Task {
-        do {
-          let done = try await ParakeetService.shared.text(samples, folder: folder)
-          said = Self.join(said, done)
-          text = said
-        } catch {
-          issue = "Parakeet couldn't transcribe: \(error.localizedDescription)"
-        }
+        text = await all.value
+        if let failure = pieces.failure { issue = "Parakeet couldn't transcribe: \(failure)" }
       }
     case .level: break
     }
   }
 
-  static func join(_ before: String, _ after: String) -> String {
-    let after = after.trimmingCharacters(in: .whitespacesAndNewlines)
-    return before.isEmpty ? after : after.isEmpty ? before : before + " " + after
-  }
+  // MARK: Ending
 
   func stop() {
     guard listening else { return }
     engine?.stop()
     engine?.inputNode.removeTap(onBus: 0)
+    engine = nil
     activity?.flush()
     activity = nil
+    feed.set(nil)
+    // Apple's last words: what's been heard is already in `text`.
+    task?.cancel()
     request?.endAudio()
-    task?.finish()
-    engine = nil
-    request = nil
     task = nil
+    request = nil
+    recognizer = nil
     listening = false
   }
 }

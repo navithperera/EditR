@@ -22,7 +22,11 @@ import SwiftUI
     /// Files and pictures added to the message; nil when there are none, so posts without any
     /// look as they always have to connected AIs and phones.
     var attachments: [ChatAttachment]? = nil
+    /// Said in Live voice and written down by speech recognition, so words may be misheard.
+    /// nil for typed messages, so they look as they always have to connected AIs and phones.
+    var spoken: Bool? = nil
     var files: [ChatAttachment] { attachments ?? [] }
+    var isSpoken: Bool { spoken == true }
   }
   /// Everyone who has read or posted, in joining order.
   final class Participant: Identifiable {
@@ -351,7 +355,7 @@ import SwiftUI
       Post(
         id: $0.id, sender: $0.sender, message: $0.message,
         date: formatter.date(from: $0.date) ?? .now, kind: Post.Kind(rawValue: $0.kind) ?? .ai,
-        attachments: $0.attachments.flatMap { $0.isEmpty ? nil : $0 })
+        attachments: $0.attachments.flatMap { $0.isEmpty ? nil : $0 }, spoken: $0.spoken == true ? true : nil)
     }
     posts = Array(transcript.suffix(100))
     sequence = transcript.map(\.id).max() ?? 0
@@ -406,6 +410,7 @@ import SwiftUI
         "id": post.id, "sender": post.sender, "message": post.message, "kind": post.kind.rawValue,
         "date": formatter.string(from: post.date),
       ]
+      if post.isSpoken { message["spoken"] = true }
       if !post.files.isEmpty {
         message["attachments"] = post.files.map {
           ["name": $0.name, "kind": $0.kind.rawValue, "size": $0.size, "sha256": $0.sha256] as [String: Any]
@@ -563,18 +568,18 @@ import SwiftUI
 
   /// The owner's own message. On-device members may answer it.
   static let messageLimit = 4096
-  @discardableResult func say(_ text: String, files: [ChatAttachment] = []) -> Bool {
+  @discardableResult func say(_ text: String, files: [ChatAttachment] = [], spoken: Bool = false) -> Bool {
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard live, !message.isEmpty || !files.isEmpty, text.utf8.count <= Self.messageLimit,
       files.count <= ChatFiles.maxPerMessage, fileBytes + files.reduce(0, { $0 + $1.size }) <= ChatFiles.maxPerChat
     else { return false }
     // On-Device Computer Use: the message is a task for the model on this Mac, not the AIs.
     if computerUse == .onDevice, !message.isEmpty {
-      append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, attachments: files)
+      append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, attachments: files, spoken: spoken)
       runOnDevice(message)
       return true
     }
-    append(sender: Self.ownerName, message: message, kind: .owner, attachments: files)
+    append(sender: Self.ownerName, message: message, kind: .owner, attachments: files, spoken: spoken)
     return true
   }
   /// Something the owner said in Live voice. While Computer Use runs, it reaches the working AI
@@ -584,10 +589,10 @@ import SwiftUI
     guard live, usr.isBusy else {
       // Talking over AIs that are still writing stops them: what was just said comes first.
       if LiveVoice.interrupts { interruptReplies() }
-      say(text)
+      say(text, spoken: true)
       return
     }
-    append(sender: Self.ownerName, message: text, kind: .owner, quiet: true)
+    append(sender: Self.ownerName, message: text, kind: .owner, quiet: true, spoken: true)
     usr.hear(text)
   }
   /// Stops the AIs writing a reply now. Their sessions stay, so they carry on from the next message.
@@ -663,14 +668,16 @@ import SwiftUI
     if kind != .owner { LiveVoice.shared.replied(self, sender: sender, message: message, named: members.count > 1) }
     return sequence
   }
-  private func append(sender: String, message: String, kind: Post.Kind, quiet: Bool = false, attachments: [ChatAttachment] = []) {
+  private func append(
+    sender: String, message: String, kind: Post.Kind, quiet: Bool = false, attachments: [ChatAttachment] = [], spoken: Bool = false
+  ) {
     sequence += 1
     if posts.count >= 100 {
       let expired = posts.removeFirst().id
       requests = requests.filter { $0.value != expired }
     }
     posts.append(Post(id: sequence, sender: sender, message: message, date: .now, kind: kind,
-      attachments: attachments.isEmpty ? nil : attachments))
+      attachments: attachments.isEmpty ? nil : attachments, spoken: spoken ? true : nil))
     transcript.append(posts[posts.count - 1])
     if transcript.count > 5000 { transcript.removeFirst(transcript.count - 5000) }
     scheduleSave()
@@ -836,12 +843,12 @@ import SwiftUI
 
   /// Reserve space for the triggering post, then include as much recent context as fits.
   static func transcript(posts: [Post], respondingTo trigger: Post, count: Int = 14, limit: Int = 6144) -> String {
-    let target = "Reply to \(trigger.sender): \(shortened(trigger.message, to: min(messageLimit, limit / 2 + 1024)))"
+    let target = "Reply to \(trigger.sender)\(spokenNote(trigger)): \(shortened(trigger.message, to: min(messageLimit, limit / 2 + 1024)))"
       + fileNote(trigger)
     var remaining = limit - target.utf8.count
     var context: [String] = []
     for post in posts.suffix(count).reversed() where post.id != trigger.id {
-      let line = "\(post.sender): \(shortened(post.message, to: 1500))" + Self.fileNote(post)
+      let line = "\(post.sender)\(spokenNote(post)): \(shortened(post.message, to: 1500))" + Self.fileNote(post)
       remaining -= line.utf8.count + 1
       guard remaining >= 0 else { break }
       context.append(line)
@@ -849,6 +856,10 @@ import SwiftUI
     return (context.reversed() + [target]).joined(separator: "\n")
   }
 
+  /// After the sender's name in a transcript, for what the owner said in Live voice.
+  static func spokenNote(_ post: Post) -> String {
+    post.isSpoken ? " (said aloud in Live voice; speech recognition wrote it down, so some words may be misheard: go by the meaning)" : ""
+  }
   /// " [attached: a.png]" after a post's text in a transcript.
   static func fileNote(_ post: Post) -> String {
     post.files.isEmpty ? "" : (post.message.isEmpty ? "" : " ") + ChatFiles.note(post.files)
@@ -1394,7 +1405,7 @@ struct ChatView: View {
           if case .success(let urls) = result { attach(urls) }
         }
         TextField(council.on ? "Ask the council…" : "Message the chat · @Name to address an AI", text: $room.draft, axis: .vertical)
-          .textFieldStyle(.plain).lineLimit(1...5)
+          .textFieldStyle(.plain).lineLimit(1...20)
           .padding(.horizontal, 12).padding(.vertical, 8)
           .editrField()
           .focused($composing)
@@ -1538,7 +1549,9 @@ struct WavRBubble: View {
           ChatAttachments(files: post.files, alignment: mine ? .trailing : .leading)
         }
         if !post.message.isEmpty {
-          ChatMessageBody(text: post.message, markdown: !mine, onAccent: mine)
+          // What the owner said in Live voice: in quotes and italics, as speech.
+          ChatMessageBody(text: post.isSpoken ? "“" + post.message + "”" : post.message, markdown: !mine, onAccent: mine)
+            .italic(post.isSpoken)
             .foregroundStyle(mine ? Color.white : Color.primary)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(
@@ -1551,6 +1564,11 @@ struct WavRBubble: View {
             }
         }
         HStack(spacing: 6) {
+          if post.isSpoken {
+            Image(systemName: "waveform").editrFont(.caption2).foregroundStyle(.tertiary)
+              .help("Said in Live voice, written down by speech recognition")
+              .accessibilityLabel("Said in Live voice")
+          }
           Text(post.date, style: .time).editrFont(.caption2).foregroundStyle(.tertiary)
           Button { copy(post.message) } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc").editrFont(.caption2)

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.8
 
 - Chats on the Mac show AIs' replies formatted, as Claude Desktop does: headings, bullet, numbered and task lists, quotes, tables, rules, bold, italics, strikethrough, inline code and links. Code blocks name their language, colour keywords, strings, numbers and comments, scroll sideways instead of wrapping, and have a Copy button. Your own messages stay exactly as typed, apart from fenced code. Raw HTML in a reply is shown as text, links open only for web and mail addresses, and [[wikilinks]] open the note.
 - Copy any chat message with the button beside its time or from its context menu; Copy as Plain Text drops the Markdown marks.
@@ -27,6 +27,9 @@
 - Speech recognition on this Mac with **Parakeet**: in Settings › Voice, choose a Parakeet Core ML model that another app such as FluidVoice already downloaded (EditR finds it in `~/Library/Application Support/FluidAudio/Models`, or choose its folder). Live voice and the microphone button then use it instead of Apple's recogniser. EditR doesn't download it.
 - Talk over Live voice to interrupt: when you start speaking while EditR reads a reply, it stops reading and listens, and any AI still writing a reply stops too, so what you just said comes first. Settings › Voice can turn this off.
 - The **Live bubble**: a small floating window with what EditR hears, the latest reply, and buttons to stop speaking, mute, open EditR or end Live. It shows while EditR is behind other windows, so you can keep working with Live on. In Settings › Voice › Replies, choose to show replies only in the bubble, silently, instead of reading them aloud.
+- Dictation keeps everything you say: before, Apple's recogniser started its transcript over after a short pause, so the message box kept only the last few seconds, and it stopped listening after a pause or about a minute. Now it keeps every word and listens until you press the microphone again. Live voice keeps everything you say before you pause too, and with Parakeet a long talk is transcribed in 15-second pieces instead of being cut at 30 seconds.
+- What you say in Live voice shows in the chat in quotes and italics, with a waveform by the time, and saved chats keep it marked. The AIs are told it was spoken and written down by speech recognition, so they go by the meaning when a word is misheard; connected AIs see `spoken: true` on the post.
+- The message box grows with what you type or dictate, up to 20 lines, then scrolls.
 - Continued chats start in the Computer Use mode set in Settings, like new chats, including after EditR restarts.
 - Settings has new panes: **Chats**, **Computer Use** (Starting, Models, While it works, Permissions) and **Voice** (speech recognition and Live voice), instead of one long list under Connected AIs.
 - Fixed: Live voice and dictation crashed EditR when macOS answered the speech permission request, because the answer arrives on a background thread. The same fix covers DreamR's notification request and the spoken-reply callbacks.

@@ -13,6 +13,8 @@ struct SavedChatContent: Decodable, Sendable {
     let id: Int
     let sender, message, date, kind: String
     var attachments: [ChatAttachment]? = nil
+    /// Said in Live voice.
+    var spoken: Bool? = nil
   }
   let id, title, project, path, updated: String
   let messages: [Message]
@@ -213,7 +215,7 @@ struct SavedChatView: View {
       // Type to pick the chat up where it stopped, with the same AIs.
       HStack(alignment: .bottom, spacing: 10) {
         TextField(continuePrompt, text: $draft, axis: .vertical)
-          .textFieldStyle(.plain).lineLimit(1...5)
+          .textFieldStyle(.plain).lineLimit(1...20)
           .padding(.horizontal, 12).padding(.vertical, 8)
           .editrField()
           .focused($typing)

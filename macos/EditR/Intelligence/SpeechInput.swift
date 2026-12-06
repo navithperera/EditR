@@ -58,7 +58,10 @@ final class VoiceActivity: @unchecked Sendable {
     case started
     /// Everything said so far, about once a second, for a running transcript.
     case partial([Float])
-    /// What was said, once the owner pauses.
+    /// A long stretch of speech while the owner keeps talking, cut where they breathe, so each
+    /// piece fits one Parakeet pass. The rest follows in later pieces and `ended`.
+    case segment([Float])
+    /// What was said (since the last piece), once the owner pauses.
     case ended([Float])
   }
 
@@ -144,8 +147,18 @@ final class VoiceActivity: @unchecked Sendable {
       sincePartial = 0
       send(.partial(heard))
     }
-    // A pause, or 30 seconds without one, ends it.
-    if quietSamples >= Int(Parakeet.sampleRate * pause) || heard.count >= Int(Parakeet.sampleRate * 30) {
+    // Past 13 seconds, the next breath (or 14.5 seconds) cuts a piece off; talking goes on.
+    if quietSamples < Int(Parakeet.sampleRate * pause),
+      heard.count >= Int(Parakeet.sampleRate * 14.5) || (heard.count >= Int(Parakeet.sampleRate * 13) && level < floor + margin)
+    {
+      let piece = heard
+      heard = []
+      sincePartial = 0
+      send(.segment(piece))
+      return
+    }
+    // A pause ends it.
+    if quietSamples >= Int(Parakeet.sampleRate * pause) {
       speaking = false
       let said = heard
       heard = []
@@ -194,5 +207,72 @@ final class VoiceActivity: @unchecked Sendable {
     for sample in samples { sum += sample * sample }
     let rms = (sum / Float(samples.count)).squareRoot()
     return min(1, max(0, (20 * log10(max(rms, 1e-6)) + 50) / 40))
+  }
+}
+
+/// Text from speech, kept whole across the recognisers' quirks.
+enum SpeechText {
+  static func join(_ before: String, _ after: String) -> String {
+    let after = after.trimmingCharacters(in: .whitespacesAndNewlines)
+    return before.isEmpty ? after : after.isEmpty ? before : before + " " + after
+  }
+}
+
+/// Apple's recogniser on this Mac starts its transcript over after a short pause, mid-request.
+/// This keeps what came before, so a long message isn't cut to its last few seconds.
+struct HeardText {
+  private var kept = ""
+  private var last = ""
+  var text: String { SpeechText.join(kept, last) }
+
+  mutating func update(_ new: String) -> String {
+    let new = new.trimmingCharacters(in: .whitespacesAndNewlines)
+    if Self.startedOver(from: last, to: new) { kept = SpeechText.join(kept, last) }
+    last = new
+    return text
+  }
+
+  /// A revision keeps its start and rarely shrinks much; a fresh transcript does neither.
+  static func startedOver(from last: String, to new: String) -> Bool {
+    guard !last.isEmpty, !new.isEmpty, new.count < last.count else { return false }
+    func firstWord(_ text: String) -> String {
+      String(text.lowercased().prefix { $0.isLetter || $0.isNumber || $0 == "'" })
+    }
+    return firstWord(new) != firstWord(last) || new.count * 2 < last.count
+  }
+}
+
+/// Parakeet's transcripts of one stretch of speech, piece by piece and in order, so a long one
+/// is held whole however the pieces' work interleaves.
+@MainActor final class SpeechPieces {
+  private var chain: Task<String, Never>?
+  private var generation = 0
+  /// Everything transcribed so far.
+  private(set) var known = ""
+  private(set) var failure: String?
+
+  func reset() {
+    generation += 1
+    chain = nil
+    known = ""
+    failure = nil
+  }
+
+  /// Adds a piece; the task gives all the text so far, this piece included.
+  @discardableResult func add(_ samples: [Float], folder: URL) -> Task<String, Never> {
+    let previous = chain
+    let current = generation
+    let task = Task { @MainActor in
+      let before = await previous?.value ?? ""
+      var text = ""
+      do { text = try await ParakeetService.shared.text(samples, folder: folder) } catch {
+        if current == self.generation { self.failure = error.localizedDescription }
+      }
+      let all = SpeechText.join(before, text)
+      if current == self.generation { self.known = all }
+      return all
+    }
+    chain = task
+    return task
   }
 }
