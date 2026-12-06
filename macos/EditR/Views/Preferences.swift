@@ -344,6 +344,7 @@ private struct ChatSettings: View {
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
+  @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
@@ -357,6 +358,24 @@ private struct ChatSettings: View {
         ForEach(UsRSession.handsChoices(installed: installed, current: usr.hands), id: \.self) { Text($0.name).tag($0) }
       } label: {
         titled("Tandem's hands", "The small, fast model that looks and clicks in Tandem while the chat's driver plans.")
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        HStack {
+          titled("Hybrid and Tandem pace", "How much the planning AI hands the small model at once. Handing over more saves round trips between them, so it's faster; the small model then makes more of the choices. At every pace it stops and reports at the first surprise, and every action is checked the same way.")
+          Spacer()
+          Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
+        }
+        Slider(
+          value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), in: 0...4, step: 1
+        ) {
+          Text("Pace")
+        } minimumValueLabel: {
+          Label("Careful", systemImage: "tortoise").labelStyle(.iconOnly).help("Careful: one step at a time")
+        } maximumValueLabel: {
+          Label("Fast", systemImage: "hare").labelStyle(.iconOnly).help("Fast: the whole task at once")
+        }
+        .labelsHidden()
+        Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
       }
       Toggle(isOn: $usr.background) {
         titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard. Dragging needs the foreground.")

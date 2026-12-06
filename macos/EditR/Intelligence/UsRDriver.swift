@@ -7,8 +7,6 @@ import Foundation
 enum UsRDriver {
   /// The default model, as LM Studio names the ggml-org build.
   static let preferredModel = "mage-vl-cowork"
-  static let maxActions = 25
-  static let maxSeconds: Double = 120
   /// Screenshots kept in the conversation, as Mage was trained.
   static let keptPictures = 3
 

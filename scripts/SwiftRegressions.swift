@@ -659,6 +659,12 @@ import SwiftUI
     let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
     precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
     precondition(AICommand.computerNote(.hybrid).contains("usr_do") && AICommand.computerNote(.direct).contains("screenshot"))
+    // The pace slider: careful hands over one step, fast the whole task; both stop at the first surprise.
+    precondition(AICommand.computerNote(.tandem, pace: UsRPace(0)).contains("one step at a time"))
+    precondition(AICommand.computerNote(.hybrid, pace: UsRPace(4)).contains("whole task at once"))
+    precondition(AICommand.computerNote(.hybrid, pace: UsRPace(4)).contains("first surprise"))
+    precondition(UsRPace(9).level == 4 && UsRPace(-1).maxActions < UsRPace(4).maxActions && UsRPace(0).settle > UsRPace(4).settle)
+    precondition(UsRPace.balanced.maxActions == 25 && UsRPace.balanced.maxSeconds == 120)
     let codexSettings = AICommand.codexComputer(token: "t1", tools: ["usr_do", "usr_look"], engine: URL(fileURLWithPath: "/A \"B\"/editr-engine"))
     precondition(codexSettings.contains("mcp_servers.editr_computer.command=\"/A \\\"B\\\"/editr-engine\""))
     precondition(codexSettings.contains("mcp_servers.editr_computer.env={EDITR_USR_PORT=\"t1\"}"))
