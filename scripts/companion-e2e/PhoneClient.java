@@ -153,6 +153,7 @@ public class PhoneClient {
     String hello = c.call("hello", "{}");
     check(hello.contains("\"protocol\":1") && hello.contains("\"changes\":\"suggest\""), "hello returns protocol 1 and this phone's settings");
     check(hello.contains("\"addresses\":[\""), "hello lists the Mac's addresses, so the phone learns new ones");
+    check(hello.contains("\"platform\":\"mac\""), "hello says it's a Mac, so the phone calls it one");
     String home = c.call("home", "{}");
     check(home.contains("\"notes\""), "home counts memories");
     String notes = c.call("notes.list", "{}");

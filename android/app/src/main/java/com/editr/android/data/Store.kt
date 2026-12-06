@@ -1,5 +1,6 @@
 package com.editr.android.data
 
+import com.editr.android.data.Computer
 import android.content.Context
 import com.editr.android.net.Keys
 import com.editr.android.net.PairedMac
@@ -43,6 +44,10 @@ class Store(context: Context) {
     private val _mac = MutableStateFlow(loadMac())
     val mac: StateFlow<PairedMac?> = _mac
 
+    init {
+        Computer.set(_mac.value?.platform ?: "")
+    }
+
     private fun loadSettings() = Settings(
         design = prefs.getString("design", "mac")!!,
         appearance = prefs.getString("appearance", "mac")!!,
@@ -81,6 +86,7 @@ class Store(context: Context) {
             PairedMac(
                 o.getString("name"), o.getString("fingerprint"), o.optJSONArray("hosts").strings(),
                 o.getInt("port"), o.getString("deviceId"), o.optJSONArray("extra").strings(),
+                o.optString("platform", "mac"),
             )
         }.getOrNull()
     }
@@ -88,8 +94,10 @@ class Store(context: Context) {
     fun savePairing(mac: PairedMac) {
         val o = JSONObject().put("name", mac.name).put("fingerprint", mac.fingerprint).put("hosts", JSONArray(mac.hosts))
             .put("port", mac.port).put("deviceId", mac.deviceId).put("extra", JSONArray(mac.extra))
+            .put("platform", mac.platform)
         prefs.edit().putString("mac", o.toString()).apply()
         _mac.value = mac
+        Computer.set(mac.platform)
     }
 
     /** Forget the Mac, the keys and everything kept for offline reading. */
@@ -98,6 +106,7 @@ class Store(context: Context) {
         clearCache()
         Keys.reset()
         _mac.value = null
+        Computer.set("")
     }
 
     /** The Atlas view chosen last: orbit, canopy, clusters, map or list. */

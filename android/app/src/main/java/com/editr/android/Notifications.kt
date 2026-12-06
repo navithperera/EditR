@@ -1,5 +1,6 @@
 package com.editr.android
 
+import com.editr.android.data.Computer
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,7 +40,7 @@ object Notifications {
                     .apply { description = "New messages from AIs in your chats." },
                 NotificationChannel(REVIEW, "Changes to review", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "A change to your memories waits in the Review Queue." },
-                NotificationChannel(LINK, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN)
+                NotificationChannel(LINK, "Connection to your ${Computer.word}", NotificationManager.IMPORTANCE_MIN)
                     .apply { description = "Shown while EditR stays connected in the background." },
             ),
         )
@@ -124,7 +125,7 @@ class LinkService : Service() {
         val model = (application as EditRApplication).model
         val notification = NotificationCompat.Builder(this, Notifications.LINK)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Connected to ${model.macName.value.ifBlank { "your Mac" }}")
+            .setContentTitle("Connected to ${model.macName.value.ifBlank { "your ${Computer.word}" }}")
             .setContentText("EditR is listening for permission requests and messages.")
             .setOngoing(true)
             .setContentIntent(

@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -76,10 +77,10 @@ fun SettingsScreen() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets.padding(12)),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        ESection("Design", "Match my Mac uses the style you chose in EditR on your Mac (now ${mac.style.replaceFirstChar { it.uppercase() }}).") {
+        ESection("Design", "Match my ${Computer.title} uses the style you chose in EditR on your ${Computer.word} (now ${mac.style.replaceFirstChar { it.uppercase() }}).") {
             EChoice(
                 listOf(
-                    Triple("mac", "Match my Mac", null),
+                    Triple("mac", "Match my ${Computer.title}", null),
                     Triple("native", Style.Native.title, Style.Native.summary),
                     Triple("folio", Style.Folio.title, Style.Folio.summary),
                     Triple("bloom", Style.Bloom.title, Style.Bloom.summary),
@@ -90,7 +91,7 @@ fun SettingsScreen() {
         ESection("Appearance") {
             EChoice(
                 listOf(
-                    Triple("mac", "Match my Mac", null), Triple("System", "System", "Follows this phone's dark theme"),
+                    Triple("mac", "Match my ${Computer.title}", null), Triple("System", "System", "Follows this phone's dark theme"),
                     Triple("Daylight", "Daylight", null), Triple("Midnight", "Midnight", null),
                 ),
                 settings.appearance,
@@ -138,10 +139,10 @@ fun SettingsScreen() {
             EToggle("Keep a copy for offline reading", "Encrypted with a key that stays in this phone", settings.offline) { on -> update { it.copy(offline = on) } }
         }
         ESection(
-            "Your Mac",
-            "What this phone may do is set on your Mac, in Settings › Devices.",
+            "Your ${Computer.word}",
+            "What this phone may do is set on your ${Computer.word}, in Settings › Devices.",
         ) {
-            ERow(macName.ifBlank { "Mac" }, if (link == Link.Online) "Connected" else "Not connected")
+            ERow(macName.ifBlank { Computer.title }, if (link == Link.Online) "Connected" else "Not connected")
             Divider()
             ERow(
                 "Memory changes",
@@ -157,7 +158,7 @@ fun SettingsScreen() {
             ERow("Approve changes from this phone", if (device.approve) "On" else "Off")
         }
         AddressSection()
-        EButton("Forget This Mac…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
+        EButton("Forget This ${Computer.title}…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
         T(
             "EditR for Android ${com.editr.android.BuildConfigVersion.NAME} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
             TextKind.Caption, color = theme.secondaryText,
@@ -166,10 +167,10 @@ fun SettingsScreen() {
     if (forgetting) {
         AlertDialog(
             onDismissRequest = { forgetting = false },
-            title = { Text("Forget ${macName.ifBlank { "this Mac" }}?", style = theme.font(TextKind.Title3)) },
+            title = { Text("Forget ${macName.ifBlank { "this ${Computer.word}" }}?", style = theme.font(TextKind.Title3)) },
             text = {
                 Text(
-                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your Mac too, in Settings › Devices.",
+                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your ${Computer.word} too, in Settings › Devices.",
                     style = theme.font(TextKind.Callout),
                 )
             },
@@ -202,13 +203,13 @@ private fun AddressSection() {
     val paired = mac ?: return
     val anywhere = (paired.hosts + paired.extra).any { addressKind(it).contains("anywhere") }
     ESection(
-        "Reaching your Mac",
-        if (anywhere) "Your phone can reach your Mac from anywhere while Tailscale is on, on both."
-        else "Your phone reaches your Mac on the same Wi-Fi. To connect from anywhere, install Tailscale on your Mac and this phone and sign in to both; your phone learns the new address the next time it connects at home, or type it below.",
+        "Reaching your ${Computer.word}",
+        if (anywhere) "Your phone can reach your ${Computer.word} from anywhere while Tailscale is on, on both."
+        else "Your phone reaches your ${Computer.word} on the same Wi-Fi. To connect from anywhere, install Tailscale on your ${Computer.word} and this phone and sign in to both; your phone learns the new address the next time it connects at home, or type it below.",
     ) {
         paired.hosts.forEachIndexed { i, host ->
             if (i > 0) Divider()
-            ERow(host, addressKind(host) + " · from your Mac")
+            ERow(host, addressKind(host) + " · from your ${Computer.word}")
         }
         paired.extra.forEach { host ->
             Divider()

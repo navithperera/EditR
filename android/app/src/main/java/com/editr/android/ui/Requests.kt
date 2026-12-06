@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,7 +58,7 @@ fun RequestsScreen() {
                 TextKind.Footnote, color = theme.secondaryText,
             )
         }
-        if (requests.isEmpty()) item { Empty("Nothing is waiting", "Turn on requests for each AI app on your Mac in Settings › Connected AIs.") }
+        if (requests.isEmpty()) item { Empty("Nothing is waiting", "Turn on requests for each AI app on your ${Computer.word} in Settings › Connected AIs.") }
         items(requests, key = { it.id }) { RequestCard(it) }
     }
 }
@@ -189,7 +190,7 @@ fun RequestCard(r: PermissionRequest, compact: Boolean = false, more: Int = 0) {
                 )
             }
         } else {
-            T("Answer on your Mac. Answering from this phone is off in Settings › Devices.", TextKind.Footnote, color = theme.secondaryText)
+            T("Answer on your ${Computer.word}. Answering from this phone is off in Settings › Devices.", TextKind.Footnote, color = theme.secondaryText)
             if (!compact && r.explanation == null && !r.explaining && device.requests != "off") {
                 EButton("Explain", { model.launch { model.explain(r.id) } }, kind = ButtonKind.Plain, icon = Icons.Rounded.Lightbulb)
             }

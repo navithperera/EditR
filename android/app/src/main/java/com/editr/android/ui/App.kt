@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.slideInHorizontally
@@ -151,7 +152,7 @@ private fun LocalNetworkAccess() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) model.companion.stop().also { if (model.store.mac.value != null) model.companion.start() }
-        else model.notice("EditR can't reach your Mac without access to devices on your local network.")
+        else model.notice("EditR can't reach your ${Computer.word} without access to devices on your local network.")
     }
     LaunchedEffect(Unit) {
         val permission = android.Manifest.permission.ACCESS_LOCAL_NETWORK

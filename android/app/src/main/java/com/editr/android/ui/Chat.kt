@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,12 +65,12 @@ fun ChatList() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (device.chat == "off") {
-            item { Empty("Chats are off for this phone", "Turn them on for this phone on your Mac in Settings › Devices.") }
+            item { Empty("Chats are off for this phone", "Turn them on for this phone on your ${Computer.word} in Settings › Devices.") }
             return@LazyColumn
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow("Open on your Mac", Modifier.weight(1f).padding(start = 4.dp))
+                Eyebrow("Open on your ${Computer.word}", Modifier.weight(1f).padding(start = 4.dp))
                 if (device.canPost) {
                     EButton("New Chat", {
                         scope.launch {
@@ -80,7 +81,7 @@ fun ChatList() {
                 }
             }
         }
-        if (chats.isEmpty()) item { Empty(if (link == Link.Online) "No chats are open" else "Offline", "Chats live in EditR on your Mac while it's open.") }
+        if (chats.isEmpty()) item { Empty(if (link == Link.Online) "No chats are open" else "Offline", "Chats live in EditR on your ${Computer.word} while it's open.") }
         items(chats, key = { it.id }) { c ->
             ECard(Modifier.fillMaxWidth(), onClick = { nav.go(Screen.Room(c.id)) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +187,7 @@ fun RoomScreen(id: String) {
                             )
                         }
                     } else {
-                        T("This chat was closed on your Mac.", TextKind.Footnote, color = theme.secondaryText)
+                        T("This chat was closed on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
                     }
                 }
             }
@@ -285,7 +286,7 @@ fun SavedChatScreen(id: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             T(title.ifBlank { "Saved chat" }, TextKind.Title2)
-            T("Saved in your memory folder on your Mac.", TextKind.Footnote, color = theme.secondaryText)
+            T("Saved in your memory folder on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
             if (device.canPost) {
                 Spacer(Modifier.height(10.dp))
                 EButton("Continue This Chat", {

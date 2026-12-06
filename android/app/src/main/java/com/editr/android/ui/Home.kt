@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +66,7 @@ fun HomeScreen() {
             Column {
                 T(greeting, TextKind.LargeTitle)
                 T(
-                    if (home.vault.isNotBlank()) "${home.vault} · on ${macName.ifBlank { "your Mac" }}" else "EditR on ${macName.ifBlank { "your Mac" }}",
+                    if (home.vault.isNotBlank()) "${home.vault} · on ${macName.ifBlank { "your ${Computer.word}" }}" else "EditR on ${macName.ifBlank { "your ${Computer.word}" }}",
                     TextKind.Callout, color = theme.secondaryText,
                 )
             }
@@ -77,9 +78,9 @@ fun HomeScreen() {
                         Icon(Icons.Rounded.CloudOff, null, tint = theme.secondaryText)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            T(if (link == Link.Connecting) "Connecting to your Mac…" else "Offline", TextKind.Headline)
+                            T(if (link == Link.Connecting) "Connecting to your ${Computer.word}…" else "Offline", TextKind.Headline)
                             T(
-                                problem ?: "Showing the copy saved on this phone. EditR connects when your Mac is on the same network with EditR open.",
+                                problem ?: "Showing the copy saved on this phone. EditR connects when your ${Computer.word} is on the same network with EditR open.",
                                 TextKind.Footnote, color = theme.secondaryText,
                             )
                         }
@@ -142,8 +143,8 @@ fun HomeScreen() {
             T(
                 when (device.changes) {
                     "full" -> "This phone has full access: what you add or edit here is saved at once."
-                    "read" -> "This phone can read your memories. Change what it may do on your Mac in Settings › Devices."
-                    else -> "What you add or edit here waits for your approval on your Mac."
+                    "read" -> "This phone can read your memories. Change what it may do on your ${Computer.word} in Settings › Devices."
+                    else -> "What you add or edit here waits for your approval on your ${Computer.word}."
                 },
                 TextKind.Footnote, Modifier.padding(horizontal = 4.dp), color = theme.secondaryText,
             )

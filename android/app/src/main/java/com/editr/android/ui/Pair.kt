@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,7 +65,11 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /** What a pairing QR code holds: where to find the Mac, its key and the one-time code. */
-data class PairLink(val name: String, val hosts: List<String>, val port: Int, val fingerprint: String, val code: String) {
+data class PairLink(
+    val name: String, val hosts: List<String>, val port: Int, val fingerprint: String, val code: String,
+    /** "mac" or "windows"; QR codes from EditR before 0.5.8 leave it out, and they all came from Macs. */
+    val platform: String = "mac",
+) {
     companion object {
         /** Reads `editr://pair?n=…&h=…&p=…&fp=…&c=…` without Android classes, so tests can run it. */
         fun parse(text: String): PairLink? {
@@ -76,7 +81,8 @@ data class PairLink(val name: String, val hosts: List<String>, val port: Int, va
             val fingerprint = query["fp"]?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: return null
             val code = query["c"]?.filter(Char::isDigit)?.takeIf { it.length == 8 } ?: return null
             return PairLink(
-                name = query["n"] ?: "Mac",
+                name = query["n"] ?: Computer.title,
+                platform = query["os"] ?: "mac",
                 hosts = query["h"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
                 port = query["p"]?.toIntOrNull() ?: 47820,
                 fingerprint = fingerprint,
@@ -121,6 +127,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
         number = null
         error = null
         target = l.name
+        Computer.set(l.platform)
         scope.launch {
             var last: String? = null
             val ordered = l.hosts.sortedBy { if (it.endsWith(".local")) 1 else 0 }
@@ -134,7 +141,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                     if (e.message?.contains("code", ignoreCase = true) == true) break
                 }
             }
-            error = last ?: "Couldn't reach your Mac."
+            error = last ?: "Couldn't reach your ${Computer.word}."
         }
     }
 
@@ -162,15 +169,15 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                 T("EditR on your phone", TextKind.LargeTitle)
                 Spacer(Modifier.height(12.dp))
                 T(
-                    "Read your memories, chat with your AIs and answer their permission requests, through EditR on your Mac. " +
-                        "Your phone talks to your Mac directly, with keys only the two of them know.",
+                    "Read your memories, chat with your AIs and answer their permission requests, through EditR on your ${Computer.word}. " +
+                        "Your phone talks to your ${Computer.word} directly, with keys only the two of them know.",
                     TextKind.Callout, color = theme.secondaryText,
                 )
                 Spacer(Modifier.height(28.dp))
                 ECard(Modifier.fillMaxWidth()) {
-                    T("On your Mac", TextKind.Headline)
+                    T("On your ${Computer.word}", TextKind.Headline)
                     Spacer(Modifier.height(6.dp))
-                    T("Open EditR, then Settings › Devices › Pair a Phone or Mac. A QR code and an eight-digit code appear.", TextKind.Callout, color = theme.secondaryText)
+                    T("Open EditR, then Settings › Devices and choose to pair a phone. A QR code and an eight-digit code appear.", TextKind.Callout, color = theme.secondaryText)
                 }
                 Spacer(Modifier.height(24.dp))
                 EButton("Scan the QR code", { step = Step.Scan }, Modifier.fillMaxWidth(), ButtonKind.Primary, Icons.Rounded.QrCodeScanner)
@@ -186,7 +193,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                 cancel = { step = Step.Welcome },
             )
             Step.Pairing -> {
-                T(if (error == null) "Pairing with ${target.ifBlank { "your Mac" }}" else "Couldn't pair", TextKind.Title)
+                T(if (error == null) "Pairing with ${target.ifBlank { "your ${Computer.word}" }}" else "Couldn't pair", TextKind.Title)
                 Spacer(Modifier.height(20.dp))
                 when {
                     error != null -> {
@@ -197,10 +204,10 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                     number == null -> {
                         CircularProgressIndicator(color = theme.primary)
                         Spacer(Modifier.height(16.dp))
-                        T("Connecting to your Mac…", TextKind.Callout, color = theme.secondaryText)
+                        T("Connecting to your ${Computer.word}…", TextKind.Callout, color = theme.secondaryText)
                     }
                     else -> {
-                        T("Check that your Mac shows the same number, then choose Pair on your Mac.", TextKind.Callout, color = theme.secondaryText)
+                        T("Check that your ${Computer.word} shows the same number, then choose Pair on your ${Computer.word}.", TextKind.Callout, color = theme.secondaryText)
                         Spacer(Modifier.height(24.dp))
                         Text(
                             number!!.take(3) + " " + number!!.drop(3),
@@ -208,7 +215,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                             color = theme.text,
                         )
                         Spacer(Modifier.height(24.dp))
-                        T("If the numbers are different, choose Don't Pair on your Mac.", TextKind.Footnote, color = theme.secondaryText)
+                        T("If the numbers are different, choose Don't Pair on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
                         Spacer(Modifier.height(16.dp))
                         CircularProgressIndicator(Modifier.size(24.dp), color = theme.primary, strokeWidth = 2.dp)
                     }
@@ -233,19 +240,19 @@ private fun CodeEntry(start: (String, Int, String, String) -> Unit, cancel: () -
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         T("Enter the code", TextKind.Title)
-        T("Choose your Mac, then type the eight-digit code from Settings › Devices.", TextKind.Callout, color = theme.secondaryText)
-        ESection("Macs on this network") {
+        T("Choose your ${Computer.word}, then type the eight-digit code from Settings › Devices.", TextKind.Callout, color = theme.secondaryText)
+        ESection("Computers on this network") {
             if (nearby.isEmpty()) {
-                ERow("Looking for EditR…", "Your Mac must be on the same Wi-Fi, with EditR open and Pair a Phone showing.")
+                ERow("Looking for EditR…", "Your ${Computer.word} must be on the same Wi-Fi, with EditR open and pairing open.")
             }
             nearby.forEachIndexed { i, mac ->
                 if (i > 0) Divider()
-                ERow(mac.name, mac.host, Icons.Rounded.Computer, onClick = { host = mac.host; port = mac.port; name = mac.name }) {
+                ERow(mac.name, mac.host, Icons.Rounded.Computer, onClick = { host = mac.host; port = mac.port; name = mac.name; Computer.set(mac.platform) }) {
                     if (host == mac.host) Text("Chosen", style = theme.font(TextKind.Footnote), color = theme.primary)
                 }
             }
         }
-        EField(host, { host = it.trim(); name = it.trim() }, "Or type its address, such as 192.168.1.20")
+        EField(host, { host = it.trim(); name = it.trim(); Computer.set("") }, "Or type its address, such as 192.168.1.20")
         EField(code, { code = it.filter(Char::isDigit).take(8) }, "Eight-digit code", number = true, mono = true)
         EButton(
             "Pair", { start(host, port, code, name.ifBlank { host }) }, Modifier.fillMaxWidth(), ButtonKind.Primary,
@@ -266,7 +273,7 @@ private fun Scanner(found: (String) -> Unit, cancel: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         T("Scan the QR code", TextKind.Title)
         Spacer(Modifier.height(8.dp))
-        T("Point the camera at the code in Settings › Devices on your Mac.", TextKind.Callout, color = theme.secondaryText)
+        T("Point the camera at the code in Settings › Devices on your ${Computer.word}.", TextKind.Callout, color = theme.secondaryText)
         Spacer(Modifier.height(20.dp))
         if (allowed) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(theme.cardRadius))) { CameraPreview(found) }

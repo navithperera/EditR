@@ -252,7 +252,7 @@ import Security
     let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Self.port)!)
     listener.service = NWListener.Service(
       name: Host.current().localizedName ?? "EditR", type: "_editr._tcp",
-      txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16))]))
+      txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16)), "os": "mac"]))
     listener.stateUpdateHandler = { state in
       MainActor.assumeIsolated {
         let server = Brain.shared.companion
@@ -406,7 +406,7 @@ import Security
       // Every address the phone may use, so it learns new ones, such as Tailscale's, when it connects.
       await refreshRemote()
       return [
-        "protocol": JSON(Self.protocolVersion), "mac": JSON(Host.current().localizedName ?? "Mac"),
+        "protocol": JSON(Self.protocolVersion), "mac": JSON(Host.current().localizedName ?? "Mac"), "platform": "mac",
         "vault": JSON(brain.vault?.name), "device": settings(device), "style": style(),
         "addresses": .array(Self.addresses().map(JSON.string)),
       ]
@@ -759,7 +759,7 @@ import Security
     c.queryItems = [
       .init(name: "v", value: "\(Self.protocolVersion)"), .init(name: "n", value: Host.current().localizedName ?? "Mac"),
       .init(name: "h", value: Self.addresses().joined(separator: ",")), .init(name: "p", value: "\(Self.port)"),
-      .init(name: "fp", value: macFingerprint), .init(name: "c", value: pairing.code),
+      .init(name: "fp", value: macFingerprint), .init(name: "c", value: pairing.code), .init(name: "os", value: "mac"),
     ]
     return c.string
   }
@@ -893,7 +893,7 @@ import Security
     session.deviceID = device.id
     connected.insert(device.id)
     pairing = nil
-    reply(waiting.request, ["paired": true, "device": settings(device), "mac": JSON(Host.current().localizedName ?? "Mac")], to: session.connection)
+    reply(waiting.request, ["paired": true, "device": settings(device), "mac": JSON(Host.current().localizedName ?? "Mac"), "platform": "mac"], to: session.connection)
   }
 
   // MARK: Owner's settings

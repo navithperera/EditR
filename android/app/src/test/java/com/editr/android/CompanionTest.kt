@@ -1,5 +1,6 @@
 package com.editr.android
 
+import com.editr.android.data.Computer
 import com.editr.android.net.pairingNumber
 import com.editr.android.ui.Block
 import com.editr.android.ui.PairLink
@@ -64,5 +65,21 @@ class CompanionTest {
         assertEquals(Block.Statement("Feeds the starter on Sundays.", "chatgpt · learned 2026-03", 0), blocks[2])
         assertEquals(Block.Statement("Uses rye flour.", null, 0), blocks[3])
         assertEquals("you · happened 2026-06", describeTag("user · effective 2026-06"))
+    }
+
+    @Test
+    fun theComputerIsCalledWhatItIs() {
+        val fp = "a".repeat(64)
+        // QR codes from Macs before PCs could pair have no os, and came from Macs.
+        assertEquals("mac", PairLink.parse("editr://pair?n=Studio&fp=$fp&c=12345678")!!.platform)
+        assertEquals("windows", PairLink.parse("editr://pair?n=Desk&fp=$fp&c=12345678&os=windows")!!.platform)
+        Computer.set("mac")
+        assertEquals("Mac", Computer.word)
+        Computer.set("windows")
+        assertEquals("PC", Computer.word)
+        assertEquals("PC", Computer.title)
+        Computer.set("")
+        assertEquals("computer", Computer.word)
+        assertEquals("Computer", Computer.title)
     }
 }

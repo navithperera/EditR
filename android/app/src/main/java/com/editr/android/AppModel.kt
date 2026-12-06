@@ -1,5 +1,6 @@
 package com.editr.android
 
+import com.editr.android.data.Computer
 import android.app.Application
 import android.os.Build
 import com.editr.android.data.AtlasData
@@ -143,7 +144,7 @@ class AppModel(val app: Application) {
             }
             "device" -> (data as? JSONObject)?.let { device.value = DeviceSettings.from(it) }
             "revoked" -> {
-                notice("This phone was removed on your Mac. Pair again to reconnect.")
+                notice("This phone was removed on your ${Computer.word}. Pair again to reconnect.")
                 forget()
             }
         }
@@ -161,6 +162,9 @@ class AppModel(val app: Application) {
         macStyle.value = style
         store.macStyle = style
         macName.value = o.optString("mac")
+        // EditR on a Mac or PC says which; earlier Mac versions don't.
+        val platform = o.optString("platform", "mac")
+        store.mac.value?.let { mac -> if (mac.platform != platform) store.savePairing(mac.copy(platform = platform)) }
         // Learn the Mac's addresses, including ones for away from home, such as Tailscale's.
         val reported = o.optJSONArray("addresses").strings().filter { it.isNotBlank() }
         store.mac.value?.let { mac ->
@@ -297,7 +301,7 @@ class AppModel(val app: Application) {
             JSONObject().put("category", category).put("topic", topic).put("claim", claim),
         ) as? JSONObject
         return if ((r?.optInt("applied") ?: 0) > 0 || device.value.changes == "full") "Saved to your memories."
-        else "Sent to your Mac. It waits in the Review Queue until you approve it."
+        else "Sent to your ${Computer.word}. It waits in the Review Queue until you approve it."
     }
 
     suspend fun saveNote(path: String, content: String, base: String): String {
@@ -306,7 +310,7 @@ class AppModel(val app: Application) {
             JSONObject().put("path", path).put("content", content).put("base", base),
         ) as? JSONObject
         read.remove(path)
-        return if ((r?.optInt("applied") ?: 0) > 0) "Saved." else "Sent to your Mac for review."
+        return if ((r?.optInt("applied") ?: 0) > 0) "Saved." else "Sent to your ${Computer.word} for review."
     }
 
     suspend fun review(id: String, approve: Boolean) {
@@ -396,7 +400,8 @@ class AppModel(val app: Application) {
         val (macKey, result) = companion.pair(host, port, pin, code, name, "${Build.MANUFACTURER} ${Build.MODEL}".trim(), showNumber)
         val settings = result.getJSONObject("device")
         val mac = PairedMac(
-            name = result.optString("mac", "Mac"),
+            name = result.optString("mac", Computer.title),
+            platform = result.optString("platform", "mac"),
             fingerprint = macKey,
             hosts = (listOf(host) + hosts).distinct(),
             port = port,

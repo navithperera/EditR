@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- EditR for Android calls the computer it's paired with what it is: "Mac", or "PC" for EditR on Windows, and "computer" while pairing until it knows. The Mac says it's a Mac when a phone connects, in its pairing QR code and on the network, as `platform` and `os` set to `mac`.
+
 ## 0.5.7
 
 - EditR is smaller and quicker: the app is 9 MB instead of 16 MB (Release builds no longer ship symbol tables), and the engine is built for speed, so reading many notes and an AI's first overview are 15–20% faster.

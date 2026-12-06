@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,8 +117,8 @@ fun AtlasScreen() {
                 }
                 T(
                     when {
-                        syncing > 0 -> "Updating $syncing ${if (syncing == 1) "memory" else "memories"} from your Mac…"
-                        link == Link.Online -> "Up to date with your Mac" + (layout?.let { " · " + it.hint } ?: if (view == "map") " · Tap a memory to see it" else "")
+                        syncing > 0 -> "Updating $syncing ${if (syncing == 1) "memory" else "memories"} from your ${Computer.word}…"
+                        link == Link.Online -> "Up to date with your ${Computer.word}" + (layout?.let { " · " + it.hint } ?: if (view == "map") " · Tap a memory to see it" else "")
                         syncedAt > 0 -> "Offline · the copy from " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(syncedAt))
                         else -> "Offline"
                     },
@@ -146,7 +147,7 @@ fun AtlasScreen() {
                 }
             }
             view == "list" -> AtlasList(notes, map, type, { type = it }, below) { nav.go(Screen.Note(it)) }
-            notes.isEmpty() -> Empty("No memories yet", if (link == Link.Online) "Memories appear here once EditR on your Mac has filed them." else "Connect to your Mac once to keep a copy here.")
+            notes.isEmpty() -> Empty("No memories yet", if (link == Link.Online) "Memories appear here once EditR on your ${Computer.word} has filed them." else "Connect to your ${Computer.word} once to keep a copy here.")
             else -> Box(Modifier.fillMaxSize().padding(bottom = below)) {
                 if (graph != null) {
                     AtlasCanvas(graph, selected, theme.primary, camera) { selected = it }
@@ -387,7 +388,7 @@ fun EditScreen(path: String) {
     }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(insets.padding(12)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         T(
-            if (device.changes == "full") "Your edit is saved as soon as you save it." else "Your Mac shows this edit in the Review Queue. Nothing changes until you approve it there.",
+            if (device.changes == "full") "Your edit is saved as soon as you save it." else "Your ${Computer.word} shows this edit in the Review Queue. Nothing changes until you approve it there.",
             TextKind.Footnote, color = theme.secondaryText,
         )
         EField(text, { text = it }, "", singleLine = false, mono = true, minLines = 12, modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp))
@@ -442,7 +443,7 @@ fun AddMemoryScreen(start: String) {
         }
         EField(claim, { claim = it }, "The memory, in a sentence", singleLine = false, minLines = 3, modifier = Modifier.fillMaxWidth())
         T(
-            "EditR on your Mac files it in the right note, skips it if it's already there, and records that it came from your phone.",
+            "EditR on your ${Computer.word} files it in the right note, skips it if it's already there, and records that it came from your phone.",
             TextKind.Footnote, color = theme.secondaryText,
         )
         EButton(
@@ -475,8 +476,8 @@ fun ReviewScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             T(
-                if (device.approve) "Changes from your AIs and this phone that wait for you. Approve or reject them here or on your Mac."
-                else "Your suggestions from this phone that wait for approval on your Mac.",
+                if (device.approve) "Changes from your AIs and this phone that wait for you. Approve or reject them here or on your ${Computer.word}."
+                else "Your suggestions from this phone that wait for approval on your ${Computer.word}.",
                 TextKind.Footnote, color = theme.secondaryText,
             )
         }

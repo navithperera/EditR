@@ -1,5 +1,6 @@
 package com.editr.android.net
 
+import com.editr.android.data.Computer
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -41,10 +42,12 @@ data class PairedMac(
     val deviceId: String,
     /** Addresses the owner typed on the phone, such as the Mac's Tailscale name. */
     val extra: List<String> = emptyList(),
+    /** "mac" or "windows": what the app calls the computer. Pairings saved before PCs could pair are Macs. */
+    val platform: String = "mac",
 )
 
 /** A Mac advertising EditR on this network. */
-data class FoundMac(val name: String, val host: String, val port: Int, val fingerprintPrefix: String)
+data class FoundMac(val name: String, val host: String, val port: Int, val fingerprintPrefix: String, val platform: String = "mac")
 
 class RemoteError(message: String) : Exception(message)
 
@@ -103,20 +106,20 @@ private class Channel(
     }
 
     private fun close(reason: String?) {
-        pending.values.forEach { it.completeExceptionally(RemoteError("Lost the connection to your Mac.")) }
+        pending.values.forEach { it.completeExceptionally(RemoteError("Lost the connection to your ${Computer.word}.")) }
         pending.clear()
         onClosed(reason)
     }
 
     suspend fun call(method: String, params: JSONObject, timeoutMs: Long): Any? {
-        val socket = socket ?: throw RemoteError("Not connected to your Mac.")
+        val socket = socket ?: throw RemoteError("Not connected to your ${Computer.word}.")
         val id = next.getAndIncrement()
         val waiter = CompletableDeferred<Any?>()
         pending[id] = waiter
         val sent = socket.send(JSONObject().put("id", id).put("method", method).put("params", params).toString())
         if (!sent) {
             pending.remove(id)
-            throw RemoteError("Not connected to your Mac.")
+            throw RemoteError("Not connected to your ${Computer.word}.")
         }
         return try {
             withTimeout(timeoutMs) { waiter.await() }
@@ -201,7 +204,7 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
             (mac.hosts + mac.extra).forEach { add(it to mac.port) }
         }.distinct()
         if (candidates.isEmpty()) {
-            _problem.value = "Looking for your Mac on this network…"
+            _problem.value = "Looking for your ${Computer.word} on this network…"
             return null
         }
         // The address that worked last time goes first; the others start a moment later, so a
@@ -242,14 +245,14 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         val chosen = winner.await()
         attempts.forEach { it.cancel() }
         if (chosen == null) {
-            _problem.value = impostor?.let { "Something at $it answered with a different key than your Mac. EditR didn't connect." }
-                ?: "Can't reach ${mac.name}. Is EditR open on your Mac, with phones turned on in Settings › Devices? Away from home, both need Tailscale on."
+            _problem.value = impostor?.let { "Something at $it answered with a different key than your ${Computer.word}. EditR didn't connect." }
+                ?: "Can't reach ${mac.name}. Is EditR open on your ${Computer.word}, with phones turned on in Settings › Devices? Away from home, both need Tailscale on."
         }
         return chosen
     }
 
     suspend fun call(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): Any? {
-        val ch = channel ?: throw RemoteError("Not connected to your Mac.")
+        val ch = channel ?: throw RemoteError("Not connected to your ${Computer.word}.")
         return ch.call(method, params, timeoutMs)
     }
 
@@ -276,7 +279,7 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
         ch.socket = socket
         try {
             withTimeout(8_000) { ch.opened.await() }
-            val macKey = trust.seen ?: throw RemoteError("The Mac sent no key.")
+            val macKey = trust.seen ?: throw RemoteError("The ${Computer.title} sent no key.")
             showNumber(pairingNumber(macKey, Keys.fingerprint()))
             val params = JSONObject()
                 .put("code", code)
@@ -289,8 +292,8 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
             throw e
         } catch (e: Exception) {
             throw RemoteError(
-                if (trust.seen != null && pin != null && trust.seen != pin) "That isn't the Mac in the QR code. EditR didn't pair."
-                else "Couldn't reach EditR on the Mac at $host. Check that both are on the same network.",
+                if (trust.seen != null && pin != null && trust.seen != pin) "That isn't the ${Computer.word} in the QR code. EditR didn't pair."
+                else "Couldn't reach EditR on the ${Computer.word} at $host. Check that both are on the same network.",
             )
         } finally {
             socket.close(1000, null)
@@ -331,7 +334,8 @@ class Companion(private val context: Context, private val paired: () -> PairedMa
             else resolved.host?.hostAddress
             if (host != null) {
                 val fp = resolved.attributes["fp"]?.let { String(it) } ?: ""
-                found[resolved.serviceName] = FoundMac(resolved.serviceName, host, resolved.port, fp)
+                val os = resolved.attributes["os"]?.let { String(it) } ?: "mac"
+                found[resolved.serviceName] = FoundMac(resolved.serviceName, host, resolved.port, fp, os)
                 _nearby.value = found.values.toList()
             }
         }

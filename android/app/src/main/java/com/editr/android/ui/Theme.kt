@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -36,10 +37,14 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /** EditR's three looks, as on the Mac: Native (Liquid Glass), Folio and Bloom (Material You). */
-enum class Style(val title: String, val summary: String) {
-    Native("Native", "Like EditR on your Mac: system fonts, Liquid Glass bars and your Mac's accent colour."),
+enum class Style(val title: String, private val about: String) {
+    Native("Native", "Like EditR on your %s: system fonts, Liquid Glass bars and your %s's accent colour."),
     Folio("Folio", "Warm editorial minimalism: parchment paper, serif headings, crisp hairlines and earthy accents."),
     Bloom("Bloom", "Material You: soft tonal colours from your wallpaper or accent, rounded pills and lively motion."),
+    ;
+
+    /** Read when shown, so it names the computer this phone is paired with. */
+    val summary: String get() = about.replace("%s", Computer.word)
 }
 
 enum class TextKind { LargeTitle, Title, Title2, Title3, Headline, Body, Callout, Subheadline, Footnote, Caption }
