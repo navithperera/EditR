@@ -92,6 +92,52 @@ struct Meta {
     /// Folders the chat's AIs could read, as absolute paths; offered again when continued.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folders: Vec<String>,
+    /// The AIs EditR ran in the chat, so continuing it brings them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<Member>,
+}
+
+/// An AI EditR ran in a chat: which app or model, its settings, and its own conversation's id,
+/// so a continued chat carries on with the same AIs remembering what was said.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Member {
+    name: String,
+    /// claude, codex, gemini, apple or lmstudio.
+    engine: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    effort: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    search: bool,
+    /// The AI app's conversation id, and the working folder it was started in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    session: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    folder: String,
+}
+
+impl Member {
+    fn check(&self) -> Result<()> {
+        let short = |v: &str, n: usize| v.chars().count() <= n && !v.contains(['\n', '\r']);
+        ensure!(
+            !self.name.trim().is_empty() && short(&self.name, 64),
+            "A chat member needs a short name"
+        );
+        ensure!(
+            ["claude", "codex", "gemini", "apple", "lmstudio"].contains(&self.engine.as_str()),
+            "A chat member's engine must be claude, codex, gemini, apple or lmstudio"
+        );
+        ensure!(
+            short(&self.model, 200) && short(&self.effort, 40) && short(&self.session, 200),
+            "A chat member's settings are too long"
+        );
+        ensure!(
+            self.folder.is_empty() || (self.folder.starts_with('/') && short(&self.folder, 1024)),
+            "A chat member's folder must be a full path"
+        );
+        Ok(())
+    }
 }
 
 fn slug(text: &str, fallback: &str) -> String {
@@ -243,7 +289,7 @@ fn store(s: &Store, old: Option<&str>, meta: &Meta, posts: &[Post]) -> Result<St
 fn summary(rel: &str, meta: &Meta, posts: &[Post]) -> Value {
     json!({"id": meta.id, "title": meta.title, "project": meta.project, "path": rel,
         "created": meta.created, "updated": meta.updated, "posts": posts.len(),
-        "participants": meta.participants, "folders": meta.folders})
+        "participants": meta.participants, "folders": meta.folders, "members": meta.members})
 }
 
 pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
@@ -295,6 +341,13 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                     "A chat folder must be a full path"
                 );
             }
+            let members: Vec<Member> = match input.get("members") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+                    .context("Chat members must be a list of AIs")?,
+                _ => vec![],
+            };
+            ensure!(members.len() <= 12, "A chat can keep up to 12 AIs");
+            members.iter().try_for_each(Member::check)?;
             let title = clean(input["title"].as_str().unwrap_or(""), "title", 120)?;
             ensure!(!title.is_empty(), "Give the chat a title");
             let project = clean(input["project"].as_str().unwrap_or(""), "project name", 80)?;
@@ -320,6 +373,7 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                 updated: now,
                 participants,
                 folders,
+                members,
             };
             let rel = store(
                 s,
@@ -388,6 +442,7 @@ mod tests {
             updated: "2026-11-26T03:05:00Z".into(),
             participants: vec!["Codex".into()],
             folders: vec![],
+            members: vec![],
         };
         let posts = vec![
             Post {
@@ -433,6 +488,15 @@ mod tests {
             updated: "2026-12-06T03:05:00Z".into(),
             participants: vec![],
             folders: vec!["/Users/me/Projects/Site".into()],
+            members: vec![Member {
+                name: "Claude".into(),
+                engine: "claude".into(),
+                model: "opus".into(),
+                effort: "high".into(),
+                search: true,
+                session: "8f0c-session".into(),
+                folder: "/private/var/folders/x/T/editr-chat-1".into(),
+            }],
         };
         let file = |name: &str, kind: &str, size: u64| Attachment {
             name: name.into(),
@@ -475,6 +539,10 @@ mod tests {
         let (back_meta, back) = read(&text).unwrap();
         assert_eq!(back, posts);
         assert_eq!(back_meta.folders, meta.folders);
+        assert_eq!(back_meta.members, meta.members);
+        let mut bad = meta.members[0].clone();
+        bad.engine = "shell".into();
+        assert!(bad.check().is_err());
         // Posts without files are written as before.
         assert!(!text.contains("\"attachments\":[]"));
         for bad in [

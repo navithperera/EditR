@@ -14,7 +14,7 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
   /// tells members apart by name, so each copy gets its own id and a "#2"-style name.
   var copy: Int?
   /// Lets Claude Code, Codex or Gemini search the web. nil until the owner sets it, which
-  /// follows the default in Settings › Connected AIs.
+  /// follows the default in Settings › Chats.
   var search: Bool?
   var searches: Bool { search ?? (canSearch && Self.searchesByDefault) }
   /// Whether AIs EditR runs search the web unless set otherwise: on unless turned off in Settings.

@@ -1,3 +1,4 @@
+@preconcurrency import AVFoundation
 import Foundation
 import Combine
 import CryptoKit
@@ -366,6 +367,24 @@ import SwiftUI
     precondition(saved.say("Next") && saved.posts.last?.id == 6 && saved.transcript.count == 3)
     saved.stop()
     precondition(saved.transcript.isEmpty && saved.chatID == nil && saved.chatTitle.isEmpty)
+    // A continued chat brings its AIs back, each resuming its own conversation, and saves them again.
+    var withAIs = content
+    withAIs.members = [
+      .init(name: "Claude", engine: "claude", model: "opus", effort: "high", search: true, session: "s-1", folder: "/tmp/editr-chat-x"),
+      .init(name: "Local", engine: "apple"),
+      .init(name: "Unknown", engine: "shell"),
+    ]
+    // It takes Computer Use as Settings sets it for chats.
+    UserDefaults.standard.set("direct", forKey: "usrDefaultMode")
+    saved.resume(withAIs)
+    UserDefaults.standard.removeObject(forKey: "usrDefaultMode")
+    precondition(saved.computerUse == .direct)
+    precondition(saved.members.map(\.name) == ["Claude", "Local"] && saved.remembers("Claude") && !saved.remembers("Local"))
+    precondition(saved.members[0].engine == .command(kind: .claude, model: "opus", effort: "high", search: true))
+    let again = saved.savedMembers
+    precondition(again.count == 2 && again[0]["session"] as? String == "s-1" && again[0]["folder"] as? String == "/tmp/editr-chat-x")
+    precondition(again[1]["engine"] as? String == "apple" && again[1]["session"] == nil)
+    saved.stop()
 
     let room = WavRRoom()
     room.start()
@@ -737,6 +756,46 @@ import SwiftUI
     precondition(LiveVoice.command("continue", busy: true, paused: true) == .resume)
     precondition(LiveVoice.command("continue", busy: true, paused: false) == nil)
     precondition(LiveVoice.command("stop and open Safari", busy: true, paused: false) == nil)
+    // Live replies: read aloud and in the bubble unless Settings says otherwise; the older
+    // "don't read replies" switch means bubble only.
+    precondition(LiveReplies.saved == .both && LiveVoice.readsReplies && LiveVoice.interrupts)
+    UserDefaults.standard.set(false, forKey: "liveReadsReplies")
+    precondition(LiveReplies.saved == .bubble && !LiveVoice.readsReplies)
+    UserDefaults.standard.removeObject(forKey: "liveReadsReplies")
+    precondition(LiveBubble.shows(on: true, active: false, replies: .both, enabled: true))
+    precondition(!LiveBubble.shows(on: true, active: true, replies: .both, enabled: true))
+    precondition(LiveBubble.shows(on: true, active: true, replies: .bubble, enabled: false))
+    precondition(!LiveBubble.shows(on: false, active: false, replies: .bubble, enabled: true))
+    precondition(!LiveBubble.shows(on: true, active: false, replies: .aloud, enabled: false))
+    // Speech on this Mac: Parakeet's word pieces, loudness, and joining dictated pieces.
+    precondition(Parakeet.text([0, 1, 5, 2], [0: "▁Hello", 1: ",", 2: "▁world", 3: "<unk>"]) == "Hello, world")
+    precondition(Parakeet.displayName(URL(fileURLWithPath: "/m/parakeet-tdt-0.6b-v2-coreml")) == "Parakeet TDT 0.6B v2")
+    precondition(VoiceActivity.level([]) == 0 && VoiceActivity.level([Float](repeating: 0.5, count: 160)) > 0.8)
+    precondition(VoiceActivity.level([Float](repeating: 0.0001, count: 160)) < 0.1)
+    precondition(Dictation.join("", " hi ") == "hi" && Dictation.join("one", "two") == "one two" && Dictation.join("one", " ") == "one")
+    precondition(SpeechEngine(rawValue: "parakeet") == .parakeet)
+    final class Events: @unchecked Sendable { var list: [String] = [] }
+    let heardEvents = Events()
+    let detector = VoiceActivity(pause: 0.3) { event in
+      switch event {
+      case .started: heardEvents.list.append("started")
+      case .ended(let samples): heardEvents.list.append("ended \(samples.count > 16_000 / 2)")
+      default: break
+      }
+    }
+    let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+    func feed(_ value: Float, _ times: Int) {
+      for _ in 0..<times {
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600)!
+        buffer.frameLength = 1600
+        for index in 0..<1600 { buffer.floatChannelData![0][index] = index.isMultiple(of: 2) ? value : -value }
+        detector.process(buffer)
+      }
+    }
+    feed(0.001, 10)
+    feed(0.3, 8)
+    feed(0.001, 6)
+    precondition(heardEvents.list == ["started", "ended true"], "\(heardEvents.list)")
     let spoken = LiveVoice.forSpeech("**Done.** See [the docs](https://x.y) and:\n```swift\nlet a = 1\n```\nhttps://example.com")
     precondition(!spoken.contains("*") && spoken.contains("the docs") && spoken.contains("code in the chat") && spoken.contains("a link"))
     precondition(LiveVoice.forSpeech(String(repeating: "This is a sentence. ", count: 60)).hasSuffix("The rest is in the chat."))
@@ -920,6 +979,8 @@ import SwiftUI
     precondition(hub.room === firstRoom.room && !hub.anyLive)
     hub.resume(content)
     precondition(hub.items.count == 2 && hub.current === fresh && hub.room.chatID == "chat-1")
+    // Continuing a chat that's already open goes to it instead of opening it twice.
+    precondition(hub.resume(content) === fresh.room && hub.items.count == 2)
     // Council mode: the owner's question and the council's answer go in the chat without the
     // chat's AIs answering one by one, and without making MixR a member.
     let councilRoom = WavRRoom(respond: { _, _, _, _ in preconditionFailure("council posts start no replies") })

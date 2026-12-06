@@ -1,11 +1,35 @@
 @preconcurrency import AVFoundation
 @preconcurrency import Speech
 
+/// What Live voice does with replies, from Settings.
+enum LiveReplies: String, CaseIterable, Sendable {
+  /// Read aloud and shown in the Live bubble.
+  case both
+  /// Read aloud only.
+  case aloud
+  /// Shown in the Live bubble only, silently, so EditR can stay behind other windows.
+  case bubble
+
+  static let key = "liveReplies"
+  static var saved: LiveReplies {
+    if let raw = UserDefaults.standard.string(forKey: key), let replies = LiveReplies(rawValue: raw) { return replies }
+    // Before this setting, a switch only turned reading aloud off.
+    return UserDefaults.standard.object(forKey: "liveReadsReplies") as? Bool == false ? .bubble : .both
+  }
+  var title: String {
+    switch self {
+    case .both: "Read aloud and show in the bubble"
+    case .aloud: "Read aloud"
+    case .bubble: "Show in the bubble, silently"
+    }
+  }
+}
+
 /// Live voice for a chat: EditR listens until the owner ends it, sends each thing they say
-/// when they pause, and reads replies aloud. While Computer Use runs, what they say reaches the
-/// working AI mid-task (see `UsRSession.hear`), and "stop", "pause" and "continue" act at once.
-/// Speech is recognised on this Mac when the language allows, and the microphone is ignored
-/// while EditR speaks, so it doesn't hear itself.
+/// when they pause, and reads replies aloud or shows them in the Live bubble. While Computer Use
+/// runs, what they say reaches the working AI mid-task (see `UsRSession.hear`), and "stop",
+/// "pause" and "continue" act at once. Speech is recognised on this Mac, by Apple's recogniser
+/// or a Parakeet model already on the Mac. Talking over EditR stops it reading (`interrupts`).
 @MainActor final class LiveVoice: NSObject, ObservableObject {
   static let shared = LiveVoice()
 
@@ -15,9 +39,20 @@
   /// The microphone's level, 0 to 1, for the meter.
   @Published private(set) var level: Float = 0
   @Published private(set) var speaking = false
+  /// The Parakeet model is loading, the first time after EditR opens.
+  @Published private(set) var loading = false
+  /// The latest reply, for the Live bubble.
+  @Published private(set) var lastReply: (sender: String, text: String)?
+  @Published private(set) var engineInUse = SpeechEngine.apple
   /// Listening paused by the owner; Live stays on.
   @Published var muted = false {
-    didSet { if muted { restartRequest(listen: false) } else if on { restartRequest(listen: true) } }
+    didSet {
+      activity?.listening = !muted
+      if engineInUse == .apple {
+        if muted { restartRequest(listen: false) } else if on { restartRequest(listen: true) }
+      }
+      if muted { heard = "" }
+    }
   }
   @Published var issue = ""
   /// The chat Live sends to and speaks for.
@@ -25,8 +60,10 @@
 
   /// Seconds of quiet that end what the owner is saying.
   static let pause: Double = 1.1
-  /// Settings: read replies aloud.
-  static var readsReplies: Bool { UserDefaults.standard.object(forKey: "liveReadsReplies") as? Bool ?? true }
+  /// Settings: replies are read aloud.
+  static var readsReplies: Bool { LiveReplies.saved != .bubble }
+  /// Settings: talking over a reply stops it, and stops the AI writing.
+  static var interrupts: Bool { UserDefaults.standard.object(forKey: "liveInterrupts") as? Bool ?? true }
 
   private var engine: AVAudioEngine?
   private var recognizer: SFSpeechRecognizer?
@@ -34,23 +71,37 @@
   private var task: SFSpeechRecognitionTask?
   private var quiet: Task<Void, Never>?
   private let feed = Feed()
+  private var activity: VoiceActivity?
+  private var parakeet: URL?
   private let voice = AVSpeechSynthesizer()
   private var spoken: [String] = []
+  /// Counts what the owner says, so a late transcript of an earlier one is ignored.
+  private var utterance = 0
+  private var ignoring = false
+  private var transcribingPartial = false
 
-  /// The recognition request and level, shared with the audio thread.
+  /// The recognition request, shared with the audio thread.
   private final class Feed: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var activity: VoiceActivity?
     func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
       lock.lock()
       self.request = request
       lock.unlock()
     }
+    func set(activity: VoiceActivity?) {
+      lock.lock()
+      self.activity = activity
+      lock.unlock()
+    }
     func append(_ buffer: AVAudioPCMBuffer) {
       lock.lock()
       let request = request
+      let activity = activity
       lock.unlock()
       request?.append(buffer)
+      activity?.process(buffer)
     }
   }
 
@@ -66,42 +117,55 @@
   func start(_ room: WavRRoom) async {
     stop()
     issue = ""
-    let speech = await withCheckedContinuation { (done: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-      SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0) }
-    }
-    guard speech == .authorized else {
-      issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
-      return
+    let chosen = SpeechEngine.saved
+    if chosen == .apple {
+      guard await SpeechPermission.request() == .authorized else {
+        issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
+        return
+      }
     }
     guard await AVCaptureDevice.requestAccess(for: .audio) else {
       issue = "Allow the microphone for EditR in System Settings › Privacy & Security."
       return
     }
-    guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
-      issue = "Speech recognition isn't available for your language right now."
-      return
+    var recognizer: SFSpeechRecognizer?
+    if chosen == .apple {
+      guard let apple = SFSpeechRecognizer(), apple.isAvailable else {
+        issue = "Speech recognition isn't available for your language right now."
+        return
+      }
+      recognizer = apple
+    }
+    let activity = VoiceActivity(pause: Self.pause) { event in
+      Task { @MainActor in LiveVoice.shared.voiceEvent(event) }
     }
     let engine = AVAudioEngine()
     let input = engine.inputNode
     let feed = feed
+    feed.set(activity: activity)
     input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
       feed.append(buffer)
-      let level = Self.level(of: buffer)
-      Task { @MainActor in LiveVoice.shared.show(level: level) }
     }
     engine.prepare()
     do { try engine.start() } catch {
       input.removeTap(onBus: 0)
+      feed.set(activity: nil)
       issue = "The microphone couldn't start: \(error.localizedDescription)"
       return
     }
     self.engine = engine
     self.recognizer = recognizer
+    self.activity = activity
     self.room = room
+    engineInUse = chosen
+    parakeet = chosen == .parakeet ? SpeechEngine.parakeetFolder : nil
+    lastReply = nil
     on = true
     muted = false
     UsRSession.shared.onUnheard = { [weak room] words in room?.say(words) }
-    restartRequest(listen: true)
+    if chosen == .apple { restartRequest(listen: true) }
+    if let folder = parakeet { loadParakeet(folder) }
+    LiveBubble.shared.watch()
   }
 
   func stop() {
@@ -111,25 +175,78 @@
     engine?.stop()
     engine?.inputNode.removeTap(onBus: 0)
     engine = nil
+    feed.set(activity: nil)
+    activity = nil
     voice.stopSpeaking(at: .immediate)
     spoken = []
+    speaking = false
+    loading = false
     on = false
     heard = ""
     level = 0
     room = nil
+    LiveBubble.shared.watch()
+  }
+
+  /// The first time takes a few seconds; later ones are instant.
+  private func loadParakeet(_ folder: URL) {
+    loading = true
+    Task {
+      do { try await ParakeetService.shared.load(folder) } catch {
+        issue = "Parakeet couldn't load: \(error.localizedDescription)"
+      }
+      loading = false
+    }
   }
 
   // MARK: Listening
 
-  /// Ends the current recognition and, when listening, starts a fresh one for the next thing
-  /// the owner says. Each utterance gets its own request, so none runs into the time limit.
+  private func voiceEvent(_ event: VoiceActivity.Event) {
+    guard on else { return }
+    switch event {
+    case .level(let heardLevel):
+      level = muted || (speaking && !Self.interrupts) ? 0 : heardLevel
+    case .started:
+      utterance += 1
+      ignoring = false
+      guard speaking else { return }
+      // The owner is talking over EditR.
+      if Self.interrupts { interruptSpeaking() } else { ignoring = true }
+    case .partial(let samples):
+      guard engineInUse == .parakeet, !ignoring, !transcribingPartial, let folder = parakeet else { return }
+      transcribingPartial = true
+      let current = utterance
+      Task {
+        let text = (try? await ParakeetService.shared.text(samples, folder: folder)) ?? ""
+        transcribingPartial = false
+        if current == utterance, on, !text.isEmpty { heard = text }
+      }
+    case .ended(let samples):
+      guard engineInUse == .parakeet, !ignoring, let folder = parakeet else { return }
+      let current = utterance
+      Task {
+        do {
+          let text = try await ParakeetService.shared.text(samples, folder: folder).trimmingCharacters(in: .whitespacesAndNewlines)
+          guard on else { return }
+          if current == utterance { heard = "" }
+          if !text.isEmpty { route(text) }
+        } catch {
+          issue = "Parakeet couldn't transcribe: \(error.localizedDescription)"
+        }
+      }
+    }
+  }
+
+  /// Apple's recogniser: ends the current recognition and, when listening, starts a fresh one for
+  /// the next thing the owner says. Each utterance gets its own request, so none runs into the
+  /// time limit.
   private func restartRequest(listen: Bool) {
     task?.cancel()
     request?.endAudio()
     feed.set(nil)
     task = nil
     request = nil
-    heard = ""
+    if engineInUse == .apple { heard = "" }
     guard listen, on, !muted, !speaking, let recognizer else { return }
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
@@ -168,18 +285,6 @@
     route(said)
   }
 
-  private func show(level heardLevel: Float) {
-    guard on else { return }
-    level = speaking || muted ? 0 : heardLevel
-  }
-  nonisolated private static func level(of buffer: AVAudioPCMBuffer) -> Float {
-    guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-    var sum: Float = 0
-    for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
-    let rms = (sum / Float(buffer.frameLength)).squareRoot()
-    return min(1, max(0, (20 * log10(max(rms, 1e-6)) + 50) / 40))
-  }
-
   // MARK: What the owner said
 
   /// A spoken command for Computer Use, when what was said is only that.
@@ -213,19 +318,49 @@
 
   // MARK: Speaking
 
-  /// Reads a reply aloud, shortened for listening.
+  /// Reads a reply aloud, shortened for listening, and shows it in the Live bubble.
   func replied(_ room: WavRRoom, sender: String, message: String, named: Bool) {
-    guard on, self.room === room, Self.readsReplies else { return }
+    guard on, self.room === room else { return }
     let text = Self.forSpeech(message)
     guard !text.isEmpty else { return }
+    lastReply = (sender, message)
+    guard Self.readsReplies else { return }
     say(named ? "\(sender): \(text)" : text)
   }
 
   private func say(_ text: String) {
     spoken.append(text)
     speaking = true
+    // Apple's recogniser stops while EditR speaks; the voice detector keeps listening, harder,
+    // for the owner talking over it.
     restartRequest(listen: false)
+    activity?.hold(true)
     voice.speak(AVSpeechUtterance(string: text))
+  }
+
+  /// Stops reading aloud: the Live bubble's button, or the owner talking over EditR.
+  func interruptSpeaking() {
+    guard speaking else { return }
+    spoken = []
+    voice.stopSpeaking(at: .immediate)
+  }
+
+  fileprivate func finishedSpeaking() {
+    spoken.removeFirst(min(1, spoken.count))
+    guard spoken.isEmpty else { return }
+    speaking = false
+    activity?.hold(false)
+    // A moment for the room to go quiet before listening again.
+    Task {
+      try? await Task.sleep(for: .milliseconds(250))
+      if !speaking { restartRequest(listen: true) }
+    }
+  }
+  fileprivate func cancelledSpeaking() {
+    spoken = []
+    speaking = false
+    activity?.hold(false)
+    restartRequest(listen: true)
   }
 
   /// A reply as something to listen to: no code, links or Markdown, and only the first few
@@ -257,20 +392,12 @@
   }
 }
 
-extension LiveVoice: @preconcurrency AVSpeechSynthesizerDelegate {
-  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    spoken.removeFirst(min(1, spoken.count))
-    guard spoken.isEmpty else { return }
-    speaking = false
-    // A moment for the room to go quiet before listening again.
-    Task {
-      try? await Task.sleep(for: .milliseconds(250))
-      if !speaking { restartRequest(listen: true) }
-    }
+extension LiveVoice: AVSpeechSynthesizerDelegate {
+  // macOS may call these on any thread, so they hop to the main actor themselves.
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    Task { @MainActor in LiveVoice.shared.finishedSpeaking() }
   }
-  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    spoken = []
-    speaking = false
-    restartRequest(listen: true)
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    Task { @MainActor in LiveVoice.shared.cancelledSpeaking() }
   }
 }

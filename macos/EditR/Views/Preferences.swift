@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, phones, dreamr, atlas
+  case general, editor, folder, changes, search, ais, chats, computerUse, voice, phones, dreamr, atlas
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -12,6 +12,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "AI Changes"
     case .search: "Search"
     case .ais: "Connected AIs"
+    case .chats: "Chats"
+    case .computerUse: "Computer Use"
+    case .voice: "Voice"
     case .phones: "Devices"
     case .dreamr: "DreamR"
     case .atlas: "Atlas"
@@ -25,6 +28,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "checkmark.shield"
     case .search: "magnifyingglass"
     case .ais: "point.3.connected.trianglepath.dotted"
+    case .chats: "bubble.left.and.bubble.right"
+    case .computerUse: "cursorarrow.rays"
+    case .voice: "waveform"
     case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
     case .atlas: "globe"
@@ -54,6 +60,9 @@ struct Preferences: View {
         case .changes: ChangeSettings(notice: $notice)
         case .search: SearchSettings()
         case .ais: AISettings(notice: $notice)
+        case .chats: ChatsSettings()
+        case .computerUse: ComputerUseSettings()
+        case .voice: VoiceSettings()
         case .phones: PhoneSettings(server: brain.companion)
         case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
         case .atlas: AtlasSettings()
@@ -296,7 +305,6 @@ private struct AISettings: View {
         Text("Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
       }
       AccessLevels()
-      ChatSettings()
       PermissionSettings(notice: $notice)
       Section {
         LabeledContent {
@@ -337,103 +345,193 @@ private struct AISettings: View {
 }
 
 /// How new chats open.
-private struct ChatSettings: View {
+private struct ChatsSettings: View {
   @AppStorage("chatsStartOnAir") private var startsOnAir = false
   @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
+  var body: some View {
+    Form {
+      Section {
+        Toggle(isOn: $searchesByDefault) {
+          titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
+        }
+        Toggle(isOn: $startsOnAir) {
+          titled("Start new chats on air", "On air, AI chats you already have can join a chat with its invite. Off, a new chat has only you and the AIs EditR runs until you turn On Air on beside it.")
+        }
+      } header: {
+        Text("New chats")
+      } footer: {
+        Text("A saved chat continues when you type in it, with the same AIs. Computer Use and Live voice have their own panes.")
+      }
+    }
+  }
+}
+
+/// How AIs use this Mac: the mode chats start in, the models, how they work, and what they may do
+/// without asking.
+private struct ComputerUseSettings: View {
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
   @AppStorage("usrBorrowScreen") private var borrowsScreen = true
-  @AppStorage(UsRListener.key) private var listener = UsRListener.driver.rawValue
-  @AppStorage("liveReadsReplies") private var readsReplies = true
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
-    Section {
-      Picker(selection: $defaultMode) {
-        ForEach(UsRMode.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-      } label: {
-        titled("Computer Use in new chats", "The mode a new chat starts in. Direct, Hybrid and Tandem need Claude Code, Codex or Gemini in the chat; Hybrid and On-Device need Mage-VL-Cowork in LM Studio.")
-      }
-      Picker(selection: $usr.hands) {
-        ForEach(UsRSession.handsChoices(installed: installed, current: usr.hands), id: \.self) { Text($0.name).tag($0) }
-      } label: {
-        titled("Tandem's hands", "The small, fast model that looks and clicks in Tandem while the chat's driver plans.")
-      }
-      VStack(alignment: .leading, spacing: 6) {
-        HStack {
-          titled("Hybrid and Tandem pace", "How much the planning AI hands the small model at once. Handing over more saves round trips between them, so it's faster; the small model then makes more of the choices. At every pace it stops and reports at the first surprise, and every action is checked the same way.")
-          Spacer()
-          Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
+    Form {
+      Section {
+        Picker(selection: $defaultMode) {
+          ForEach(UsRMode.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("Mode for chats", "The mode new chats start in, and saved chats when you continue them. Direct, Hybrid, Tandem and Crew need Claude Code, Codex or Gemini in the chat; Hybrid and On-Device need Mage-VL-Cowork in LM Studio. You can change it in any chat.")
         }
-        Slider(
-          value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), in: 0...4, step: 1
-        ) {
-          Text("Pace")
-        } minimumValueLabel: {
-          Label("Careful", systemImage: "tortoise").labelStyle(.iconOnly).help("Careful: one step at a time")
-        } maximumValueLabel: {
-          Label("Fast", systemImage: "hare").labelStyle(.iconOnly).help("Fast: the whole task at once")
+      } header: {
+        Text("Starting")
+      }
+      Section {
+        Picker(selection: $usr.hands) {
+          ForEach(UsRSession.handsChoices(installed: installed, current: usr.hands), id: \.self) { Text($0.name).tag($0) }
+        } label: {
+          titled("Tandem's hands", "The small, fast model that looks and clicks in Tandem while the chat's driver plans.")
         }
-        .labelsHidden()
-        Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
+            titled("Hybrid and Tandem pace", "How much the planning AI hands the small model at once. More is faster, and the small model makes more of the choices. At every pace it stops at the first surprise, and every action is checked the same way.")
+            Spacer()
+            Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
+          }
+          Slider(
+            value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), in: 0...4, step: 1
+          ) {
+            Text("Pace")
+          } minimumValueLabel: {
+            Label("Careful", systemImage: "tortoise").labelStyle(.iconOnly).help("Careful: one step at a time")
+          } maximumValueLabel: {
+            Label("Fast", systemImage: "hare").labelStyle(.iconOnly).help("Fast: the whole task at once")
+          }
+          .labelsHidden()
+          Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
+        }
+        LabeledContent {
+          CrewEditor().frame(maxWidth: 360)
+        } label: {
+          titled("Crew", "The workers a Crew chat's driver leads. They work at the same time in the background, each in its own app; EditR starts only as many as fit in free memory.")
+        }
+      } header: {
+        Text("Models")
       }
-      Toggle(isOn: $usr.background) {
-        titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard. Dragging needs the foreground.")
+      Section {
+        Toggle(isOn: $usr.background) {
+          titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard, so you can keep working.")
+        }
+        Toggle(isOn: $borrowsScreen) {
+          titled("Borrow the screen when needed", "In the background, a step that needs the real pointer, such as a drag, takes the screen for a moment, then puts back your app and pointer. Off, those steps fail instead.")
+        }
+        .disabled(!usr.background)
+        Toggle(isOn: $usr.showPointer) {
+          titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
+        }
+        Picker(selection: $stopStyle) {
+          ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
+        }
+        UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
+      } header: {
+        Text("While it works")
       }
-      Picker(selection: $stopStyle) {
-        ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-      } label: {
-        titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
+      Section {
+        Toggle(isOn: $allowsComputer) {
+          titled("Allow Computer Use without asking", "AIs see the screen and use apps as soon as Computer Use is on, without asking each time. EditR, password managers, Privacy and Security settings and password fields stay off limits, terminals stay look-only, and Stop still works.")
+        }
+        Toggle(isOn: $allowsCommitting) {
+          titled("Also allow Send, Pay and Delete", "Off, buttons such as Send, Submit, Pay, Buy, Delete, Post or Confirm ask every time, with the screenshot.")
+        }
+      } header: {
+        Text("Permissions")
       }
-      UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
-      LabeledContent {
-        CrewEditor().frame(maxWidth: 360)
-      } label: {
-        titled("Crew", "The workers a Crew chat's driver leads. They work at the same time when Work in the Background is on, each in its own app; EditR starts only as many as fit in free memory.")
-      }
-      Toggle(isOn: $borrowsScreen) {
-        titled("Borrow the screen when needed", "In the background, a step that needs the real pointer, such as a drag, takes the screen for a moment, then puts back your app and pointer. Off, those steps fail instead.")
-      }
-      .disabled(!usr.background)
-      Toggle(isOn: $usr.showPointer) {
-        titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
-      }
-      Toggle(isOn: $allowsComputer) {
-        titled("Allow Computer Use without asking", "AIs see the screen and use apps as soon as Computer Use is on, without asking each time. EditR, password managers, Privacy and Security settings and password fields stay off limits, terminals stay look-only, and Stop still works. Buttons such as Send, Pay or Delete are a separate setting.")
-      }
-      Toggle(isOn: $allowsCommitting) {
-        titled("Also allow Send, Pay and Delete", "Off, buttons such as Send, Submit, Pay, Buy, Delete, Post or Confirm ask every time, with the screenshot.")
-      }
-    } header: {
-      Text("Computer Use")
-    }
-    Section {
-      Picker(selection: $listener) {
-        ForEach(UsRListener.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-      } label: {
-        titled("While Computer Use works, talk to", "The driver holds the plan, so it can change course and tell the model clicking. Talking to the model clicking is quicker for small fixes, and the driver hears what you said in its report.")
-      }
-      Toggle(isOn: $readsReplies) {
-        titled("Read replies aloud", "In Live, EditR reads each reply's first few sentences; the rest stays in the chat. It doesn't listen while it speaks.")
-      }
-    } header: {
-      Text("Live voice")
-    } footer: {
-      Text("Start Live with the waveform button beside a chat's message box. Say “pause”, “continue” or “stop” to control Computer Use at once.")
     }
     .task { installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind)) }
-    Section {
-      Toggle(isOn: $searchesByDefault) {
-        titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
+  }
+}
+
+/// Speech recognition for Live voice and dictation, and how Live talks back.
+private struct VoiceSettings: View {
+  @AppStorage(SpeechEngine.key) private var engine = SpeechEngine.apple.rawValue
+  @AppStorage(SpeechEngine.folderKey) private var folderPath = ""
+  @AppStorage(LiveReplies.key) private var replies = LiveReplies.saved.rawValue
+  @AppStorage(LiveBubble.key) private var showsBubble = true
+  @AppStorage("liveInterrupts") private var interrupts = true
+  @AppStorage(UsRListener.key) private var listener = UsRListener.driver.rawValue
+  @State private var problem = ""
+  var body: some View {
+    let model = SpeechEngine.parakeetFolder
+    Form {
+      Section {
+        Picker(selection: $engine) {
+          Text(SpeechEngine.apple.title).tag(SpeechEngine.apple.rawValue)
+          Text(model.map { Parakeet.displayName($0) + " (on this Mac)" } ?? SpeechEngine.parakeet.title)
+            .tag(SpeechEngine.parakeet.rawValue)
+            .selectionDisabled(model == nil)
+        } label: {
+          titled("Recognise speech with", "For Live voice and the microphone button. Both run on this Mac. Parakeet is usually more accurate with names and technical words, and works the same offline.")
+        }
+        LabeledContent {
+          Button("Choose Folder…") { choose() }
+        } label: {
+          if let model {
+            titled("Parakeet model", model.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+          } else {
+            titled("Parakeet model", "None found. EditR uses a Parakeet Core ML model another app already downloaded, such as FluidVoice; it doesn't download one itself.")
+          }
+        }
+        if !problem.isEmpty { Text(problem).editrFont(.caption).foregroundStyle(.orange) }
+      } header: {
+        Text("Speech recognition")
+      } footer: {
+        if engine == SpeechEngine.parakeet.rawValue, model != nil {
+          Text("The first time after EditR opens, Parakeet takes a few seconds to load.")
+        }
       }
-      Toggle(isOn: $startsOnAir) {
-        titled("Start new chats on air", "On air, AI chats you already have can join a chat with its invite. Off, a new chat has only you and the AIs EditR runs until you turn On Air on beside it.")
+      Section {
+        Picker(selection: $replies) {
+          ForEach(LiveReplies.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("Replies", "Read aloud, EditR says each reply's first few sentences; the rest stays in the chat. Silently, replies show in a floating bubble, so EditR can stay behind your other windows.")
+        }
+        Toggle(isOn: $showsBubble) {
+          titled("Show the Live bubble when EditR is behind", "A small floating window with what EditR hears, the latest reply, and buttons to mute or end Live. Drag it anywhere.")
+        }
+        .disabled(replies == LiveReplies.bubble.rawValue)
+        Toggle(isOn: $interrupts) {
+          titled("Talking over a reply stops it", "Start speaking while EditR reads a reply and it stops, along with any AI still writing, and listens to you. Off, EditR ignores what it hears while it speaks.")
+        }
+        Picker(selection: $listener) {
+          ForEach(UsRListener.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("While Computer Use works, talk to", "The driver holds the plan, so it can change course and tell the model clicking. Talking to the model clicking is quicker for small fixes, and the driver hears what you said in its report.")
+        }
+      } header: {
+        Text("Live voice")
+      } footer: {
+        Text("Start Live with the waveform button beside a chat's message box. Say “pause”, “continue” or “stop” to control Computer Use at once.")
       }
-    } header: {
-      Text("Chats")
+    }
+  }
+
+  private func choose() {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.directoryURL = Parakeet.modelsFolder
+    panel.message = "Choose a Parakeet Core ML model folder (with Preprocessor, Encoder, Decoder and JointDecision)."
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    if Parakeet.isModel(url) {
+      folderPath = url.path
+      engine = SpeechEngine.parakeet.rawValue
+      problem = ""
+    } else {
+      problem = "That folder isn't a Parakeet Core ML model."
     }
   }
 }

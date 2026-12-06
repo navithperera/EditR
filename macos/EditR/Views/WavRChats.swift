@@ -18,6 +18,18 @@ struct SavedChatContent: Decodable, Sendable {
   let messages: [Message]
   /// Folders the chat's AIs could read, offered again when it's continued.
   var folders: [String]? = nil
+  /// The AIs EditR ran in the chat, brought back when it's continued.
+  var members: [Member]? = nil
+
+  /// An AI from the chat: its app or model, settings, and its own conversation to resume.
+  struct Member: Decodable, Sendable, Equatable {
+    let name, engine: String
+    var model: String? = nil
+    var effort: String? = nil
+    var search: Bool? = nil
+    var session: String? = nil
+    var folder: String? = nil
+  }
 }
 
 /// Saved WavR chats, kept in `_chats/` in the memory folder and grouped into projects.
@@ -49,6 +61,7 @@ struct SavedChatContent: Decodable, Sendable {
     struct Saved: Decodable { let id: String }
     var input: [String: Any] = ["title": title, "project": project, "posts": room.savedMessages]
     if !room.folders.isEmpty { input["folders"] = room.folders.map(\.path) }
+    if !room.members.isEmpty { input["members"] = room.savedMembers }
     if let id = room.chatID { input["id"] = id }
     do {
       let data = try JSONSerialization.data(withJSONObject: input)
@@ -158,6 +171,8 @@ struct SavedChatView: View {
   let chat: SavedChatContent
   @ObservedObject var room: WavRRoom
   @ObservedObject var library: WavRLibrary
+  @State private var draft = ""
+  @FocusState private var typing: Bool
   var body: some View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 14) {
@@ -165,7 +180,7 @@ struct SavedChatView: View {
           Text(chat.title).editrFont(.title2, weight: .semibold)
           Text(
             [chat.project.isEmpty ? nil : chat.project, "\(chat.messages.count) messages",
-             Self.when(chat.updated)].compactMap { $0 }.joined(separator: " · ")
+             aiNames.isEmpty ? nil : "with " + aiNames, Self.when(chat.updated)].compactMap { $0 }.joined(separator: " · ")
           ).editrFont(.callout).foregroundStyle(.secondary)
         }
         Spacer()
@@ -176,7 +191,7 @@ struct SavedChatView: View {
           Brain.shared.chat.resume(chat)
           library.opened = nil
         }.editrButton(.primary).tint(.teal)
-          .help("Go on air with this chat's messages. Invite AIs again with the new room code.")
+          .help("Open this chat again with its AIs, who remember it. Or just type below.")
       }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
       Divider()
       ScrollView {
@@ -193,7 +208,39 @@ struct SavedChatView: View {
           }
         }.padding(.horizontal, 22).padding(.vertical, 14)
       }
+      .defaultScrollAnchor(.bottom)
+      Divider()
+      // Type to pick the chat up where it stopped, with the same AIs.
+      HStack(alignment: .bottom, spacing: 10) {
+        TextField(continuePrompt, text: $draft, axis: .vertical)
+          .textFieldStyle(.plain).lineLimit(1...5)
+          .padding(.horizontal, 12).padding(.vertical, 8)
+          .editrField()
+          .focused($typing)
+          .onSubmit(send)
+        Button(action: send) {
+          Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
+        }.buttonStyle(.plain).foregroundStyle(.tint)
+          .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > WavRRoom.messageLimit)
+          .keyboardShortcut(.return, modifiers: .command)
+          .help("Continue this chat with your message (⌘↩)")
+      }
+      .padding(.horizontal, 22).padding(.vertical, 12)
     }
+    .onAppear { typing = true }
+  }
+  private var aiNames: String { (chat.members ?? []).map(\.name).joined(separator: ", ") }
+  private var continuePrompt: String {
+    aiNames.isEmpty ? "Message to continue this chat" : "Message \(aiNames) to continue this chat"
+  }
+  /// Continues the chat, with its AIs back and remembering it, and sends the message.
+  private func send() {
+    let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !message.isEmpty, message.utf8.count <= WavRRoom.messageLimit else { return }
+    let continued = Brain.shared.chat.resume(chat)
+    guard continued.say(message) else { return }
+    draft = ""
+    library.opened = nil
   }
   static func when(_ iso: String) -> String {
     guard let date = try? Date(iso, strategy: .iso8601) else { return iso }

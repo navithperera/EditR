@@ -62,10 +62,16 @@ import SwiftUI
   }
   /// Continue a saved chat: in the selected chat if nothing has happened in it, otherwise in a
   /// new one.
-  func resume(_ chat: SavedChatContent) {
+  @discardableResult func resume(_ chat: SavedChatContent) -> WavRRoom {
+    // Already open: go to it rather than starting it twice.
+    if let open = items.first(where: { $0.room.live && $0.room.chatID == chat.id }) {
+      selected = open.id
+      return open.room
+    }
     let item = current.flatMap { $0.isUnused ? $0 : nil } ?? open()
     item.room.resume(chat, onAir: WavRRoom.startsOnAir)
     selected = item.id
+    return item.room
   }
 
   var current: Item? { items.first { $0.id == selected } }

@@ -41,6 +41,22 @@ import SwiftUI
   }
   /// An AI that EditR runs itself and that replies on its own.
   struct Member: Identifiable, Equatable {
+    /// An AI from a saved chat, or nil for an engine this app doesn't know.
+    init?(saved: SavedChatContent.Member) {
+      let engine: Engine
+      switch saved.engine {
+      case "apple": engine = .apple
+      case "lmstudio": engine = .lmStudio(model: saved.model ?? "")
+      default:
+        guard let kind = AICommand.Kind(rawValue: saved.engine) else { return nil }
+        engine = .command(kind: kind, model: saved.model ?? "", effort: saved.effort ?? "", search: saved.search ?? false)
+      }
+      self.init(name: saved.name, engine: engine)
+    }
+    init(name: String, engine: Engine) {
+      self.name = name
+      self.engine = engine
+    }
     enum Engine: Equatable {
       case apple
       case lmStudio(model: String)
@@ -84,7 +100,7 @@ import SwiftUI
   @Published private(set) var live = false
   /// On air: AI chats connected to EditR can join with the invite. A chat can be open off air.
   @Published private(set) var onAir = false
-  /// Whether new chats go on air as they open (Settings › Connected AIs).
+  /// Whether new chats go on air as they open (Settings › Chats).
   static var startsOnAir: Bool { UserDefaults.standard.bool(forKey: "chatsStartOnAir") }
   /// Stay Tuned: tell connected AIs to keep listening with wavr_listen after every read and post.
   @Published var stayTuned = true
@@ -218,7 +234,11 @@ import SwiftUI
     guard live else { return }
     autosave = saveHistory
     for member in members { add(member) }
-    // The owner's default Computer Use mode for new chats, if this chat can use it.
+    applyDefaultComputerUse()
+  }
+  /// The owner's default Computer Use mode from Settings, if this chat can use it: for new
+  /// chats and continued ones alike.
+  func applyDefaultComputerUse() {
     let mode = UsRMode.defaultForNewChats
     if mode != .off, !mode.hasDriver || driver != nil { computerUse = mode }
   }
@@ -342,8 +362,41 @@ import SwiftUI
     offeredFolders = (chat.folders ?? []).map { URL(fileURLWithPath: $0, isDirectory: true) }
       .filter { FileManager.default.fileExists(atPath: $0.path) }
     savedThrough = transcript.last?.id
+    // The same AIs come back, each resuming its own conversation where it can, so they
+    // remember the chat; one that can't resume starts again from the recent messages.
+    for saved in chat.members ?? [] {
+      guard let member = Member(saved: saved) else { continue }
+      add(member)
+      if let id = saved.session, !id.isEmpty, let folder = saved.folder, !folder.isEmpty, members.contains(where: { $0.id == member.id }) {
+        sessions[member.id] = (AICommand.Session(id: id, folder: URL(fileURLWithPath: folder, isDirectory: true)), sequence)
+      }
+    }
+    // Computer Use as Settings sets it for chats, as in a new one.
+    applyDefaultComputerUse()
     // A continued chat is already saved; keep saving to it.
     autosave = true
+  }
+  /// The AIs EditR runs here, as a saved chat keeps them.
+  var savedMembers: [[String: Any]] {
+    members.compactMap { member in
+      var saved: [String: Any] = ["name": member.name]
+      switch member.engine {
+      case .apple: saved["engine"] = "apple"
+      case .lmStudio(let model):
+        saved["engine"] = "lmstudio"
+        saved["model"] = model
+      case .command(let kind, let model, let effort, let search):
+        saved["engine"] = kind.rawValue
+        if !model.isEmpty { saved["model"] = model }
+        if !effort.isEmpty { saved["effort"] = effort }
+        if search { saved["search"] = true }
+        if let known = sessions[member.id] {
+          saved["session"] = known.session.id
+          saved["folder"] = known.session.folder.path
+        }
+      }
+      return saved
+    }
   }
   /// The transcript as the engine saves it.
   var savedMessages: [[String: Any]] {
@@ -529,11 +582,20 @@ import SwiftUI
   func sayLive(_ text: String) {
     let usr = UsRSession.shared
     guard live, usr.isBusy else {
+      // Talking over AIs that are still writing stops them: what was just said comes first.
+      if LiveVoice.interrupts { interruptReplies() }
       say(text)
       return
     }
     append(sender: Self.ownerName, message: text, kind: .owner, quiet: true)
     usr.hear(text)
+  }
+  /// Stops the AIs writing a reply now. Their sessions stay, so they carry on from the next message.
+  func interruptReplies() {
+    guard let replying else { return }
+    replying.cancel()
+    self.replying = nil
+    typing = typing.filter { $0 == Self.computerName }
   }
   private func runOnDevice(_ task: String) {
     computerRun?.cancel()
@@ -1833,6 +1895,11 @@ struct LiveBar: View {
       }
       .editrFont(.caption)
       Spacer(minLength: 8)
+      if voice.speaking {
+        Button("Stop speaking", systemImage: "speaker.slash.fill") { voice.interruptSpeaking() }
+          .labelStyle(.iconOnly).buttonStyle(.borderless)
+          .help("Stop reading this reply aloud. Talking over it does the same.")
+      }
       Button(voice.muted ? "Unmute" : "Mute", systemImage: voice.muted ? "mic.slash.fill" : "mic.fill") { voice.muted.toggle() }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .help(voice.muted ? "Listen again" : "Stop listening for now; Live stays on")
@@ -1846,6 +1913,7 @@ struct LiveBar: View {
   }
 
   private var title: String {
+    if voice.loading { return "Loading Parakeet…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
     if usr.paused { return "Computer Use is paused" }
@@ -1858,7 +1926,10 @@ struct LiveBar: View {
       let to = UsRListener.saved == .driver ? "the driver" : "the model clicking"
       return "Talk to steer Computer Use; your words go to \(to). Say “pause” or “stop” any time."
     }
-    return "Say something and pause; it's sent like a message. Replies are read aloud."
+    switch LiveReplies.saved {
+    case .bubble: return "Say something and pause; it's sent like a message. Replies show in the Live bubble."
+    case .aloud, .both: return "Say something and pause; it's sent like a message. Talk over a reply to stop it."
+    }
   }
 }
 

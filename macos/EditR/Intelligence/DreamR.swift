@@ -367,7 +367,7 @@ import UserNotifications
   }
   static func askToNotify() {
     #if !EDITR_REGRESSION
-      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable _, _ in }
     #endif
   }
   private static func notify(_ dream: Dream, scheduled: Bool) {
