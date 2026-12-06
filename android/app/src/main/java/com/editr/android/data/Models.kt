@@ -104,19 +104,79 @@ data class ChatSummary(
     val members: List<String>,
     val typing: List<String>,
     val latest: Int,
+    /** The chat's Computer Use mode: off, direct, hybrid, tandem, crew or onDevice. */
+    val computerUse: String = "off",
 ) {
     companion object {
         fun from(o: JSONObject) = ChatSummary(
             o.str("id"), o.str("title"), o.optBoolean("council"), o.optBoolean("live"), o.optBoolean("onAir"),
             o.optBoolean("busy"), o.optJSONArray("members").strings(), o.optJSONArray("typing").strings(), o.optInt("latest"),
+            o.strOrNull("computerUse") ?: "off",
         )
     }
 }
 
-data class Post(val id: Int, val sender: String, val message: String, val date: Instant?, val kind: String) {
+data class Post(
+    val id: Int,
+    val sender: String,
+    val message: String,
+    val date: Instant?,
+    val kind: String,
+    /** Said aloud in Live voice and written down by speech recognition. */
+    val spoken: Boolean = false,
+) {
     val mine: Boolean get() = kind == "owner"
     companion object {
-        fun from(o: JSONObject) = Post(o.optInt("id"), o.str("sender"), o.str("message"), instant(o.str("date")), o.str("kind"))
+        fun from(o: JSONObject) = Post(
+            o.optInt("id"), o.str("sender"), o.str("message"), instant(o.str("date")), o.str("kind"), o.optBoolean("spoken"),
+        )
+    }
+}
+
+/** A Computer Use mode, and why the chat can't use it now (null when it can). */
+data class ComputerMode(val id: String, val title: String, val detail: String, val problem: String?)
+
+/** A Computer Use question waiting for the owner, with a screenshot (JPEG, base64) when there is one. */
+data class ComputerApproval(
+    val id: String,
+    val title: String,
+    val step: String,
+    val message: String,
+    val picture: String?,
+    /** Only Allow and Deny: a button such as Send or Pay, asked every time. */
+    val once: Boolean,
+) {
+    companion object {
+        fun from(o: JSONObject) = ComputerApproval(
+            o.str("id"), o.str("title"), o.str("step"), o.str("message"), o.strOrNull("picture"), o.optBoolean("once"),
+        )
+    }
+}
+
+/** What Computer Use on the Mac is doing, for this phone. */
+data class ComputerState(
+    val access: String = "off",
+    val busy: Boolean = false,
+    val acting: String? = null,
+    val paused: Boolean = false,
+    val stopReason: String? = null,
+    val steps: List<String> = emptyList(),
+    val approval: ComputerApproval? = null,
+    /** Chats whose Computer Use is on. */
+    val active: List<String> = emptyList(),
+    /** For the chat last asked about. */
+    val chat: String? = null,
+    val modes: List<ComputerMode> = emptyList(),
+) {
+    companion object {
+        fun from(o: JSONObject) = ComputerState(
+            o.str("access"), o.optBoolean("busy"), o.strOrNull("acting"), o.optBoolean("paused"), o.strOrNull("stopReason"),
+            o.optJSONArray("steps").strings(), o.optJSONObject("approval")?.let(ComputerApproval::from),
+            o.optJSONArray("active").strings(), o.strOrNull("chat"),
+            o.optJSONArray("modes").objects().map {
+                ComputerMode(it.str("id"), it.str("title"), it.str("detail"), it.strOrNull("problem"))
+            },
+        )
     }
 }
 
@@ -136,13 +196,18 @@ data class DeviceSettings(
     val chat: String = "post",
     val requests: String = "answer",
     val level: String = "personal",
+    /** Computer Use on the Mac: off, watch (follow and stop) or control. */
+    val computer: String = "off",
 ) {
     val canWrite get() = changes != "read"
     val canPost get() = chat == "post"
     val canAnswer get() = requests == "answer"
+    val canWatchComputer get() = computer != "off"
+    val canControlComputer get() = computer == "control" && canPost
     companion object {
         fun from(o: JSONObject) = DeviceSettings(
             o.str("name"), o.str("changes"), o.optBoolean("approve"), o.str("chat"), o.str("requests"), o.str("level"),
+            o.strOrNull("computer") ?: "off",
         )
     }
 }

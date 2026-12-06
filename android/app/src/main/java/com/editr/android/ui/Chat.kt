@@ -29,6 +29,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,6 +164,36 @@ fun RoomScreen(id: String) {
     if (showMembers) ChatMembersSheet(id) { showMembers = false }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // With Computer Use control, messages from the phone reach the working AI mid-task.
+    val steers = device.canControlComputer && chat != null && chat.computerUse != "off"
+    val live = remember(id) {
+        PhoneLive(context.applicationContext, send = { text ->
+            model.launch {
+                runCatching { if (device.canControlComputer) model.steer(id, text, spoken = true) else model.say(id, text, spoken = true) }
+                    .onFailure { model.notice(it.message ?: "Couldn't send.") }
+            }
+        }, failed = { model.notice(it) })
+    }
+    DisposableEffect(id) { onDispose { live.stop() } }
+    val liveOn by live.on.collectAsState()
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) live.start() else model.notice("Allow the microphone for EditR to use Live.")
+    }
+    fun toggleLive() {
+        when {
+            liveOn -> live.stop()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> live.start()
+            else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    // Replies are read aloud on the phone while Live is on.
+    var lastHeard by remember(id) { mutableStateOf(posts.lastOrNull()?.id ?: 0) }
+    LaunchedEffect(posts.size, liveOn) {
+        val fresh = posts.filter { it.id > lastHeard }
+        lastHeard = posts.lastOrNull()?.id ?: lastHeard
+        if (liveOn) fresh.filter { !it.mine }.forEach { live.reply(it.sender, it.message, (chat?.members?.size ?: 0) > 1) }
+    }
     LaunchedEffect(id, link) { if (link == Link.Online) runCatching { model.openChat(id) } }
     LaunchedEffect(posts.size) { if (posts.isNotEmpty()) list.animateScrollToItem(posts.size) }
 
@@ -191,17 +233,24 @@ fun RoomScreen(id: String) {
                     }
                 }
             }
+            if (chat != null && device.canWatchComputer && (device.canControlComputer || chat.computerUse != "off")) {
+                item(key = "computer") { ComputerPanel(chat) }
+            }
             items(posts, key = { it.id }) { p -> Bubble(p, posts) }
             if (chat != null && (chat.typing.isNotEmpty() || chat.busy)) {
                 item { T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, Modifier.padding(8.dp), color = theme.primary) }
             }
         }
         if (device.canPost && chat != null) {
-            Composer(draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council) {
+            if (liveOn) LiveStrip(live)
+            Composer(
+                draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council,
+                live = liveOn, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
+            ) {
                 val text = draft
                 draft = ""
                 scope.launch {
-                    runCatching { model.say(id, text) }.onFailure {
+                    runCatching { if (steers) model.steer(id, text) else model.say(id, text) }.onFailure {
                         draft = text
                         model.notice(it.message ?: "Couldn't send.")
                     }
@@ -211,8 +260,49 @@ fun RoomScreen(id: String) {
     }
 }
 
+/** Live voice above the message box: what the phone hears, reading replies aloud, and ending Live. */
 @Composable
-private fun Composer(text: String, change: (String) -> Unit, enabled: Boolean, council: Boolean, send: () -> Unit) {
+private fun LiveStrip(live: PhoneLive) {
+    val theme = LocalTheme.current
+    val heard by live.heard.collectAsState()
+    val speaking by live.speaking.collectAsState()
+    val level by live.level.collectAsState()
+    var reads by remember { mutableStateOf(live.readsReplies) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+            .background(theme.primary.copy(alpha = 0.12f)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.GraphicEq, null, tint = theme.primary.copy(alpha = 0.5f + level / 2), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            T(if (speaking) "Speaking…" else if (heard.isEmpty()) "Live: listening" else "Hearing you…", TextKind.Caption, color = theme.primary)
+            T(heard.ifEmpty { "Talk and pause; it's sent to the chat on your ${Computer.word}." }, TextKind.Footnote,
+                color = theme.secondaryText, maxLines = 1)
+        }
+        if (speaking) {
+            IconButton(Icons.AutoMirrored.Rounded.VolumeOff, "Stop speaking", theme.text) { live.stopSpeaking() }
+        } else {
+            IconButton(if (reads) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (reads) "Don't read replies" else "Read replies aloud", theme.text) {
+                reads = !reads
+                live.readsReplies = reads
+            }
+        }
+        IconButton(Icons.Rounded.Close, "End Live", theme.text) { live.stop() }
+    }
+}
+
+@Composable
+private fun Composer(
+    text: String,
+    change: (String) -> Unit,
+    enabled: Boolean,
+    council: Boolean,
+    live: Boolean = false,
+    onLive: (() -> Unit)? = null,
+    steers: Boolean = false,
+    send: () -> Unit,
+) {
     val theme = LocalTheme.current
     val haze = LocalHaze.current
     Row(
@@ -222,8 +312,25 @@ private fun Composer(text: String, change: (String) -> Unit, enabled: Boolean, c
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        EField(text, change, if (council) "Ask the council…" else "Message · @Name to address an AI", Modifier.weight(1f), singleLine = false)
+        EField(
+            text, change,
+            when {
+                council -> "Ask the council…"
+                steers -> "Message, or steer Computer Use"
+                else -> "Message · @Name to address an AI"
+            },
+            Modifier.weight(1f), singleLine = false,
+        )
         Spacer(Modifier.width(6.dp))
+        if (onLive != null && enabled && text.isBlank()) {
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).background(if (live) theme.primary else theme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(Icons.Rounded.GraphicEq, if (live) "End Live" else "Live voice", if (live) theme.onPrimary else theme.text) { onLive() }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(if (enabled && text.isNotBlank()) theme.primary else theme.secondaryContainer),
             contentAlignment = Alignment.Center,
@@ -258,11 +365,12 @@ fun Bubble(p: Post, all: List<Post>) {
             }
             SelectionContainer {
                 Text(
-                    p.message,
+                    if (p.spoken) "“${p.message}”" else p.message,
                     Modifier.clip(shape)
                         .background(if (p.mine) theme.primary else theme.surface)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = theme.font(TextKind.Body), color = if (p.mine) theme.onPrimary else theme.text,
+                    style = theme.font(TextKind.Body).let { if (p.spoken) it.copy(fontStyle = FontStyle.Italic) else it },
+                    color = if (p.mine) theme.onPrimary else theme.text,
                 )
             }
         }

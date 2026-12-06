@@ -81,6 +81,31 @@ object Notifications {
         )
     }
 
+    /** Computer Use on the Mac waits for an answer: open the chat to see the screenshot and answer. */
+    fun computer(context: Context, a: com.editr.android.data.ComputerApproval, chat: String?, settings: Settings) {
+        if (!settings.notifyRequests) return
+        post(
+            context, "computer:${a.id}",
+            NotificationCompat.Builder(context, REQUESTS).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Computer Use: ${a.title}")
+                .setContentText(a.step.take(160))
+                .setStyle(NotificationCompat.BigTextStyle().bigText((a.step + "\n" + a.message).take(600)))
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, REQUESTS).setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle("Computer Use is waiting for you").build(),
+                )
+                .setAutoCancel(true)
+                .setContentIntent(open(context, "chat", chat ?: "")),
+        )
+    }
+
+    fun cancelComputer(context: Context, id: String) {
+        NotificationManagerCompat.from(context).cancel("computer:$id", 0)
+    }
+
     fun cancelRequest(context: Context, id: String) {
         NotificationManagerCompat.from(context).cancel("request:$id", 0)
     }

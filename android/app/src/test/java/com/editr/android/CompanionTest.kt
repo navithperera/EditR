@@ -4,10 +4,14 @@ import com.editr.android.data.Computer
 import com.editr.android.net.pairingNumber
 import com.editr.android.ui.Block
 import com.editr.android.ui.PairLink
+import com.editr.android.ui.PhoneLive
+import com.editr.android.data.DeviceSettings
 import com.editr.android.ui.describeTag
 import com.editr.android.ui.parseNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class CompanionTest {
@@ -81,5 +85,19 @@ class CompanionTest {
         Computer.set("")
         assertEquals("computer", Computer.word)
         assertEquals("Computer", Computer.title)
+    }
+
+    @Test
+    fun liveRepliesAreShortenedForListening() {
+        assertEquals("Done. See the docs and: (code in the chat) a link", PhoneLive.forSpeech("**Done.** See [the docs](https://x.y) and:\n```kotlin\nval a = 1\n```\nhttps://example.com"))
+        assertTrue(PhoneLive.forSpeech("This is a sentence. ".repeat(60)).endsWith("The rest is in the chat."))
+    }
+
+    @Test
+    fun computerUseIsOffUntilTheMacAllowsIt() {
+        assertFalse(DeviceSettings().canWatchComputer)
+        assertFalse(DeviceSettings(computer = "watch").canControlComputer)
+        assertTrue(DeviceSettings(computer = "control").canControlComputer)
+        assertFalse(DeviceSettings(chat = "read", computer = "control").canControlComputer)
     }
 }

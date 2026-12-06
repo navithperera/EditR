@@ -353,6 +353,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private struct Note {
     let text: String
     var listener: UsRListener
+    /// Said in Live voice, so speech recognition may have misheard it; false when typed on a phone.
+    var spoken = true
   }
   private var notes: [Note] = []
   /// Words told to the small model in its current run, for its report to the driver.
@@ -373,13 +375,13 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// The owner's words while Computer Use runs. They reach the chosen AI at its next step:
   /// the driver in its next tool result, Mage in its next look, Tandem's hands in their next
   /// tool result. With nobody to take them, they go to whoever is working.
-  func hear(_ text: String, listener: UsRListener = .saved) {
+  func hear(_ text: String, listener: UsRListener = .saved, spoken: Bool = true) {
     var listener = mode == .crew ? .driver : listener
     let handsWorking = mageRunning || ports.values.contains(where: \.isHands)
     let driverWorking = ports.values.contains(where: { !$0.isHands })
     if listener == .hands, !handsWorking { listener = .driver }
     if listener == .driver, !driverWorking, handsWorking { listener = .hands }
-    notes.append(Note(text: text, listener: listener))
+    notes.append(Note(text: text, listener: listener, spoken: spoken))
     let name = listener == .driver ? (actorDriver ?? "the driver") : (mageRunning ? "On-Device" : hands.name)
     heard = (text, name)
     record("You said: “\(text.prefix(120))” (for \(name))")
@@ -388,8 +390,17 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private var actorDriver: String?
   /// Takes the notes for `listener`, phrased for that AI.
   private func takeNotes(for listener: UsRListener) -> String? {
-    let mine = notes.filter { $0.listener == listener }.map(\.text)
+    let theirs = notes.filter { $0.listener == listener }
+    let mine = theirs.map(\.text)
     guard !mine.isEmpty else { return nil }
+    if !theirs.contains(where: \.spoken) {
+      notes.removeAll { $0.listener == listener }
+      if listener == .hands { toldHands += mine }
+      let typed = mine.map { "“\($0)”" }.joined(separator: " then ")
+      return listener == .driver
+        ? "The owner just wrote, from their phone while you worked: \(typed). Follow it, changing your plan if needed."
+        : "The owner (the person you both work for, not the planning AI) just wrote, from their phone: \(typed). Follow it; it comes before the planning AI's task where they differ."
+    }
     notes.removeAll { $0.listener == listener }
     if listener == .hands { toldHands += mine }
     let quoted = mine.map { "“\($0)”" }.joined(separator: " then ")

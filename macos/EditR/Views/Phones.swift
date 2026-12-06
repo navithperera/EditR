@@ -104,6 +104,15 @@ private struct PhoneRow: View {
         Text("See them").tag("see")
         Text("See and answer").tag("answer")
       }
+      Picker("Computer Use", selection: Binding(get: { device.computerAccess }, set: { new in
+        var changed = device
+        changed.computer = new
+        server.update(changed)
+      })) {
+        Text("Off").tag("off")
+        Text("Follow and stop").tag("watch")
+        Text("Control").tag("control")
+      }
       HStack {
         Spacer()
         Button("Remove Phone…", systemImage: "trash", role: .destructive, action: remove)
@@ -135,7 +144,13 @@ private struct PhoneRow: View {
     case "full": parts.append("Memories added or edited on this phone are saved at once, without review. Each change still shows in History.")
     default: parts.append("Memories added or edited on this phone wait in the Review Queue for you.")
     }
-    if device.requests == "answer" {
+    switch device.computerAccess {
+    case "watch": parts.append("The phone shows what Computer Use is doing and can stop it.")
+    case "control":
+      parts.append("The phone can also choose a chat's Computer Use mode, answer its approvals, pause it, and steer it by typing or Live voice.")
+    default: break
+    }
+    if device.requests == "answer" || device.computerAccess == "control" {
       parts.append("Allow and Deny from the phone need its fingerprint or face.")
     }
     return parts.joined(separator: " ")

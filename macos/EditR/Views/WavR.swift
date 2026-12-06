@@ -595,6 +595,16 @@ import SwiftUI
     append(sender: Self.ownerName, message: text, kind: .owner, quiet: true, spoken: true)
     usr.hear(text)
   }
+  /// A message from the owner's phone: while Computer Use works it reaches the working AI
+  /// mid-task, as Live does; otherwise it's a message like any typed one.
+  @discardableResult func steer(_ text: String) -> Bool {
+    let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let usr = UsRSession.shared
+    guard live, usr.isBusy, !message.isEmpty, message.utf8.count <= Self.messageLimit else { return say(message) }
+    append(sender: Self.ownerName, message: message, kind: .owner, quiet: true)
+    usr.hear(message, spoken: false)
+    return true
+  }
   /// Stops the AIs writing a reply now. Their sessions stay, so they carry on from the next message.
   func interruptReplies() {
     guard let replying else { return }

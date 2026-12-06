@@ -75,15 +75,20 @@ struct ComputerUseMenu: View {
   }
 
   /// Why a mode can't be chosen now, or nil.
-  private func problem(_ mode: UsRMode) -> String? {
-    switch mode {
+  private func problem(_ mode: UsRMode) -> String? { mode.problem(hasDriver: room.driver != nil, mageLoaded: model != nil) }
+}
+
+extension UsRMode {
+  /// Why this mode can't be chosen in a chat now, or nil: from the Mac's menu and from phones.
+  func problem(hasDriver: Bool, mageLoaded: Bool) -> String? {
+    switch self {
     case .off, .hands: return nil
-    case .direct: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to drive." : nil
-    case .tandem, .crew: return room.driver == nil ? "Add Claude Code, Codex or Gemini to the chat to lead." : nil
+    case .direct: return hasDriver ? nil : "Add Claude Code, Codex or Gemini to the chat to drive."
+    case .tandem, .crew: return hasDriver ? nil : "Add Claude Code, Codex or Gemini to the chat to lead."
     case .hybrid:
-      if room.driver == nil { return "Add Claude Code, Codex or Gemini to the chat to plan." }
-      return model == nil ? "Load Mage-VL-Cowork in LM Studio." : nil
-    case .onDevice: return model == nil ? "Load Mage-VL-Cowork in LM Studio." : nil
+      if !hasDriver { return "Add Claude Code, Codex or Gemini to the chat to plan." }
+      return mageLoaded ? nil : "Load Mage-VL-Cowork in LM Studio."
+    case .onDevice: return mageLoaded ? nil : "Load Mage-VL-Cowork in LM Studio."
     }
   }
 }

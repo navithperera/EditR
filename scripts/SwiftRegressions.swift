@@ -371,6 +371,25 @@ import SwiftUI
     let spokenContext = WavRRoom.transcript(posts: saved.posts, respondingTo: saved.posts.last!)
     precondition(spokenContext.hasSuffix("Reply to You (said aloud in Live voice; speech recognition wrote it down, so some words may be misheard: go by the meaning): open the weather"))
     precondition(spokenContext.contains("\nYou: Next"))
+    // A phone's message while Computer Use isn't working is an ordinary message.
+    precondition(saved.steer("from the phone") && saved.posts.last?.message == "from the phone" && saved.posts.last?.isSpoken == false)
+    // Phones: Computer Use is off until the owner allows it, and answers are signed text.
+    let oldPhone = try! JSONDecoder().decode(
+      CompanionServer.Device.self,
+      from: Data(#"{"id":"p","name":"Pixel","model":"Pixel","fingerprint":"f","answerKey":"k","paired":0,"changes":"suggest","approve":false,"chat":"post","requests":"answer"}"#.utf8))
+    precondition(oldPhone.computerAccess == "off")
+    precondition(CompanionServer.computerAnswerText("A-1", "chat") == "editr-computer|A-1|chat")
+    precondition(UsRMode.direct.problem(hasDriver: false, mageLoaded: true) != nil && UsRMode.direct.problem(hasDriver: true, mageLoaded: false) == nil)
+    precondition(UsRMode.hybrid.problem(hasDriver: true, mageLoaded: false) != nil && UsRMode.off.problem(hasDriver: false, mageLoaded: false) == nil)
+    let phoneScreen = NSImage(size: NSSize(width: 1800, height: 1000), flipped: false) { rect in
+      NSColor.orange.setFill()
+      rect.fill()
+      return true
+    }
+    let png = NSBitmapImageRep(data: phoneScreen.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+    let phoneShot = CompanionServer.phonePicture(png).flatMap { Data(base64Encoded: $0) }
+    let small = phoneShot.flatMap { NSBitmapImageRep(data: $0) }
+    precondition(small != nil && small!.pixelsWide <= 900 && phoneShot!.starts(with: [0xFF, 0xD8]))
     saved.stop()
     precondition(saved.transcript.isEmpty && saved.chatID == nil && saved.chatTitle.isEmpty)
     // A continued chat brings its AIs back, each resuming its own conversation, and saves them again.

@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Build
 import com.editr.android.data.AtlasData
 import com.editr.android.data.ChatSummary
+import com.editr.android.data.ComputerState
 import com.editr.android.data.DeviceSettings
 import com.editr.android.data.Hit
 import com.editr.android.data.Home
@@ -67,6 +68,7 @@ class AppModel(val app: Application) {
     val saved = MutableStateFlow<List<SavedChat>>(emptyList())
     val proposals = MutableStateFlow<List<Proposal>>(emptyList())
     val device = MutableStateFlow(DeviceSettings())
+    val computer = MutableStateFlow(ComputerState())
     val macStyle = MutableStateFlow(store.macStyle)
     val macName = MutableStateFlow(store.mac.value?.name ?: "")
     /** Notes read since the last vault change, so going back is instant. */
@@ -143,6 +145,7 @@ class AppModel(val app: Application) {
                 }
             }
             "device" -> (data as? JSONObject)?.let { device.value = DeviceSettings.from(it) }
+            "computer" -> (data as? JSONObject)?.let { computerChanged(ComputerState.from(it)) }
             "revoked" -> {
                 notice("This phone was removed on your ${Computer.word}. Pair again to reconnect.")
                 forget()
@@ -345,6 +348,52 @@ class AppModel(val app: Application) {
         Notifications.cancelRequest(app, id)
     }
 
+    // MARK: Computer Use
+
+    /** A new state from the Mac; events leave out the modes, which stay from the last request. */
+    private fun computerChanged(new: ComputerState) {
+        val old = computer.value
+        computer.value = if (new.modes.isEmpty()) new.copy(chat = old.chat, modes = old.modes) else new
+        val approval = new.approval
+        if (approval != null && approval.id != old.approval?.id && !foreground) {
+            Notifications.computer(app, approval, old.chat ?: new.active.firstOrNull(), store.settings.value)
+        }
+        if (approval == null && old.approval != null) Notifications.cancelComputer(app, old.approval.id)
+    }
+
+    suspend fun loadComputer(chat: String) {
+        computerChanged(ComputerState.from(companion.call("computer.state", JSONObject().put("chat", chat), 20_000) as JSONObject))
+    }
+
+    suspend fun setComputerMode(chat: String, mode: String) {
+        computerChanged(ComputerState.from(companion.call("computer.mode", JSONObject().put("chat", chat).put("mode", mode), 20_000) as JSONObject))
+        refreshChats()
+    }
+
+    /** Stop, pause or resume. */
+    suspend fun computerAction(action: String) {
+        computerChanged(ComputerState.from(companion.call("computer.$action") as JSONObject))
+    }
+
+    /** A message that reaches Computer Use mid-task when it's working; spoken ones are marked as speech. */
+    suspend fun steer(chat: String, text: String, spoken: Boolean = false) {
+        companion.call("computer.say", JSONObject().put("chat", chat).put("text", text).put("spoken", spoken))
+    }
+
+    /** The exact text the answer key signs; the Mac checks the same text. */
+    fun computerAnswerText(id: String, answer: String) = "editr-computer|$id|$answer"
+
+    /** Answer a Computer Use approval: once, chat or deny, signed by a Signature the owner just unlocked. */
+    suspend fun answerComputer(id: String, answer: String, unlocked: Signature) {
+        unlocked.update(computerAnswerText(id, answer).toByteArray())
+        val signature = Base64.getEncoder().encodeToString(unlocked.sign())
+        computerChanged(
+            ComputerState.from(
+                companion.call("computer.answer", JSONObject().put("id", id).put("answer", answer).put("signature", signature)) as JSONObject,
+            ),
+        )
+    }
+
     // MARK: Chats
 
     suspend fun openChat(id: String) {
@@ -355,8 +404,8 @@ class AppModel(val app: Application) {
         posts.value = posts.value + (id to (current + new.filter { p -> current.none { it.id == p.id } }))
     }
 
-    suspend fun say(chat: String, text: String) {
-        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text))
+    suspend fun say(chat: String, text: String, spoken: Boolean = false) {
+        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text).put("spoken", spoken))
     }
 
     suspend fun newChat(): String {
