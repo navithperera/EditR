@@ -139,6 +139,22 @@ import UniformTypeIdentifiers
       .lazy.compactMap { (key: String) -> String? in attribute(element, key) }.first { !$0.isEmpty }.map { String($0.prefix(120)) }
   }
 
+  /// Kinds of control whose title says what they are, so a different title means a wrong spot.
+  /// Text, cells, rows and fields aren't among them: their value is content, not a name.
+  static let namedRoles: Set<String> = [
+    "AXButton", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox", "AXTab",
+    "AXLink", "AXDisclosureTriangle",
+  ]
+  /// The title or description of the control at a point, when it's a kind whose name says what it
+  /// is; nil for anything else, which a click check then can't fault. A checkbox's value (0 or 1)
+  /// and a list row's text are never taken for its name.
+  static func controlName(at point: CGPoint, in pid: pid_t? = nil) -> String? {
+    guard let element = element(at: point, in: pid), let role: String = attribute(element, kAXRoleAttribute), namedRoles.contains(role)
+    else { return nil }
+    return [kAXTitleAttribute, kAXDescriptionAttribute]
+      .lazy.compactMap { (key: String) -> String? in attribute(element, key) }.first { !$0.isEmpty }.map { String($0.prefix(120)) }
+  }
+
   /// A square of a screenshot around a point on the screen, as its own `Shot`, so a model's
   /// 0–1000 answer inside it maps back to the screen. Taken from a full-size screenshot, it shows
   /// small things in more pixels than the whole screen at 1280 does.

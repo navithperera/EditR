@@ -711,6 +711,26 @@ import SwiftUI
     precondition(UsRDriver.steps(in: "Open Safari") == [QStep(kind: .open, target: "Safari")])
     precondition(UsRDriver.steps(in: "Select the Dark option and click Apply").count == 2)
     precondition(UsRDriver.steps(in: "  ").isEmpty)
+    // A planner's numbered hand-off: list markers come off, and "Done when:" and the goal aren't clicked.
+    let handOff = "Goal: send Sam a note\n1. Click the To field\n2) Type \"Sam\" into the To field\n- Press return\nStep 4: Click Send\nDone when: the message is in Sent, then stop."
+    precondition(
+      UsRDriver.steps(in: handOff)
+        == [
+          QStep(kind: .click, target: "Click the To field"), QStep(kind: .click, target: "click the To field"), QStep(kind: .type, text: "Sam"),
+          QStep(kind: .keys, keys: ["return"]), QStep(kind: .click, target: "Click Send"),
+        ])
+    precondition(UsRDriver.doneWhen(in: handOff) == "the message is in Sent, then stop." && UsRDriver.doneWhen(in: "Click Send") == nil)
+    precondition(UsRDriver.steps(in: "Don't click Delete\nIf a dialog opens, close it\nClick Save").count == 1)
+    precondition(UsRDriver.steps(in: "Check the Remember me box").first?.kind == .click, "Check is a click, not a note")
+    precondition(UsRDriver.steps(in: "Open Notes\nNotes: it may be slow").count == 1)
+    precondition(UsRDriver.steps(in: "Wait 2 seconds") == [QStep(kind: .wait, text: "2.0")] && UsRDriver.steps(in: "wait").first?.kind == .wait)
+    precondition(UsRDriver.steps(in: "Enter “hi” in the Name field").last == QStep(kind: .type, text: "hi"))
+    precondition(UsRDriver.steps(in: "Press enter") == [QStep(kind: .keys, keys: ["return"])])
+    // Model slots: "-4bit" isn't 4B, and a Holo model never gets a reasoner's prompt.
+    typealias Slot = UsRDriver.Local
+    precondition(Slot.of("mlx-community/holo-3.1-0.8b-4bit") == .holo && !Slot.medium.matches("holo-3.1-0.8b-4bit"))
+    precondition(Slot.medium.matches("holo-3.1-4b-4bit") && Slot.medium.matches("Holo3.1-4B") && !Slot.holo.matches("holo-3.1-4b"))
+    precondition(Slot.medium.finds(using: "holo-3.1-4b-4bit") && Slot.holo.finds(using: "qwen3.5-9b"))
     precondition(UsRDriver.holoPoint(#"{"x":825,"y":130}"#) == [825, 130] && UsRDriver.holoPoint("(798, 125)") == [798, 125])
     precondition(UsRDriver.holoPoint("I can't see it.") == nil && UsRDriver.holoPoint("[5000, 2]") == nil)
     precondition(UsRDriver.holoWhere("switch to dark mode").hasPrefix("Where should I click to: switch to dark mode?"))
@@ -845,7 +865,8 @@ import SwiftUI
     // The pace slider: careful hands over one step, fast the whole task; both stop at the first surprise.
     precondition(AICommand.computerNote(.tandem, pace: UsRPace(0)).contains("one step at a time"))
     precondition(AICommand.computerNote(.hybrid, pace: UsRPace(4)).contains("whole task at once"))
-    precondition(AICommand.computerNote(.hybrid, pace: UsRPace(4)).contains("first surprise"))
+    precondition(AICommand.computerNote(.hybrid, pace: UsRPace(4)).contains("first step it can't do"))
+    precondition(AICommand.computerNote(.hybrid).contains("one action per line") && AICommand.computerNote(.tandem).contains("first surprise"))
     precondition(UsRPace(9).level == 4 && UsRPace(-1).maxActions < UsRPace(4).maxActions && UsRPace(0).settle > UsRPace(4).settle)
     precondition(UsRPace.balanced.maxActions == 25 && UsRPace.balanced.maxSeconds == 120)
     let codexSettings = AICommand.codexComputer(token: "t1", tools: ["usr_do", "usr_look"], engine: URL(fileURLWithPath: "/A \"B\"/editr-engine"))

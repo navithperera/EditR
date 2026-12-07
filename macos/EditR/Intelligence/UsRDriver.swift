@@ -102,15 +102,20 @@ enum UsRDriver {
       case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding small icons and crowded screens more reliably, in about ten seconds. Holo 3.1 4B is recommended; any vision model that answers in 0–1000 coordinates works."
       }
     }
-    /// Whether an LM Studio model is this one.
+    /// Whether an LM Studio model is this one. The size must stand alone: "holo-3.1-0.8b-4bit"
+    /// is 0.8B, though "-4bit" holds "4b".
     func matches(_ model: String) -> Bool {
       let id = model.lowercased()
-      let holo = id.contains("holo-3") || id.contains("holo3")
+      guard id.contains("holo-3") || id.contains("holo3") else { return false }
       switch self {
-      case .holo: return holo && id.contains("0.8b")
-      case .medium: return holo && id.contains("4b")
+      case .holo: return id.contains(/(?:^|[^\d.])0\.8b(?:$|[^a-z\d])/)
+      case .medium: return id.contains(/(?:^|[^\d.])4b(?:$|[^a-z\d])/)
       }
     }
+    /// Whether `model`, the one LM Studio has for this slot, is told each step rather than
+    /// planning. A Holo model always is: with reasoning carried over from Mage's slot but Mage
+    /// gone, Holo fills the slot and must not get Mage's prompt.
+    func finds(using model: String) -> Bool { finds || Local.of(model) != nil }
     static func of(_ model: String) -> Local? { allCases.first { $0.matches(model) } }
     /// A saved choice, including what older versions saved: Mage's slot is Medium now.
     static func saved(_ raw: String?) -> Local? {
@@ -353,7 +358,7 @@ enum UsRDriver {
   /// One step said in words, as Quick does it: an action EditR reads from the words, and what to
   /// find on the screen for it.
   struct Step: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open }
+    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, wait }
     var kind: Kind
     /// What to find on the screen: the step's own words, for Holo.
     var target: String?
@@ -362,12 +367,34 @@ enum UsRDriver {
     var up = false
   }
 
-  /// The steps in what the owner or a planner said: "Click Wi-Fi, then type hello and press return".
+  /// Lines in a planner's hand-off that say what to aim for or avoid, not what to do. Planners are
+  /// told to end with "Done when:"; clicking that line, or the goal, would be wrong.
+  private static var notActions: Regex<Substring> { /^(?:(?:goal|task|avoid|notes?|context|expected|result)\s*:|done when\b|then stop\b|if\b|don['’]t\b|do not\b|never\b|make sure\b|be careful\b)/
+    .ignoresCase() }
+
+  /// The lines of a hand-off with list markers ("1.", "2)", "-", "•", "Step 3:") taken off.
+  private static func lines(_ task: String) -> [String] {
+    task.split(whereSeparator: \.isNewline).map {
+      $0.replacing(/^\s*(?:(?:step\s*)?\d+\s*[.):]|[-*•–])\s*/.ignoresCase(), with: "").trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+  }
+
+  /// What a planner said done looks like, from its "Done when:" line, for the report.
+  static func doneWhen(in task: String) -> String? {
+    for line in lines(task) {
+      if let match = line.firstMatch(of: /^done when\s*:?\s*(.+)$/.ignoresCase()) { return String(match.1) }
+    }
+    return nil
+  }
+
+  /// The steps in what the owner or a planner said: "Click Wi-Fi, then type hello and press return",
+  /// or numbered lines. Lines that aren't actions ("Done when: …", "Goal: …") are left out.
   static func steps(in task: String) -> [Step] {
-    let pieces = task.replacing(/\s*(?:,\s*and then|,\s*then|\band then\b|\bthen\b|;|\n)\s*/.ignoresCase(), with: "\u{1}")
-      .replacing(/\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap)\b)/.ignoresCase(), with: "\u{1}")
-      .split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,"))) }
-    return pieces.filter { !$0.isEmpty }.flatMap(step)
+    lines(task).filter { !$0.contains(notActions) }.flatMap { line in
+      line.replacing(/\s*(?:,\s*and then|,\s*then|\band then\b|\bthen\b|;)\s*/.ignoresCase(), with: "\u{1}")
+        .replacing(/\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap|wait)\b)/.ignoresCase(), with: "\u{1}")
+        .split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,"))) }
+    }.filter { !$0.isEmpty }.flatMap(step)
   }
 
   /// One step: typing into a named field clicks it first.
@@ -381,7 +408,13 @@ enum UsRDriver {
     }
     if after(["double-click ", "double click ", "double-click on ", "double click on "]) != nil { return [Step(kind: .doubleClick, target: said)] }
     if after(["right-click ", "right click "]) != nil { return [Step(kind: .rightClick, target: said)] }
-    if let rest = after(["type ", "write ", "enter text "]) {
+    if let rest = after(["wait "]) ?? (lower == "wait" ? "" : nil) {
+      let seconds = rest.firstMatch(of: /(\d+(?:\.\d+)?)/).flatMap { Double($0.1) } ?? 1
+      return [Step(kind: .wait, text: String(min(max(seconds, 0.2), 5)))]
+    }
+    // "Enter “hello” in the Name field" types; "Enter" alone is a key, below.
+    let entersText = lower.hasPrefix("enter ") && said.dropFirst(6).first.map { "\"“'‘".contains($0) } == true
+    if let rest = after(["type ", "write ", "enter text "] + (entersText ? ["enter "] : [])) {
       var text = rest
       var field: String?
       if let quoted = rest.firstMatch(of: /["“'‘](.+?)["”'’]/) {
