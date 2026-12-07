@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings › Models: the models in LM Studio, which are loaded, loading and unloading them,
-/// which load when EditR opens, deleting one, and the models Quick and Thorough use.
+/// which load when EditR opens, deleting one, and the models Holo Fast and Mage Medium use.
 struct ModelsSettings: View {
   @ObservedObject private var models = LocalModels.shared
   @State private var atStartup = Set(LocalModels.atStartup)
@@ -10,14 +10,9 @@ struct ModelsSettings: View {
   var body: some View {
     Form {
       Section {
-        ForEach(UsRDriver.Local.allCases, id: \.self) { local in
-          LookerRow(local: local)
-        }
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
-      } header: {
-        Text("Computer Use on this Mac")
       } footer: {
-        Text("Quick and Thorough look and click in Hybrid and On-Device. Any vision model can be chosen; the recommended ones work best.")
+        Text("Holo Fast and Mage Medium, the executors on this Mac, use models from LM Studio. Choose which in Settings › Computer Use.")
       }
       Section {
         if !models.running {
@@ -109,9 +104,9 @@ private struct ModelRow: View {
   }
 }
 
-/// Quick or Thorough: the model it uses, chosen from the vision models, and a way to get the
+/// Holo Fast or Mage Medium: the model it uses, chosen from the vision models, and a way to get the
 /// recommended one.
-private struct LookerRow: View {
+struct LookerRow: View {
   let local: UsRDriver.Local
   @ObservedObject private var models = LocalModels.shared
   @State private var chosen = ""
@@ -157,7 +152,7 @@ struct DownloadButton: View {
   }
 }
 
-/// The setup screen: checks for Quick's and Thorough's models, and offers to download the
+/// The setup screen: checks for Holo Fast's and Mage Medium's models, and offers to download the
 /// recommended ones or use models already downloaded. It can be skipped.
 struct ModelSetup: View {
   static let seenKey = "modelSetupSeen"

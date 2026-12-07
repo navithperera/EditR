@@ -15,13 +15,24 @@ enum UsRDriver {
     /// Holo 3.1, 0.8B: quick and precise at finding things; about 2 GB.
     case holo
 
-    /// What the owner calls it: one word, quick to say.
-    var title: String {
+    /// How fast it is, which names it: Fast or Medium.
+    var speed: String {
       switch self {
-      case .mage: "Thorough"
-      case .holo: "Quick"
+      case .mage: "Medium"
+      case .holo: "Fast"
       }
     }
+    /// What the owner calls it: the model it uses and its speed, such as “Holo Fast”, or
+    /// “qwen3.5-9b Fast” with another model chosen.
+    var title: String {
+      if let chosen, !matches(chosen) { return Self.short(chosen) + " " + speed }
+      switch self {
+      case .mage: return "Mage Medium"
+      case .holo: return "Holo Fast"
+      }
+    }
+    /// A model's name without its publisher, as in “qwen3.5-9b”.
+    static func short(_ key: String) -> String { key.split(separator: "/").last.map(String.init) ?? key }
     /// The model in LM Studio EditR recommends for it.
     var model: String {
       switch self {
@@ -47,8 +58,8 @@ enum UsRDriver {
     }
     var detail: String {
       switch self {
-      case .mage: "Thorough looks, thinks and plans small tasks itself, several seconds a step. Mage-VL-Cowork is recommended; another model must answer in Mage's format."
-      case .holo: "Quick does each step it's told, such as “click Send, then type hello”, finding things in about half a second. An AI planning in Hybrid tells it the steps, or you do. Holo 3.1 is recommended; any vision model that answers in 0–1000 coordinates works."
+      case .mage: "Looks, thinks and plans small tasks itself, several seconds a step. Mage-VL-Cowork is recommended; another model must answer in Mage's format."
+      case .holo: "Does each step it's told, such as “click Send, then type hello”, finding things in about half a second. Holo 3.1 is recommended; any vision model that answers in 0–1000 coordinates works."
       }
     }
     /// Whether an LM Studio model is this one.

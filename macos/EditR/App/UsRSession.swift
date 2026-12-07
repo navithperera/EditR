@@ -120,6 +120,70 @@ enum UsRMode: String, CaseIterable, Codable, Sendable {
   }
 }
 
+/// What looks at the screen and clicks, as the owner chooses it: the driver itself, a model on
+/// this Mac, a small cloud model, or a crew. With the driver, the AI that plans and decides, it
+/// makes the Computer Use mode: the driver itself is Direct, a model on this Mac Hybrid (or
+/// On-Device with no driver), a cloud model Tandem, and a crew Crew.
+enum UsRExecutor: Hashable, Sendable {
+  case driver
+  case local(UsRDriver.Local)
+  case cloud(UsRSession.Hands)
+  case crew
+
+  var title: String {
+    switch self {
+    case .driver: "The driver itself"
+    case .local(let local): local.title + " (on this Mac)"
+    case .cloud(let hands): hands.name
+    case .crew: "A crew"
+    }
+  }
+  var detail: String {
+    switch self {
+    case .driver: "The driver sees screenshots and clicks itself. Screenshots go to its company."
+    case .local(let local): local.detail + " Nothing leaves your Mac unless the driver is in the cloud."
+    case .cloud(let hands): "\(hands.name) looks and clicks while the driver plans. Both see screenshots."
+    case .crew: "Several small models work at the same time, each in its own app, while the driver leads."
+    }
+  }
+  /// Only a model on this Mac can work without a driver.
+  var worksAlone: Bool {
+    if case .local = self { true } else { false }
+  }
+  /// The mode it makes, with a driver or alone.
+  func mode(alone: Bool) -> UsRMode {
+    switch self {
+    case .driver: .direct
+    case .local: alone ? .onDevice : .hybrid
+    case .cloud: .tandem
+    case .crew: .crew
+    }
+  }
+  /// The executor a mode uses now.
+  @MainActor static func of(_ mode: UsRMode) -> UsRExecutor? {
+    switch mode {
+    case .direct: .driver
+    case .hybrid, .onDevice: .local(UsRDriver.local)
+    case .tandem: .cloud(UsRSession.shared.hands)
+    case .crew: .crew
+    case .off, .hands: nil
+    }
+  }
+  /// Makes this the executor: the model on this Mac, or Tandem's cloud model, that it names.
+  @MainActor func choose() {
+    switch self {
+    case .local(let local): UsRDriver.local = local
+    case .cloud(let hands): UsRSession.shared.hands = hands
+    case .driver, .crew: break
+    }
+  }
+  /// Every executor: the driver itself, the models on this Mac, the cloud models, and a crew.
+  @MainActor static func choices(installed: Set<AICommand.Kind>) -> [UsRExecutor] {
+    [.driver] + [UsRDriver.Local.holo, .mage].map(UsRExecutor.local)
+      + UsRSession.handsChoices(installed: installed, current: UsRSession.shared.hands).map(UsRExecutor.cloud) + [.crew]
+  }
+}
+
 /// One AI at work on the computer: the app it works in, its last screenshot and its pointer.
 /// Crew workers each have their own; everything else shares the session's main lane.
 @MainActor final class UsRLane {
@@ -1053,7 +1117,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     return report(steps, "Reached the limit of \(pace.maxActions) steps at the \(pace.title) pace. Hand over the rest.")
   }
 
-  /// Quick (Holo): does each step said in words. EditR reads the action from the words and Holo
+  /// Holo Fast: does each step said in words. EditR reads the action from the words and Holo
   /// finds where on the screen, seeing it as taken (long side 1280, the Mac's own shape), where
   /// it was most precise for its speed. The planner, or the owner, decides the steps.
   private func quick(_ task: String, model: String) async throws -> String {

@@ -728,7 +728,19 @@ import SwiftUI
     UsRDriver.Local.holo.choose(nil)
     precondition(UsRDriver.Local.holo.chosen == nil && UsRDriver.Local.holo.recommended.source.hasSuffix("Holo-3.1-0.8B-4bit"))
     precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && UsRDriver.Local.mage.matches("mage-vl-cowork") && UsRDriver.Local.of("qwen3-8b") == nil)
-    precondition(UsRDriver.Local.holo.title == "Quick" && UsRDriver.Local.mage.title == "Thorough" && UsRDriver.local == .mage)
+    precondition(UsRDriver.Local.holo.title == "Holo Fast" && UsRDriver.Local.mage.title == "Mage Medium" && UsRDriver.local == .mage)
+    UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
+    precondition(UsRDriver.Local.holo.title == "qwen3.5-9b Fast")
+    UsRDriver.Local.holo.choose(nil)
+    // Driver and executor make the mode: the driver itself is Direct, a model on this Mac Hybrid
+    // or On-Device alone, a cloud model Tandem, a crew Crew.
+    precondition(UsRExecutor.driver.mode(alone: false) == .direct && UsRExecutor.crew.mode(alone: false) == .crew)
+    precondition(UsRExecutor.local(.holo).mode(alone: false) == .hybrid && UsRExecutor.local(.holo).mode(alone: true) == .onDevice)
+    precondition(UsRExecutor.cloud(.haiku).mode(alone: false) == .tandem && !UsRExecutor.cloud(.haiku).worksAlone && UsRExecutor.local(.mage).worksAlone)
+    precondition(UsRExecutor.of(.direct) == .driver && UsRExecutor.of(.onDevice) == .local(UsRDriver.local) && UsRExecutor.of(.off) == nil)
+    precondition(UsRExecutor.of(.tandem) == .cloud(UsRSession.shared.hands) && UsRExecutor.local(.holo).title == "Holo Fast (on this Mac)")
+    let executors = UsRExecutor.choices(installed: [.claude])
+    precondition(executors.first == .driver && executors.last == .crew && executors.contains(.local(.holo)) && executors.contains(.cloud(.haiku)))
     UsRDriver.localOverride = .holo
     precondition(UsRDriver.local == .holo && UsRDriver.missing.contains("Holo 3.1"))
     UsRDriver.localOverride = nil

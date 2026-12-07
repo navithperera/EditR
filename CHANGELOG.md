@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Driver and Executor.** Computer Use now asks two questions: the **Driver**, the AI that plans and decides, and the **Executor**, what looks at the screen and clicks. The executor can be the driver itself, Holo Fast or Mage Medium on this Mac, a small cloud model such as Claude Haiku, or a crew; with a model on this Mac it can also work with no driver. The old modes are combinations of the two, and a chat's Computer Use menu now has Use This Mac, Driver and Executor.
+- **Holo Fast and Mage Medium** are the new names for Quick and Thorough. Each shows the model it uses; with another model chosen, its name shows instead, as in “qwen3.5-9b Fast”.
+- **Settings › Computer Use is reorganised**: New chats (driver and executor), Go Live (driver, executor, background), Executors on this Mac (the model each uses), and pace and crew together. Settings › Models lists and manages LM Studio's models.
+
 ## 0.5.9
 
 - **Quick and Thorough, two models on this Mac for Computer Use.** **Quick** (Holo 3.1 recommended, 0.8B, about 2 GB) does each step it's told, such as “click Send, then type hello”: EditR reads the action from the words and Holo finds the spot. In a test on 20 Mac screenshots it found the right spot 18 times at about half a second each. **Thorough** (Mage-VL-Cowork recommended, about 3.5 GB) looks, thinks and plans small tasks itself; on the same screenshots it hit 11 at about half a minute each. Each sees screenshots the way it does best: Quick at the Mac's own shape, Thorough stretched to 1920×1080 as it was trained. Any vision model on this Mac can be chosen for either.

@@ -2,8 +2,9 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The chat header's Computer Use menu: the mode, which AI drives, Tandem's small model,
-/// working in the background, showing the AI's pointer, and the steps taken so far.
+/// The chat header's Computer Use menu: whether the chat uses the Mac, its driver (the AI that
+/// plans) and its executor (what looks and clicks), working in the background, showing the
+/// AI's pointer, and the steps taken so far.
 struct ComputerUseMenu: View {
   @ObservedObject var room: WavRRoom
   @ObservedObject var session = UsRSession.shared
@@ -15,30 +16,27 @@ struct ComputerUseMenu: View {
 
   var body: some View {
     Menu {
-      Picker("Computer Use", selection: $room.computerUse) {
-        ForEach(UsRMode.allCases, id: \.self) { mode in
-          Text(mode.title).tag(mode).disabled(problem(mode) != nil)
-        }
-      }
-      .pickerStyle(.inline)
-      if let problem = problem(room.computerUse == .off ? .hybrid : room.computerUse) {
+      Toggle("Use This Mac", isOn: Binding(get: { room.computerUse != .off }, set: { turn($0) }))
+      if let problem = problem(room.computerUse == .off ? startMode : room.computerUse) {
         Text(problem)
       }
-      if room.computerUse.hasDriver, room.drivers.count > 1 {
-        Picker("Driver", selection: Binding(get: { room.driver?.id ?? "" }, set: { room.driverID = $0 })) {
-          ForEach(room.drivers, id: \.id) { Text($0.name).tag($0.id) }
+      if room.computerUse != .off {
+        Picker("Driver", selection: Binding(get: { room.computerUse == .onDevice ? "" : room.driver?.id ?? "" }, set: { drive($0) })) {
+          ForEach(room.drivers(for: .hybrid), id: \.id) { member in
+            Text(member.name).tag(member.id).selectionDisabled(!canDrive(member, with: executor))
+          }
+          Divider()
+          Text("None: the Executor Works Alone").tag("").selectionDisabled(!executor.worksAlone)
         }
-      } else if room.computerUse.hasDriver, let driver = room.driver {
-        Text("\(driver.name) drives")
+        Picker("Executor", selection: Binding(get: { executor }, set: { use($0) })) {
+          ForEach(UsRExecutor.choices(installed: installed), id: \.self) { choice in
+            Text(choice.title).tag(choice).selectionDisabled(!allowed(choice))
+          }
+        }
       }
       if room.computerUse == .crew {
         let workers = UsRCrewMember.workers(session.crew).count
         Button("Crew: \(workers) Worker\(workers == 1 ? "" : "s")…", systemImage: "person.3") { showingCrew = true }
-      }
-      if room.computerUse == .tandem {
-        Picker("Hands", selection: $session.hands) {
-          ForEach(handsChoices, id: \.self) { Text($0.name).tag($0) }
-        }
       }
       Divider()
       Toggle("Work in the Background", isOn: $session.background)
@@ -70,8 +68,48 @@ struct ComputerUseMenu: View {
     }
   }
 
-  private var handsChoices: [UsRSession.Hands] {
-    UsRSession.handsChoices(installed: installed, current: session.hands)
+  /// The executor the chat uses, or would use when turned on.
+  private var executor: UsRExecutor { UsRExecutor.of(room.computerUse == .off ? startMode : room.computerUse) ?? .driver }
+  /// The mode turning Computer Use on starts in: new chats' from Settings, else their executor's.
+  private var startMode: UsRMode {
+    let mode = UsRMode.defaultForNewChats
+    return mode != .off ? mode : UsRMode(rawValue: UserDefaults.standard.string(forKey: "usrExecutorMode") ?? "") ?? .direct
+  }
+  private func turn(_ on: Bool) {
+    guard on else {
+      room.computerUse = .off
+      return
+    }
+    // Without an AI that can drive in that mode, a model on this Mac works alone when it can.
+    let mode = startMode
+    if problem(mode) == nil {
+      room.computerUse = mode
+    } else if executor.worksAlone, problem(.onDevice) == nil {
+      room.computerUse = .onDevice
+    }
+  }
+  /// Claude, Codex and Gemini drive with any executor; a planner on this Mac only with one on this Mac.
+  private func canDrive(_ member: WavRRoom.Member, with executor: UsRExecutor) -> Bool {
+    if case .command = member.engine { return true }
+    return executor.worksAlone
+  }
+  private func drive(_ id: String) {
+    if id.isEmpty {
+      if executor.worksAlone { room.computerUse = .onDevice }
+      return
+    }
+    room.driverID = id
+    if room.computerUse == .onDevice { room.computerUse = .hybrid }
+  }
+  /// Whether the chat's driver can work with an executor.
+  private func allowed(_ choice: UsRExecutor) -> Bool {
+    if room.computerUse == .onDevice { return choice.worksAlone }
+    guard let driver = room.driver else { return choice.worksAlone }
+    return canDrive(driver, with: choice)
+  }
+  private func use(_ choice: UsRExecutor) {
+    choice.choose()
+    room.computerUse = choice.mode(alone: room.computerUse == .onDevice && choice.worksAlone)
   }
 
   /// Why a mode can't be chosen now, or nil.

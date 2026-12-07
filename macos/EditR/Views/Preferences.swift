@@ -375,73 +375,144 @@ private struct ComputerUseSettings: View {
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
+  /// The executor's mode for new chats, kept while new chats are off.
+  @AppStorage("usrExecutorMode") private var executorMode = UsRMode.direct.rawValue
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
   @AppStorage("usrBorrowScreen") private var borrowsScreen = true
   @AppStorage(HandsFree.modeKey) private var handsFreeMode = UsRMode.direct.rawValue
   @AppStorage(HandsFree.backgroundKey) private var handsFreeBackground = false
   @State private var handsFreeChoice = HandsFree.choice
-  @State private var localModel = UsRDriver.local
   @State private var localModels: [String] = []
-  private var aiDetail: String {
-    switch handsFreeChoice {
-    case .command: "The AI you talk to, which uses your Mac when you press Go Live on Home. Haiku is the quickest; Opus and Fable think hardest. Models on this Mac are in the list too."
-    case .local(let local): "\(local.title) does each thing you say on this Mac alone, On-Device: nothing leaves your Mac. It's best at short tasks."
-    case .lmStudio, .apple: "A model on this Mac plans and \(UsRDriver.local.title) clicks (Hybrid): nothing leaves your Mac."
-    }
-  }
+  /// Bumped when an executor changes, so the pickers read it again.
+  @State private var changed = 0
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
+
+  // New chats: off, driven by the chat's AI, or the executor alone.
+  private enum ChatDriver: String { case off, ai, none }
+  private var chatDriver: ChatDriver {
+    switch UsRMode(rawValue: defaultMode) ?? .off {
+    case .off, .hands: .off
+    case .onDevice: .none
+    default: .ai
+    }
+  }
+  private var chatExecutor: UsRExecutor {
+    let mode = UsRMode(rawValue: defaultMode) ?? .off
+    return UsRExecutor.of(mode == .off ? UsRMode(rawValue: executorMode) ?? .direct : mode) ?? .driver
+  }
+  private func setChat(driver: ChatDriver, executor: UsRExecutor) {
+    executor.choose()
+    let alone = driver == .none && executor.worksAlone
+    executorMode = executor.mode(alone: false).rawValue
+    defaultMode = driver == .off ? UsRMode.off.rawValue : executor.mode(alone: alone).rawValue
+    changed += 1
+  }
+
+  // Go Live: its driver, or none with a model on this Mac alone, and its executor.
+  private var goLiveExecutor: UsRExecutor {
+    switch handsFreeChoice {
+    case .local(let local): .local(local)
+    case .lmStudio, .apple: .local(UsRDriver.local)
+    case .command: UsRExecutor.of(UsRMode(rawValue: handsFreeMode) ?? .direct) ?? .driver
+    }
+  }
+  private func setGoLive(driver: HandsFree.Choice, executor: UsRExecutor) {
+    var driver = driver
+    var executor = executor
+    executor.choose()
+    if case .local = driver {
+      // No driver: only a model on this Mac works alone.
+      if case .local(let local) = executor { driver = .local(local) } else { executor = .local(UsRDriver.local); driver = .local(UsRDriver.local) }
+    } else if case .command = driver {
+      handsFreeMode = executor.mode(alone: false).rawValue
+    } else if !executor.worksAlone {
+      // A planner on this Mac hands steps to a model on this Mac.
+      executor = .local(UsRDriver.local)
+    }
+    HandsFree.choice = driver
+    handsFreeChoice = driver
+    changed += 1
+  }
+  private var goLiveDrivers: [HandsFree.Choice] {
+    HandsFree.choices(installed: installed, local: localModels, apple: HandsFree.appleAvailable, current: handsFreeChoice).filter {
+      if case .local = $0 { false } else { true }
+    }
+  }
+  private func executors(for driver: HandsFree.Choice?) -> [UsRExecutor] {
+    let all = UsRExecutor.choices(installed: installed)
+    switch driver {
+    case .command?, nil: return all
+    default: return all.filter(\.worksAlone)
+    }
+  }
+  private func available(_ executor: UsRExecutor) -> Bool {
+    if case .local(let local) = executor { return local.pick(from: localModels) != nil }
+    return true
+  }
+  private func executorPicker(_ selection: Binding<UsRExecutor>, choices: [UsRExecutor]) -> some View {
+    Picker(selection: selection) {
+      ForEach(choices, id: \.self) { executor in
+        Text(executor.title + (available(executor) ? "" : " (no model)")).tag(executor).selectionDisabled(!available(executor))
+      }
+    } label: {
+      titled("Executor", selection.wrappedValue.detail)
+    }
+  }
+
   var body: some View {
     Form {
       Section {
-        Picker(selection: $defaultMode) {
-          ForEach(UsRMode.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        Picker(selection: Binding(get: { chatDriver }, set: { setChat(driver: $0, executor: chatExecutor) })) {
+          Text("Off: chats don't use your Mac until you turn it on").tag(ChatDriver.off)
+          Text("The chat's AI").tag(ChatDriver.ai)
+          Text("None: the executor works alone").tag(ChatDriver.none).selectionDisabled(!chatExecutor.worksAlone)
         } label: {
-          titled("Mode for chats", "The mode new chats start in, and earlier chats when you open them. Direct, Tandem and Crew need Claude Code, Codex or Gemini in the chat; Hybrid needs any AI in the chat to plan, including one on this Mac. Hybrid and On-Device use the model on this Mac below. You can change it in any chat.")
+          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo Fast or Mage Medium.")
         }
-        Picker(selection: Binding(get: { localModel }, set: { UsRDriver.local = $0; localModel = $0 })) {
-          ForEach(UsRDriver.Local.allCases, id: \.self) { local in
-            Text(local.title + (local.pick(from: localModels) == nil ? " (no model)" : "")).tag(local)
-              .selectionDisabled(local.pick(from: localModels) == nil)
-          }
-        } label: {
-          titled("Model on this Mac", localModel.detail + " Choose and download models in Settings › Models.")
-        }
+        executorPicker(
+          Binding(get: { chatExecutor }, set: { setChat(driver: chatDriver == .none && !$0.worksAlone ? .ai : chatDriver, executor: $0) }),
+          choices: UsRExecutor.choices(installed: installed))
       } header: {
-        Text("Starting")
+        Text("New chats")
+      } footer: {
+        Text("The driver plans; the executor looks at the screen and clicks. You can change both in any chat's Computer Use menu.")
       }
+      .id(changed)
       Section {
-        Picker(selection: Binding(get: { handsFreeChoice }, set: { HandsFree.choice = $0; handsFreeChoice = $0 })) {
-          ForEach(HandsFree.choices(installed: installed, local: localModels, apple: HandsFree.appleAvailable, current: handsFreeChoice), id: \.self) {
-            Text($0.name).tag($0)
-          }
+        Picker(selection: Binding(get: { handsFreeChoice.isLocal ? nil : handsFreeChoice }, set: { setGoLive(driver: $0 ?? .local(UsRDriver.local), executor: goLiveExecutor) })) {
+          ForEach(goLiveDrivers, id: \.self) { Text($0.name).tag(Optional($0)) }
+          Divider()
+          Text("None: the executor works alone").tag(HandsFree.Choice?.none)
         } label: {
-          titled("AI", aiDetail)
+          titled("Driver", "The AI you talk to when you press Go Live on Home. Haiku is the quickest; Opus and Fable think hardest. With a model on this Mac or Apple Intelligence, nothing leaves your Mac.")
         }
-        Picker(selection: $handsFreeMode) {
-          ForEach(HandsFree.modes, id: \.self) { Text($0.title).tag($0.rawValue) }
-        } label: {
-          titled("Mode", "Direct: the AI sees and clicks itself. Hybrid: it plans and the model on this Mac clicks. Tandem and Crew add Tandem's hands or the crew below. Models on this Mac use Hybrid, or On-Device alone.")
-        }
-        .disabled({ if case .command = handsFreeChoice { return false } else { return true } }())
+        executorPicker(
+          Binding(get: { goLiveExecutor }, set: { setGoLive(driver: handsFreeChoice, executor: $0) }),
+          choices: executors(for: handsFreeChoice.isLocal ? .local(.holo) : handsFreeChoice))
         Toggle(isOn: $handsFreeBackground) {
           titled("Work in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
         }
       } header: {
         Text("Go Live, hands-free")
       } footer: {
-        Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices the AI asks for show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
+        Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
+      }
+      .id(changed)
+      Section {
+        ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
+          LookerRow(local: local)
+        }
+      } header: {
+        Text("Executors on this Mac")
+      } footer: {
+        Text("The model each uses in LM Studio. Load, download and delete models in Settings › Models.")
       }
       Section {
-        Picker(selection: $usr.hands) {
-          ForEach(UsRSession.handsChoices(installed: installed, current: usr.hands), id: \.self) { Text($0.name).tag($0) }
-        } label: {
-          titled("Tandem's hands", "The small, fast model that looks and clicks in Tandem while the chat's driver plans.")
-        }
         VStack(alignment: .leading, spacing: 6) {
           HStack {
-            titled("Hybrid and Tandem pace", "How much the planning AI hands the small model at once. More is faster, and the small model makes more of the choices. At every pace it stops at the first surprise, and every action is checked the same way.")
+            titled("Pace", "How much the driver hands the executor at once. More is faster, and the executor makes more of the choices. At every pace it stops at the first surprise, and every action is checked the same way.")
             Spacer()
             Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
           }
@@ -460,10 +531,10 @@ private struct ComputerUseSettings: View {
         LabeledContent {
           CrewEditor().frame(maxWidth: 360)
         } label: {
-          titled("Crew", "The workers a Crew chat's driver leads. They work at the same time in the background, each in its own app; EditR starts only as many as fit in free memory.")
+          titled("Crew", "The workers when the executor is a crew. They work at the same time in the background, each in its own app; EditR starts only as many as fit in free memory.")
         }
       } header: {
-        Text("Models")
+        Text("Driver and executor together")
       }
       Section {
         Toggle(isOn: $usr.background) {
@@ -498,10 +569,12 @@ private struct ComputerUseSettings: View {
     }
     .task {
       installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
-      // Codex's and Gemini's model lists, for Go Live's AI.
+      // Codex's and Gemini's model lists, for Go Live's driver.
       if Brain.shared.mixr.tools.isEmpty { await Brain.shared.mixr.load() }
       localModels = await LMStudio.models()
+      await LocalModels.shared.refresh()
       handsFreeChoice = HandsFree.choice
+      changed += 1
     }
   }
 }
