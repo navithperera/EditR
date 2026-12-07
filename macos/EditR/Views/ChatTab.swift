@@ -1,33 +1,22 @@
 import SwiftUI
 
-/// The Chat tab's list: the open chats and saved chats.
+/// The Chat tab's list: every chat, newest first, as in Claude Code. A new chat sits at the top
+/// until it's saved; any chat opens to carry on where it stopped, with its AIs.
 struct ChatList: View {
   @ObservedObject var chat: ChatHub
   @ObservedObject var library = Brain.shared.chats
   var body: some View {
-    List(selection: Binding(
-      get: { library.opened == nil ? chat.shown?.id : nil },
-      set: { id in
-        guard let id else { return }
-        chat.selected = id
-        library.opened = nil
-      })
-    ) {
-      Section("Open chats") {
-        ForEach(chat.items) { item in
+    List(selection: Binding(get: { chat.shown?.id }, set: { id in if let id { chat.selected = id } })) {
+      Section {
+        Button("New Chat", systemImage: "plus") { chat.open() }
+          .buttonStyle(.borderless)
+          .help("Start a chat. Several can run at once, each with its own AIs.")
+        // Chats not saved yet: new ones, and any whose saving is off.
+        ForEach(chat.items.reversed().filter { item in !library.chats.contains { $0.id == item.room.chatID } }) { item in
           OpenChatRow(item: item) { chat.close(item) }.tag(item.id)
         }
-        // Hidden while the chat shown is already a new, empty one.
-        if library.opened != nil || !(chat.shown?.isUnused ?? false) {
-          Button("New Chat", systemImage: "plus") {
-            chat.open()
-            library.opened = nil
-          }
-          .buttonStyle(.borderless)
-          .help("Open another chat. Several can run at once, each with its own AIs.")
-        }
       }
-      SavedChatList(library: library)
+      SavedChatList(library: library, hub: chat)
     }
     .task(id: Brain.shared.vault?.id) { await library.reload() }
   }
@@ -58,6 +47,7 @@ private struct OpenChatRow: View {
   private var status: String {
     if item.council.running { return "Council working…" }
     if item.isUnused { return "New" }
+    if !item.room.autosave { return "Not saved" }
     let people = "\(item.room.participants.count + 1) in the chat"
     return people + (item.room.onAir ? " · on air" : "") + (item.room.autosave ? " · saving" : "")
   }
@@ -67,21 +57,17 @@ private struct OpenChatRow: View {
 /// is the window's sidebar, hidden with its own button.
 struct ChatDetail: View {
   @ObservedObject var chat: ChatHub
-  @ObservedObject var library = Brain.shared.chats
   @AppStorage("chatShowsAIs") private var showsAIs = true
   var body: some View {
     Group {
-      if let saved = library.opened {
-        SavedChatView(chat: saved, room: chat.shown?.room ?? chat.room, library: library)
-      } else if let item = chat.shown {
+      if let item = chat.shown {
         ChatView(room: item.room, council: item.council).id(item.id)
       }
     }
     // Hide AIs is the window's panel button in VaultHome, so the toolbar is the same in every place.
-    // A saved chat has no AIs to show, so the inspector stays closed while one is open.
     .inspector(
       isPresented: Binding(
-        get: { showsAIs && library.opened == nil && chat.shown != nil },
+        get: { showsAIs && chat.shown != nil },
         set: { showsAIs = $0 })
     ) {
       if let item = chat.shown {

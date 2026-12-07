@@ -9,6 +9,8 @@ import SwiftUI
     Brain.shared.companion.open()
     // Scheduled DreamR dreams run while EditR is open, in a window or the menu bar.
     Brain.shared.dreamr.startSchedule(Brain.shared)
+    // The models the owner chose to have ready in LM Studio.
+    Task { await LocalModels.shared.loadAtStartup() }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Computer Use hides EditR's windows while an AI works; that isn't the owner closing them.

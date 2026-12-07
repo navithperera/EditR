@@ -23,25 +23,28 @@ import FoundationModels
   enum Choice: Hashable, Sendable {
     /// Claude, Codex or Gemini: drives Computer Use in the chosen mode.
     case command(UsRSession.Hands)
-    /// Mage-VL-Cowork in LM Studio: does each task on this Mac alone (On-Device).
-    case mage
-    /// Another model on this Mac: a hands-free conversation; it can't use the screen.
+    /// Quick or Thorough alone, doing each task on this Mac (On-Device).
+    case local(UsRDriver.Local)
+    /// Another model on this Mac: plans in Hybrid while the model on this Mac clicks.
     case lmStudio(String)
+    /// Apple Intelligence: plans in Hybrid while the model on this Mac clicks.
     case apple
 
     var name: String {
       switch self {
       case .command(let hands): hands.name
-      case .mage: "Mage (on this Mac)"
+      case .local(let local): local.title + " alone (on this Mac)"
       case .lmStudio(let model): model + " (on this Mac)"
       case .apple: "Apple Intelligence (on this Mac)"
       }
     }
-    /// Whether it can use the Mac's screen.
-    var usesComputer: Bool {
+    /// The mode it works in: its own for Quick or Thorough alone, Hybrid for a planner on this
+    /// Mac, and the chosen mode for Claude, Codex or Gemini.
+    @MainActor var mode: UsRMode {
       switch self {
-      case .command, .mage: true
-      case .lmStudio, .apple: false
+      case .command: HandsFree.mode
+      case .local: .onDevice
+      case .lmStudio, .apple: .hybrid
       }
     }
   }
@@ -52,7 +55,8 @@ import FoundationModels
       let raw = defaults.string(forKey: "handsFreeKind") ?? ""
       let model = defaults.string(forKey: "handsFreeModel") ?? ""
       switch raw {
-      case "mage": return .mage
+      case "mage": return .local(.mage)
+      case "holo": return .local(.holo)
       case "lmstudio": return model.isEmpty ? .command(.haiku) : .lmStudio(model)
       case "apple": return .apple
       default:
@@ -67,7 +71,7 @@ import FoundationModels
         defaults.set(hands.kind.rawValue, forKey: "handsFreeKind")
         defaults.set(hands.model, forKey: "handsFreeModel")
         defaults.set(hands.name, forKey: "handsFreeName")
-      case .mage: defaults.set("mage", forKey: "handsFreeKind")
+      case .local(let local): defaults.set(local.rawValue, forKey: "handsFreeKind")
       case .lmStudio(let model):
         defaults.set("lmstudio", forKey: "handsFreeKind")
         defaults.set(model, forKey: "handsFreeModel")
@@ -76,7 +80,7 @@ import FoundationModels
     }
   }
   /// Every model Go Live can use: each Claude model, Codex's and Gemini's from the apps on this
-  /// Mac, Mage, the other LM Studio models, and Apple Intelligence.
+  /// Mac, Quick and Thorough alone, the other LM Studio models, and Apple Intelligence.
   static func choices(installed: Set<AICommand.Kind>, local: [String], apple: Bool, current: Choice) -> [Choice] {
     var choices: [Choice] = []
     if installed.contains(.claude) || installed.isEmpty {
@@ -88,15 +92,16 @@ import FoundationModels
     if installed.contains(.gemini) {
       choices += MixRCatalog.geminiModels.map { .command(.init(kind: .gemini, model: $0.slug, name: $0.name)) }
     }
-    if local.contains(where: { $0.lowercased().contains("mage-vl-cowork") }) { choices.append(.mage) }
-    choices += local.filter { !$0.lowercased().contains("mage-vl-cowork") && !$0.lowercased().contains("embed") }.map(Choice.lmStudio)
+    for kind in [UsRDriver.Local.holo, .mage] where kind.pick(from: local) != nil { choices.append(.local(kind)) }
+    let lookers = Set(UsRDriver.Local.allCases.compactMap { $0.pick(from: local) })
+    choices += local.filter { !lookers.contains($0) && UsRDriver.Local.of($0) == nil && !$0.lowercased().contains("embed") }.map(Choice.lmStudio)
     if apple { choices.append(.apple) }
     if !choices.contains(current) { choices.insert(current, at: 0) }
     return choices
   }
   static var appleAvailable: Bool { SystemLanguageModel.default.isAvailable }
   /// The modes hands-free can use with Claude, Codex or Gemini: all need a driving AI.
-  static let modes: [UsRMode] = [.direct, .tandem, .crew]
+  static let modes: [UsRMode] = [.direct, .hybrid, .tandem, .crew]
   static var mode: UsRMode {
     UserDefaults.standard.string(forKey: modeKey).flatMap(UsRMode.init(rawValue:)).flatMap { modes.contains($0) ? $0 : nil } ?? .direct
   }
@@ -132,22 +137,25 @@ import FoundationModels
         return
       }
       room.driverID = member.id
-    case .mage:
-      guard await UsRDriver.model() != nil else {
-        issue = "Load Mage-VL-Cowork in LM Studio, then Go Live again."
-        return
-      }
+    case .local(let local):
+      // Go Live's choice holds for its session, without changing Settings.
+      UsRDriver.localOverride = local
     case .lmStudio(let model):
       if !room.members.contains(where: { $0.engine == .lmStudio(model: model) }) { room.addSeat(.lmStudio(model: model)) }
+      room.driverID = room.members.last(where: { $0.engine == .lmStudio(model: model) })?.id
     case .apple:
       if !room.members.contains(where: { $0.engine == .apple }) { room.addSeat(.apple) }
+      room.driverID = room.members.last(where: { $0.engine == .apple })?.id
+    }
+    let mode = choice.mode
+    if mode == .hybrid || mode == .onDevice, await UsRDriver.model() == nil {
+      issue = UsRDriver.missing + " Then Go Live again."
+      UsRDriver.localOverride = nil
+      return
     }
     if room.chatTitle.isEmpty { room.chatTitle = "Hands-free" }
-    if choice.usesComputer {
-      UsRSession.shared.backgroundOverride = Self.background
-      // Mage works alone, On-Device; the others drive in the chosen mode.
-      room.computerUse = choice == .mage ? .onDevice : Self.mode
-    }
+    UsRSession.shared.backgroundOverride = Self.background
+    room.computerUse = mode
     self.room = room
     on = true
     await LiveVoice.shared.start(room)
@@ -166,6 +174,7 @@ import FoundationModels
     on = false
     UsRSession.shared.stop("")
     UsRSession.shared.backgroundOverride = nil
+    UsRDriver.localOverride = nil
     room?.computerUse = .off
     room = nil
     if LiveVoice.shared.on { LiveVoice.shared.stop() }

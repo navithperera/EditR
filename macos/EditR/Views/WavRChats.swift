@@ -37,7 +37,6 @@ struct SavedChatContent: Decodable, Sendable {
 /// Saved WavR chats, kept in `_chats/` in the memory folder and grouped into projects.
 @MainActor final class WavRLibrary: ObservableObject {
   @Published private(set) var chats: [SavedChat] = []
-  @Published var opened: SavedChatContent?
   private var brain: Brain { Brain.shared }
 
   /// Project names in use, alphabetically.
@@ -50,13 +49,24 @@ struct SavedChatContent: Decodable, Sendable {
     }
     do {
       chats = try await brain.engine.run(["chats", "list"] + brain.guardArgs, as: [SavedChat].self)
-      if let id = opened?.id, !chats.contains(where: { $0.id == id }) { opened = nil }
     } catch { brain.error = error.localizedDescription }
   }
-  func open(_ id: String) async {
+  /// A saved chat's messages and AIs.
+  func content(_ id: String) async -> SavedChatContent? {
     do {
-      opened = try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
-    } catch { brain.error = error.localizedDescription }
+      return try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
+    } catch {
+      brain.error = error.localizedDescription
+      return nil
+    }
+  }
+  /// Opens a saved chat to carry on, with its AIs back and remembering it, as any chat.
+  func open(_ id: String, in hub: ChatHub) async {
+    if let open = hub.items.first(where: { $0.room.chatID == id }) {
+      hub.selected = open.id
+      return
+    }
+    if let content = await content(id) { hub.resume(content) }
   }
   /// Save the room's chat, updating the chat it continues. Returns false when saving failed.
   func save(_ room: WavRRoom, title: String, project: String) async -> Bool {
@@ -84,7 +94,19 @@ struct SavedChatContent: Decodable, Sendable {
     do {
       _ = try await brain.engine.run(["chats"] + args + brain.guardArgs, as: Ignored.self)
       await reload()
-      if let id = opened?.id, chats.contains(where: { $0.id == id }) { await open(id) }
+      // A deleted chat that was open closes, so saving as it goes doesn't bring it back.
+      if args.first == "delete", let id = args.firstIndex(of: "--id").map({ args[$0 + 1] }),
+        let open = brain.chat.items.first(where: { $0.room.chatID == id })
+      {
+        open.room.stop()
+        brain.chat.close(open)
+      }
+      // Open chats take a new name or project too, so their next save keeps it.
+      for item in brain.chat.items {
+        guard let saved = chats.first(where: { $0.id == item.room.chatID }) else { continue }
+        item.room.chatTitle = saved.title
+        item.room.chatProject = saved.project
+      }
     } catch { brain.error = error.localizedDescription }
   }
   private struct Ignored: Decodable {}
@@ -121,7 +143,7 @@ struct SaveChatSheet: View {
         } footer: {
           Text(
             (room.chatID != nil ? "This updates the chat you continued. " : "")
-              + "Saved chats go in the _chats folder of your memory folder. AIs can't read them through EditR. You can continue a saved chat later from the WavR list."
+              + "Saved chats go in the _chats folder of your memory folder. AIs can't read them through EditR. Click it in the chat list to carry on."
           )
         }
       }
@@ -168,85 +190,11 @@ struct SaveChatSheet: View {
   }
 }
 
-/// A saved chat to read, continue, rename, move or delete.
-struct SavedChatView: View {
-  let chat: SavedChatContent
-  @ObservedObject var room: WavRRoom
-  @ObservedObject var library: WavRLibrary
-  @State private var draft = ""
-  @FocusState private var typing: Bool
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(alignment: .top, spacing: 14) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(chat.title).editrFont(.title2, weight: .semibold)
-          Text(
-            [chat.project.isEmpty ? nil : chat.project, "\(chat.messages.count) messages",
-             aiNames.isEmpty ? nil : "with " + aiNames, Self.when(chat.updated)].compactMap { $0 }.joined(separator: " · ")
-          ).editrFont(.callout).foregroundStyle(.secondary)
-        }
-        Spacer()
-        ChatActions(chat: SavedChat(
-          id: chat.id, title: chat.title, project: chat.project, path: chat.path, created: "",
-          updated: chat.updated, posts: chat.messages.count, participants: []), library: library)
-        Button("Continue This Chat", systemImage: "antenna.radiowaves.left.and.right") {
-          Brain.shared.chat.resume(chat)
-          library.opened = nil
-        }.editrButton(.primary).tint(.teal)
-          .help("Open this chat again with its AIs, who remember it. Or just type below.")
-      }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
-      Divider()
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 10) {
-          let posts = chat.messages.map {
-            WavRRoom.Post(
-              id: $0.id, sender: $0.sender, message: $0.message,
-              date: ISO8601DateFormatter().date(from: $0.date) ?? .now,
-              kind: WavRRoom.Post.Kind(rawValue: $0.kind) ?? .ai,
-              attachments: $0.attachments.flatMap { $0.isEmpty ? nil : $0 })
-          }
-          ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
-            WavRBubble(post: post, showName: index == 0 || posts[index - 1].sender != post.sender)
-          }
-        }.padding(.horizontal, 22).padding(.vertical, 14)
-      }
-      .defaultScrollAnchor(.bottom)
-      Divider()
-      // Type to pick the chat up where it stopped, with the same AIs.
-      HStack(alignment: .bottom, spacing: 10) {
-        TextField(continuePrompt, text: $draft, axis: .vertical)
-          .textFieldStyle(.plain).lineLimit(1...20)
-          .padding(.horizontal, 12).padding(.vertical, 8)
-          .editrField()
-          .focused($typing)
-          .onSubmit(send)
-        Button(action: send) {
-          Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
-        }.buttonStyle(.plain).foregroundStyle(.tint)
-          .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > WavRRoom.messageLimit)
-          .keyboardShortcut(.return, modifiers: .command)
-          .help("Continue this chat with your message (⌘↩)")
-      }
-      .padding(.horizontal, 22).padding(.vertical, 12)
-    }
-    .onAppear { typing = true }
-  }
-  private var aiNames: String { (chat.members ?? []).map(\.name).joined(separator: ", ") }
-  private var continuePrompt: String {
-    aiNames.isEmpty ? "Message to continue this chat" : "Message \(aiNames) to continue this chat"
-  }
-  /// Continues the chat, with its AIs back and remembering it, and sends the message.
-  private func send() {
-    let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !message.isEmpty, message.utf8.count <= WavRRoom.messageLimit else { return }
-    let continued = Brain.shared.chat.resume(chat)
-    guard continued.say(message) else { return }
-    draft = ""
-    library.opened = nil
-  }
+/// When a chat was last saved, for the list.
+enum ChatDates {
   static func when(_ iso: String) -> String {
     guard let date = try? Date(iso, strategy: .iso8601) else { return iso }
-    return "saved " + date.formatted(.relative(presentation: .named))
+    return date.formatted(.relative(presentation: .named))
   }
 }
 
@@ -344,23 +292,20 @@ struct ChatPrompts: ViewModifier {
 /// Saved chats in the WavR list, grouped by project.
 struct SavedChatList: View {
   @ObservedObject var library: WavRLibrary
+  @ObservedObject var hub: ChatHub
   @State private var renamingProject: String?
   @State private var projectName = ""
   var body: some View {
     let groups = Dictionary(grouping: library.chats, by: \.project)
     let names = groups.keys.sorted { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }
-    if library.chats.isEmpty {
-      Section("Saved chats") {
-        Text("New chats, and chats you save, appear here.").foregroundStyle(.secondary)
-      }
-    }
+
     ForEach(names, id: \.self) { name in
       Section {
         ForEach(groups[name] ?? []) { chat in
-          ChatRow(chat: chat, library: library)
+          ChatRow(chat: chat, library: library, hub: hub)
         }
       } header: {
-        Text(name.isEmpty ? "Saved chats" : name)
+        Text(name.isEmpty ? "Chats" : name)
           .contextMenu {
             if !name.isEmpty {
               Button("Rename Project…", systemImage: "pencil") {
@@ -391,39 +336,47 @@ struct SavedChatList: View {
 private struct ChatRow: View {
   let chat: SavedChat
   @ObservedObject var library: WavRLibrary
+  @ObservedObject var hub: ChatHub
   @State private var renaming = false
   @State private var newTitle = ""
   @State private var newProject = false
   @State private var projectName = ""
   @State private var deleting = false
   var body: some View {
-    Button {
-      Task { await library.open(chat.id) }
-    } label: {
+    let open = hub.items.first { $0.room.chatID == chat.id }
+    HStack(spacing: 6) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(chat.title).editrFont(.headline).lineLimit(2)
+        HStack(spacing: 5) {
+          if let open {
+            Image(systemName: open.council.on ? "circle.hexagongrid" : "bubble.left.and.bubble.right")
+              .foregroundStyle(open.room.onAir ? Color.teal : Color.secondary).editrFont(.caption)
+              .symbolEffect(.variableColor.iterative, options: .repeating, isActive: open.busy)
+          }
+          Text(open?.title ?? chat.title).editrFont(.headline).lineLimit(2)
+        }
         Text(
-          ([chat.participants.joined(separator: ", ")].filter { !$0.isEmpty } + [SavedChatView.when(chat.updated)])
-            .joined(separator: " · ")
+          ([open?.busy == true ? "Working…" : nil, chat.participants.isEmpty ? nil : chat.participants.joined(separator: ", "), ChatDates.when(chat.updated)]
+            .compactMap { $0 }).joined(separator: " · ")
         ).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
-      }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+      }
+      Spacer(minLength: 0)
+      if let open {
+        Button {
+          hub.close(open)
+        } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+        }
+        .buttonStyle(.borderless)
+        .help("Close this chat. It stays in the list, saved.")
+      }
     }
-    .buttonStyle(.plain)
     .padding(.vertical, 2)
-    .listRowBackground(
-      library.opened?.id == chat.id ? Color.accentColor.opacity(0.18) : Color.clear)
+    .contentShape(Rectangle())
+    // Any chat opens to carry on, as in Claude Code: no difference between new and saved.
+    .onTapGesture { Task { await library.open(chat.id, in: hub) } }
+    .tag(open?.id)
     .help("Open this chat")
     .contextMenu {
-      Button("Continue This Chat", systemImage: "antenna.radiowaves.left.and.right") {
-        Task {
-          await library.open(chat.id)
-          if let content = library.opened {
-            Brain.shared.chat.resume(content)
-            library.opened = nil
-          }
-        }
-      }
-      Divider()
       ChatMenuItems(chat: chat, library: library, renaming: $renaming, newTitle: $newTitle,
         newProject: $newProject, projectName: $projectName, deleting: $deleting)
     }

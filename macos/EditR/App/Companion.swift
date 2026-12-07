@@ -598,7 +598,7 @@ import Security
         }
         if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
         let mage = mode == .hybrid || mode == .onDevice ? await UsRDriver.model() != nil : true
-        if let problem = mode.problem(hasDriver: item.room.driver != nil, mageLoaded: mage) { throw Refused(problem) }
+        if let problem = mode.problem(hasDriver: !item.room.drivers(for: mode).isEmpty, localLoaded: mage) { throw Refused(problem) }
         guard !item.council.on || mode == .off else { throw Refused("Switch the chat to Group first: the council can't use your Mac.") }
         item.room.computerUse = mode
         return await computerState(for: device, chat: item, modes: true)
@@ -772,7 +772,7 @@ import Security
         state["modes"] = .array(
           UsRMode.allCases.map { mode in
             let problem = chat.council.on && mode != .off
-              ? "Switch the chat to Group first." : mode.problem(hasDriver: chat.room.driver != nil, mageLoaded: mage)
+              ? "Switch the chat to Group first." : mode.problem(hasDriver: !chat.room.drivers(for: mode).isEmpty, localLoaded: mage)
             return ["id": .string(mode.rawValue), "title": .string(mode.title), "detail": .string(mode.detail), "problem": JSON(problem)]
           })
       }

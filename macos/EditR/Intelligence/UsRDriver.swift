@@ -1,12 +1,74 @@
 import Foundation
 
-/// UsR's driver: a small vision model in LM Studio (Mage-VL-Cowork by default) that looks at the
-/// screen and picks one action at a time, in Mage's own turn format. It only ever gets the
-/// `computer_use` channel, never `bash`, and every action it picks goes through
-/// `UsRSession`, which applies the guard.
+/// UsR's driver: a small vision model in LM Studio that looks at the screen and picks one action
+/// at a time. Mage-VL-Cowork works in its own turn format and only ever gets the `computer_use`
+/// channel, never `bash`; Holo 3.1 answers with one JSON action. Every action either picks goes
+/// through `UsRSession`, which applies the guard.
 enum UsRDriver {
   /// The default model, as LM Studio names the ggml-org build.
   static let preferredModel = "mage-vl-cowork"
+
+  /// The vision model on this Mac that looks and clicks in Hybrid and On-Device.
+  enum Local: String, CaseIterable, Sendable {
+    /// Mage-VL-Cowork, 4B: plans its own steps; slower, about 3.5 GB.
+    case mage
+    /// Holo 3.1, 0.8B: quick and precise at finding things; about 2 GB.
+    case holo
+
+    /// What the owner calls it: one word, quick to say.
+    var title: String {
+      switch self {
+      case .mage: "Thorough"
+      case .holo: "Quick"
+      }
+    }
+    /// The model in LM Studio EditR recommends for it.
+    var model: String {
+      switch self {
+      case .mage: "Mage-VL-Cowork"
+      case .holo: "Holo 3.1"
+      }
+    }
+    var recommended: LocalModels.Recommended {
+      switch self {
+      case .mage: .init(name: "Mage-VL-Cowork 4B", source: "https://huggingface.co/ggml-org/Mage-VL-Cowork-GGUF", size: "about 3.4 GB")
+      case .holo: .init(name: "Holo 3.1 0.8B", source: "https://huggingface.co/mlx-community/Holo-3.1-0.8B-4bit", size: "645 MB")
+      }
+    }
+    /// Settings' key for the model chosen for it.
+    var chosenKey: String { "usrModel." + rawValue }
+    /// The model chosen for it in Settings, by LM Studio key; nil for the recommended one.
+    var chosen: String? { UserDefaults.standard.string(forKey: chosenKey).flatMap { $0.isEmpty ? nil : $0 } }
+    func choose(_ key: String?) { UserDefaults.standard.set(key ?? "", forKey: chosenKey) }
+    /// Its model among those in LM Studio: the chosen one, else the recommended one.
+    func pick(from models: [String]) -> String? {
+      if let chosen, models.contains(chosen) { return chosen }
+      return models.first(where: matches)
+    }
+    var detail: String {
+      switch self {
+      case .mage: "Thorough looks, thinks and plans small tasks itself, several seconds a step. Mage-VL-Cowork is recommended; another model must answer in Mage's format."
+      case .holo: "Quick does each step it's told, such as “click Send, then type hello”, finding things in about half a second. An AI planning in Hybrid tells it the steps, or you do. Holo 3.1 is recommended; any vision model that answers in 0–1000 coordinates works."
+      }
+    }
+    /// Whether an LM Studio model is this one.
+    func matches(_ model: String) -> Bool {
+      let id = model.lowercased()
+      switch self {
+      case .mage: return id.contains("mage-vl-cowork")
+      case .holo: return id.contains("holo-3") || id.contains("holo3")
+      }
+    }
+    static func of(_ model: String) -> Local? { allCases.first { $0.matches(model) } }
+  }
+  static let localKey = "usrLocalModel"
+  /// Go Live's choice of model for its own session, without changing Settings.
+  @MainActor static var localOverride: Local?
+  /// The model on this Mac, from Settings: Mage unless the owner chose Holo.
+  @MainActor static var local: Local {
+    get { localOverride ?? UserDefaults.standard.string(forKey: localKey).flatMap(Local.init(rawValue:)) ?? .mage }
+    set { UserDefaults.standard.set(newValue.rawValue, forKey: localKey) }
+  }
   /// Screenshots kept in the conversation, as Mage was trained.
   static let keptPictures = 3
 
@@ -158,7 +220,7 @@ enum UsRDriver {
     enum Keys: String, CodingKey { case role, content }
   }
 
-  static func ask(model: String, messages: [Message], maxTokens: Int = 1200) async throws -> String {
+  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7) async throws -> String {
     struct Body: Encodable {
       let model: String
       let messages: [Message]
@@ -174,7 +236,7 @@ enum UsRDriver {
     request.httpMethod = "POST"
     request.timeoutInterval = 90
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, max_tokens: maxTokens, temperature: 0.7, top_p: 0.8))
+    request.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, max_tokens: maxTokens, temperature: temperature, top_p: 0.8))
     let (data, response) = try await URLSession.shared.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw UsRScreen.Failure(message: "LM Studio didn't answer for \(model). Check that its server is running and the model is loaded.")
@@ -182,9 +244,14 @@ enum UsRDriver {
     return try JSONDecoder().decode(Answer.self, from: data).choices.first?.message.content ?? ""
   }
 
-  /// The model LM Studio has for UsR: Mage-VL-Cowork if it's there.
-  static func model() async -> String? {
-    await LMStudio.models().first { $0.lowercased().contains("mage-vl-cowork") }
+  /// The model LM Studio has for UsR: the one chosen in Settings, if it's there.
+  @MainActor static func model() async -> String? { await model(for: local) }
+  static func model(for local: Local) async -> String? {
+    local.pick(from: await LMStudio.models())
+  }
+  /// What to do when the model on this Mac isn't in LM Studio.
+  @MainActor static var missing: String {
+    "\(local.title) needs a model in LM Studio: download \(local.model) or choose one in Settings › Computer Use."
   }
 
   /// The conversation for the next turn: the task, earlier steps folded to their Action lines,
@@ -205,5 +272,86 @@ enum UsRDriver {
       messages.append(Message(role: "user", text: "<tool_response>\nScreenshot after the action.\n</tool_response>", pictures: [next]))
     }
     return messages
+  }
+
+  // MARK: Holo
+
+  /// What Holo is asked to find a step's spot: the wording that found the right spot on 18 of 20
+  /// Mac screenshots. Holo is a finder, not a planner: given a task it copies examples and calls
+  /// it done too early, so EditR reads each step's action itself and asks Holo only where.
+  static func holoWhere(_ step: String) -> String {
+    "Where should I click to: \(step)? Answer only with JSON {\"x\": int, \"y\": int} using coordinates normalized to 0-1000."
+  }
+  /// The point in Holo's answer, in 0–1000 coordinates.
+  static func holoPoint(_ reply: String) -> [Double]? {
+    let numbers = (reply.components(separatedBy: "</think>").last ?? reply).matches(of: /-?\d+(?:\.\d+)?/).compactMap { Double($0.output) }
+    guard numbers.count >= 2, (0...1000).contains(numbers[0]), (0...1000).contains(numbers[1]) else { return nil }
+    return [numbers[0], numbers[1]]
+  }
+
+  /// One step said in words, as Quick does it: an action EditR reads from the words, and what to
+  /// find on the screen for it.
+  struct Step: Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open }
+    var kind: Kind
+    /// What to find on the screen: the step's own words, for Holo.
+    var target: String?
+    var text: String?
+    var keys: [String] = []
+    var up = false
+  }
+
+  /// The steps in what the owner or a planner said: "Click Wi-Fi, then type hello and press return".
+  static func steps(in task: String) -> [Step] {
+    let pieces = task.replacing(/\s*(?:,\s*and then|,\s*then|\band then\b|\bthen\b|;|\n)\s*/.ignoresCase(), with: "\u{1}")
+      .replacing(/\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap)\b)/.ignoresCase(), with: "\u{1}")
+      .split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,"))) }
+    return pieces.filter { !$0.isEmpty }.flatMap(step)
+  }
+
+  /// One step: typing into a named field clicks it first.
+  static func step(_ said: String) -> [Step] {
+    let lower = said.lowercased()
+    func after(_ prefixes: [String]) -> String? {
+      for prefix in prefixes where lower.hasPrefix(prefix) {
+        return String(said.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+      }
+      return nil
+    }
+    if after(["double-click ", "double click ", "double-click on ", "double click on "]) != nil { return [Step(kind: .doubleClick, target: said)] }
+    if after(["right-click ", "right click "]) != nil { return [Step(kind: .rightClick, target: said)] }
+    if let rest = after(["type ", "write ", "enter text "]) {
+      var text = rest
+      var field: String?
+      if let quoted = rest.firstMatch(of: /["“'‘](.+?)["”'’]/) {
+        text = String(quoted.1)
+        let tail = rest[quoted.range.upperBound...].trimmingCharacters(in: .whitespaces)
+        if let into = tail.firstMatch(of: /^(?:into|in)\s+(.+)$/.ignoresCase()) { field = String(into.1) }
+      } else if let into = rest.firstMatch(of: /^(.+?)\s+(?:into|in)\s+(the\s+.+)$/.ignoresCase()) {
+        text = String(into.1)
+        field = String(into.2)
+      }
+      let typing = Step(kind: .type, text: text)
+      return field.map { [Step(kind: .click, target: "click " + $0), typing] } ?? [typing]
+    }
+    if let rest = after(["press ", "hit ", "push "]) {
+      let words = rest.lowercased().replacing(/\b(?:the|key|keys|button)\b/, with: " ")
+      let names = words.split(whereSeparator: { " +-,".contains($0) }).map(String.init).filter { !$0.isEmpty }
+      let known: [String: String] = [
+        "command": "cmd", "⌘": "cmd", "cmd": "cmd", "control": "ctrl", "ctrl": "ctrl", "option": "alt", "alt": "alt", "shift": "shift",
+        "enter": "return", "return": "return", "escape": "escape", "esc": "escape", "tab": "tab", "space": "space", "spacebar": "space",
+        "delete": "backspace", "backspace": "backspace", "up": "up", "down": "down", "left": "left", "right": "right",
+      ]
+      let keys = names.compactMap { known[$0] ?? ($0.count == 1 ? $0 : nil) }
+      if !keys.isEmpty, keys.count == names.count { return [Step(kind: .keys, keys: keys)] }
+      return [Step(kind: .click, target: said)]
+    }
+    if let rest = after(["scroll "]) {
+      let up = rest.lowercased().hasPrefix("up")
+      let place = rest.firstMatch(of: /^(?:up|down)\s+(?:in|on|over)\s+(.+)$/.ignoresCase()).map { "scroll in " + $0.1 }
+      return [Step(kind: .scroll, target: place, up: up)]
+    }
+    if let app = after(["open ", "launch ", "start "]), !app.isEmpty { return [Step(kind: .open, target: app)] }
+    return [Step(kind: .click, target: said)]
   }
 }

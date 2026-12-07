@@ -235,8 +235,21 @@ struct VaultHome: View {
       case .audit: AuditView()
       case .reorganize: ReorganizeSheet(session: brain.reorganize)
       case .dream: DreamReviewSheet(dreamr: brain.dreamr)
+      case .modelSetup: ModelSetup()
       }
       }.editrCanvas()
+    }
+    // Once: offer to set up Quick and Thorough, unless they already have models.
+    .task {
+      guard !UserDefaults.standard.bool(forKey: ModelSetup.seenKey) else { return }
+      let models = LocalModels.shared
+      await models.refresh()
+      let keys = models.models.map(\.key)
+      if UsRDriver.Local.allCases.allSatisfy({ $0.pick(from: keys) != nil }) {
+        UserDefaults.standard.set(true, forKey: ModelSetup.seenKey)
+      } else if brain.sheet == nil {
+        brain.sheet = .modelSetup
+      }
     }
     .alert(
       "EditR",
@@ -640,11 +653,15 @@ private struct GoLiveCard: View {
   private var detail: String {
     if handsFree.on { return "Talk to tell it what to do. The bubble at the top of the screen shows what it's doing and asks you there." }
     let choice = HandsFree.choice
-    let mode = choice == .mage ? "On-Device" : UsRMode(rawValue: modeName)?.title ?? "Direct"
-    guard choice.usesComputer else {
-      return "Talk hands-free with \(choice.name). It can't use your screen; choose Mage, Claude, Codex or Gemini in Settings › Computer Use for that."
+    _ = modeName  // Read, so the card follows Settings.
+    let mode = choice.mode
+    let who: String
+    switch choice {
+    case .local: who = "\(choice.name) uses your Mac"
+    case .command where mode != .hybrid: who = "\(choice.name) uses your Mac in \(mode.title)"
+    default: who = "\(choice.name) plans and \(UsRDriver.local.title), on this Mac, clicks"
     }
-    return "\(choice.name) uses your Mac in \(mode)\(background ? ", in the background" : ", on the full screen") while you talk. "
+    return who + (background ? ", in the background," : ", on the full screen,") + " while you talk. "
       + "Approvals and choices show at the top of the screen; say “allow” or “deny”. Change it in Settings › Computer Use."
   }
 }

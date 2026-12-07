@@ -379,8 +379,8 @@ import SwiftUI
       from: Data(#"{"id":"p","name":"Pixel","model":"Pixel","fingerprint":"f","answerKey":"k","paired":0,"changes":"suggest","approve":false,"chat":"post","requests":"answer"}"#.utf8))
     precondition(oldPhone.computerAccess == "off")
     precondition(CompanionServer.computerAnswerText("A-1", "chat") == "editr-computer|A-1|chat")
-    precondition(UsRMode.direct.problem(hasDriver: false, mageLoaded: true) != nil && UsRMode.direct.problem(hasDriver: true, mageLoaded: false) == nil)
-    precondition(UsRMode.hybrid.problem(hasDriver: true, mageLoaded: false) != nil && UsRMode.off.problem(hasDriver: false, mageLoaded: false) == nil)
+    precondition(UsRMode.direct.problem(hasDriver: false, localLoaded: true) != nil && UsRMode.direct.problem(hasDriver: true, localLoaded: false) == nil)
+    precondition(UsRMode.hybrid.problem(hasDriver: true, localLoaded: false) != nil && UsRMode.off.problem(hasDriver: false, localLoaded: false) == nil)
     let phoneScreen = NSImage(size: NSSize(width: 1800, height: 1000), flipped: false) { rect in
       NSColor.orange.setFill()
       rect.fill()
@@ -690,6 +690,51 @@ import SwiftUI
     precondition(sent[1].text.contains("Step 3: Action: Step 3") && !sent[1].text.contains("Step 4:"))
     precondition(sent.last?.pictures == [picture(9)] && sent.first?.role == "system")
     precondition(UsRDriver.messages(task: "T", steps: [], now: picture(1)).count == 2)
+    // Quick: EditR reads each step's action from the words; Holo only says where.
+    typealias QStep = UsRDriver.Step
+    precondition(UsRDriver.steps(in: "Click the Send button") == [QStep(kind: .click, target: "Click the Send button")])
+    precondition(
+      UsRDriver.steps(in: "Click Wi-Fi, then type \"hello\" and press return")
+        == [QStep(kind: .click, target: "Click Wi-Fi"), QStep(kind: .type, text: "hello"), QStep(kind: .keys, keys: ["return"])])
+    precondition(
+      UsRDriver.steps(in: "Type hello world into the search field")
+        == [QStep(kind: .click, target: "click the search field"), QStep(kind: .type, text: "hello world")])
+    precondition(UsRDriver.steps(in: "Type “Dear Sam,” into the To field").last == QStep(kind: .type, text: "Dear Sam,"))
+    precondition(UsRDriver.steps(in: "Press Command+Space") == [QStep(kind: .keys, keys: ["cmd", "space"])])
+    precondition(UsRDriver.steps(in: "press the Escape key") == [QStep(kind: .keys, keys: ["escape"])])
+    precondition(UsRDriver.steps(in: "Press the Submit button") == [QStep(kind: .click, target: "Press the Submit button")])
+    precondition(UsRDriver.steps(in: "Double-click the mind2web folder").first?.kind == .doubleClick)
+    precondition(UsRDriver.steps(in: "Right click the file").first?.kind == .rightClick)
+    precondition(UsRDriver.steps(in: "Scroll up").first == QStep(kind: .scroll, up: true))
+    precondition(UsRDriver.steps(in: "scroll down in the sidebar").first == QStep(kind: .scroll, target: "scroll in the sidebar"))
+    precondition(UsRDriver.steps(in: "Open Safari") == [QStep(kind: .open, target: "Safari")])
+    precondition(UsRDriver.steps(in: "Select the Dark option and click Apply").count == 2)
+    precondition(UsRDriver.steps(in: "  ").isEmpty)
+    precondition(UsRDriver.holoPoint(#"{"x":825,"y":130}"#) == [825, 130] && UsRDriver.holoPoint("(798, 125)") == [798, 125])
+    precondition(UsRDriver.holoPoint("I can't see it.") == nil && UsRDriver.holoPoint("[5000, 2]") == nil)
+    precondition(UsRDriver.holoWhere("switch to dark mode").hasPrefix("Where should I click to: switch to dark mode?"))
+    // Models on this Mac: download progress, moving to the Trash, and the model each looker uses.
+    precondition(LocalModels.percent(in: "⠙ [███] 99.57% | 642.10 MB / 644.85 MB") == 99.57 && LocalModels.percent(in: "Resolving…") == nil)
+    precondition(LocalModels.clean("\u{1B}[2K\u{1B}[1GDownload completed.") == "Download completed.")
+    precondition(LocalModels.trashable("../etc") == nil && LocalModels.trashable("solo") == nil && LocalModels.trashable(nil) == nil)
+    precondition(LocalModels.trashable("nobody-here/NoSuchModel-\(UUID().uuidString)") == nil)
+    let onDisk = ["mage-vl-cowork", "holo-3.1-0.8b", "qwen/qwen3.5-9b"]
+    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b" && UsRDriver.Local.mage.pick(from: ["qwen/qwen3.5-9b"]) == nil)
+    UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
+    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "qwen/qwen3.5-9b")
+    // A chosen model that was deleted falls back to the recommended one.
+    precondition(UsRDriver.Local.holo.pick(from: ["holo-3.1-0.8b"]) == "holo-3.1-0.8b")
+    precondition(!HandsFree.choices(installed: [], local: onDisk, apple: false, current: .command(.haiku)).contains(.lmStudio("qwen/qwen3.5-9b")))
+    UsRDriver.Local.holo.choose(nil)
+    precondition(UsRDriver.Local.holo.chosen == nil && UsRDriver.Local.holo.recommended.source.hasSuffix("Holo-3.1-0.8B-4bit"))
+    precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && UsRDriver.Local.mage.matches("mage-vl-cowork") && UsRDriver.Local.of("qwen3-8b") == nil)
+    precondition(UsRDriver.Local.holo.title == "Quick" && UsRDriver.Local.mage.title == "Thorough" && UsRDriver.local == .mage)
+    UsRDriver.localOverride = .holo
+    precondition(UsRDriver.local == .holo && UsRDriver.missing.contains("Holo 3.1"))
+    UsRDriver.localOverride = nil
+    // Planners on this Mac get only the tools that send the model on this Mac.
+    precondition(Set(UsRLocalDriver.tools).isSubset(of: Set(UsRMode.hybrid.tools)) && !UsRLocalDriver.tools.contains("click"))
+    precondition(Set(UsRLocalDriver.schemas().compactMap { ($0["function"] as? [String: Any])?["name"] as? String }) == Set(UsRLocalDriver.tools))
 
     let shot = UsRScreen.Shot(jpeg: Data(), width: 1000, height: 500, bounds: CGRect(x: 100, y: 0, width: 2000, height: 1000))
     precondition(shot.point(500, 250) == CGPoint(x: 1100, y: 500))
@@ -803,17 +848,22 @@ import SwiftUI
     precondition(HandsFree.choices(in: "Done. I opened:\n- Safari\n- Mail") == [])
     precondition(HandsFree.choices(in: "Which?\n- only one") == [])
     precondition(HandsFree.choice == .command(.haiku) && HandsFree.mode == .direct && !HandsFree.background)
-    let goLive = HandsFree.choices(installed: [.claude], local: ["mage-vl-cowork-4b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
+    let goLive = HandsFree.choices(
+      installed: [.claude], local: ["mage-vl-cowork-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
     let goLiveModels = goLive.map(\.name)
     precondition(goLiveModels.contains("Claude Opus") && goLiveModels.contains("Claude Fable") && goLiveModels.contains("Claude Haiku"))
-    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.mage) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
-    precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("mage-vl-cowork-4b")))
-    precondition(HandsFree.Choice.mage.usesComputer && !HandsFree.Choice.lmStudio("qwen3-8b").usesComputer)
+    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.local(.mage)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
+    precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("mage-vl-cowork-4b")) && !goLive.contains(.lmStudio("holo-3.1-0.8b")))
+    // Quick or Thorough alone work On-Device; a planner on this Mac works in Hybrid.
+    precondition(HandsFree.Choice.local(.holo).mode == .onDevice && HandsFree.Choice.lmStudio("qwen3-8b").mode == .hybrid && HandsFree.Choice.apple.mode == .hybrid)
+    precondition(HandsFree.Choice.command(.haiku).mode == .direct && HandsFree.modes.contains(.hybrid))
     // The choice is kept in Settings.
     HandsFree.choice = .lmStudio("qwen3-8b")
     precondition(HandsFree.choice == .lmStudio("qwen3-8b"))
-    HandsFree.choice = .mage
-    precondition(HandsFree.choice == .mage)
+    HandsFree.choice = .local(.holo)
+    precondition(HandsFree.choice == .local(.holo))
+    UserDefaults.standard.set("mage", forKey: "handsFreeKind")
+    precondition(HandsFree.choice == .local(.mage))
     HandsFree.choice = .command(.init(kind: .claude, model: "opus", name: "Claude Opus"))
     precondition(HandsFree.choice == .command(.init(kind: .claude, model: "opus", name: "Claude Opus")))
     for key in ["handsFreeKind", "handsFreeModel", "handsFreeName"] { UserDefaults.standard.removeObject(forKey: key) }

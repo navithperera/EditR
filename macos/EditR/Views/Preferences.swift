@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, chats, computerUse, voice, phones, dreamr, atlas
+  case general, editor, folder, changes, search, ais, chats, computerUse, models, voice, phones, dreamr, atlas
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -14,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .ais: "Connected AIs"
     case .chats: "Chats"
     case .computerUse: "Computer Use"
+    case .models: "Models"
     case .voice: "Voice"
     case .phones: "Devices"
     case .dreamr: "DreamR"
@@ -30,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .ais: "point.3.connected.trianglepath.dotted"
     case .chats: "bubble.left.and.bubble.right"
     case .computerUse: "cursorarrow.rays"
+    case .models: "cpu"
     case .voice: "waveform"
     case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
@@ -62,6 +64,7 @@ struct Preferences: View {
         case .ais: AISettings(notice: $notice)
         case .chats: ChatsSettings()
         case .computerUse: ComputerUseSettings()
+        case .models: ModelsSettings()
         case .voice: VoiceSettings()
         case .phones: PhoneSettings(server: brain.companion)
         case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
@@ -360,7 +363,7 @@ private struct ChatsSettings: View {
       } header: {
         Text("New chats")
       } footer: {
-        Text("A saved chat continues when you type in it, with the same AIs. Computer Use and Live voice have their own panes.")
+        Text("Every chat is in one list, newest first. Click any chat to carry on where it stopped, with the same AIs. Computer Use and Live voice have their own panes.")
       }
     }
   }
@@ -378,12 +381,13 @@ private struct ComputerUseSettings: View {
   @AppStorage(HandsFree.modeKey) private var handsFreeMode = UsRMode.direct.rawValue
   @AppStorage(HandsFree.backgroundKey) private var handsFreeBackground = false
   @State private var handsFreeChoice = HandsFree.choice
+  @State private var localModel = UsRDriver.local
   @State private var localModels: [String] = []
   private var aiDetail: String {
     switch handsFreeChoice {
     case .command: "The AI you talk to, which uses your Mac when you press Go Live on Home. Haiku is the quickest; Opus and Fable think hardest. Models on this Mac are in the list too."
-    case .mage: "Mage does each thing you say on this Mac alone, On-Device: nothing leaves your Mac. It's best at short tasks."
-    case .lmStudio, .apple: "A hands-free conversation with a model on this Mac. It can't use your screen: only Mage, Claude, Codex and Gemini can."
+    case .local(let local): "\(local.title) does each thing you say on this Mac alone, On-Device: nothing leaves your Mac. It's best at short tasks."
+    case .lmStudio, .apple: "A model on this Mac plans and \(UsRDriver.local.title) clicks (Hybrid): nothing leaves your Mac."
     }
   }
   @ObservedObject private var usr = UsRSession.shared
@@ -394,7 +398,15 @@ private struct ComputerUseSettings: View {
         Picker(selection: $defaultMode) {
           ForEach(UsRMode.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
-          titled("Mode for chats", "The mode new chats start in, and saved chats when you continue them. Direct, Hybrid, Tandem and Crew need Claude Code, Codex or Gemini in the chat; Hybrid and On-Device need Mage-VL-Cowork in LM Studio. You can change it in any chat.")
+          titled("Mode for chats", "The mode new chats start in, and earlier chats when you open them. Direct, Tandem and Crew need Claude Code, Codex or Gemini in the chat; Hybrid needs any AI in the chat to plan, including one on this Mac. Hybrid and On-Device use the model on this Mac below. You can change it in any chat.")
+        }
+        Picker(selection: Binding(get: { localModel }, set: { UsRDriver.local = $0; localModel = $0 })) {
+          ForEach(UsRDriver.Local.allCases, id: \.self) { local in
+            Text(local.title + (local.pick(from: localModels) == nil ? " (no model)" : "")).tag(local)
+              .selectionDisabled(local.pick(from: localModels) == nil)
+          }
+        } label: {
+          titled("Model on this Mac", localModel.detail + " Choose and download models in Settings › Models.")
         }
       } header: {
         Text("Starting")
@@ -410,13 +422,12 @@ private struct ComputerUseSettings: View {
         Picker(selection: $handsFreeMode) {
           ForEach(HandsFree.modes, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
-          titled("Mode", "Direct: the AI sees and clicks itself. Tandem and Crew add Tandem's hands or the crew below. Mage always works On-Device.")
+          titled("Mode", "Direct: the AI sees and clicks itself. Hybrid: it plans and the model on this Mac clicks. Tandem and Crew add Tandem's hands or the crew below. Models on this Mac use Hybrid, or On-Device alone.")
         }
         .disabled({ if case .command = handsFreeChoice { return false } else { return true } }())
         Toggle(isOn: $handsFreeBackground) {
           titled("Work in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
         }
-        .disabled(!handsFreeChoice.usesComputer)
       } header: {
         Text("Go Live, hands-free")
       } footer: {

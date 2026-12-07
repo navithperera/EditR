@@ -134,10 +134,13 @@ import SwiftUI
   private var computerRun: Task<Void, Never>?
   /// The member the owner chose to drive in Direct, Hybrid and Tandem.
   @Published var driverID: String?
-  /// The Claude Code, Codex or Gemini members, which can drive.
-  var drivers: [Member] {
+  /// The members that can drive in this chat's mode.
+  var drivers: [Member] { drivers(for: computerUse) }
+  /// The members that can drive in a mode: Claude Code, Codex or Gemini in any, and in Hybrid
+  /// also Apple Intelligence or an LM Studio model, which plan while the model on this Mac clicks.
+  func drivers(for mode: UsRMode) -> [Member] {
     members.filter {
-      if case .command = $0.engine { true } else { false }
+      if case .command = $0.engine { true } else { mode == .hybrid }
     }
   }
   /// The member that drives: the one the owner chose, or else the first that can. Only one AI
@@ -499,6 +502,8 @@ import SwiftUI
   /// Bring in another AI EditR runs, named after its model.
   func addSeat(_ engine: Member.Engine) {
     add(Member(name: freeName(Member.baseName(engine)), engine: engine))
+    // An LM Studio model loads as it joins, so its first reply doesn't wait.
+    if case .lmStudio(let model) = engine { Task { await LocalModels.shared.ensureLoaded(model) } }
   }
   /// How many AIs of one kind EditR runs here: Claude, Codex, Gemini, Apple Intelligence or one
   /// LM Studio model, whatever their models.
@@ -951,6 +956,10 @@ import SwiftUI
     }
   }
   static func generate(_ member: Member, _ persona: String, _ prompt: String, _ context: Context) async throws -> String {
+    // Driving in Hybrid: the model plans with the tools for the model on this Mac.
+    if context.computer == .hybrid {
+      return try await UsRLocalDriver.reply(member.engine, persona: persona, prompt: prompt + ChatFolders.forTextModel(context.folders))
+    }
     let files = context.files
     // On-device models can't open folders; they see what's in them by name.
     let prompt = prompt + ChatFolders.forTextModel(context.folders)
@@ -1659,6 +1668,7 @@ struct ChatMembers: View {
   @ObservedObject var room: WavRRoom
   @ObservedObject var council: MixRConversation
   @ObservedObject var mixr = Brain.shared.mixr
+  @ObservedObject private var local = LocalModels.shared
   @State private var models: [String] = []
   @State private var settingUp = false
   @State private var copied = false
@@ -1748,6 +1758,7 @@ struct ChatMembers: View {
     }
     .task {
       models = await LMStudio.models()
+      await local.refresh()
       await mixr.load()
     }
     .onChange(of: room.code) { copied = false }
@@ -1809,8 +1820,19 @@ struct ChatMembers: View {
       if models.isEmpty {
         Text("Start LM Studio's local server to add its models")
       } else {
+        // Loaded models answer at once; adding another loads it.
         Menu("LM Studio") {
-          ForEach(models, id: \.self) { model in Button(model) { room.addSeat(.lmStudio(model: model)) } }
+          let loaded = models.filter { local.model($0)?.isLoaded == true }
+          if !loaded.isEmpty {
+            Section("Loaded") {
+              ForEach(loaded, id: \.self) { model in Button(model) { room.addSeat(.lmStudio(model: model)) } }
+            }
+          }
+          Section(loaded.isEmpty ? "Loads when added" : "Not loaded: loads when added") {
+            ForEach(models.filter { !loaded.contains($0) }, id: \.self) { model in
+              Button(model + (local.model(model).map { " (\($0.size))" } ?? "")) { room.addSeat(.lmStudio(model: model)) }
+            }
+          }
         }
       }
     } label: {
@@ -1875,6 +1897,7 @@ private struct WavRMemberControls: View {
   @ObservedObject var room: WavRRoom
   let member: WavRRoom.Member
   let lmModels: [String]
+  @ObservedObject private var local = LocalModels.shared
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       switch member.engine {
@@ -1899,6 +1922,15 @@ private struct WavRMemberControls: View {
             }.pickerStyle(.inline).labelsHidden()
           }
           .menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
+        }
+        if local.busy.contains(model) {
+          Label("Loading…", systemImage: "hourglass").editrFont(.caption).foregroundStyle(.secondary)
+        } else if local.model(model)?.isLoaded == true {
+          Label("Loaded", systemImage: "circle.fill").editrFont(.caption).foregroundStyle(.green)
+        } else if local.model(model) != nil {
+          Button("Load", systemImage: "arrow.down.to.line") { Task { await local.load(model) } }
+            .buttonStyle(.borderless).editrFont(.caption)
+            .help("Load \(model) in LM Studio now, so its replies don't wait")
         }
       case .apple:
         EmptyView()
