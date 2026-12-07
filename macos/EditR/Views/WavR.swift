@@ -1955,7 +1955,7 @@ struct LiveBar: View {
       return "Talk to steer Computer Use; your words go to \(to). Say “pause” or “stop” any time."
     }
     switch LiveReplies.saved {
-    case .bubble: return "Say something and pause; it's sent like a message. Replies show in the Live bubble."
+    case .bubble: return "Say something and pause; it's sent like a message. Replies show at the top of the screen."
     case .aloud, .both: return "Say something and pause; it's sent like a message. Talk over a reply to stop it."
     }
   }

@@ -793,7 +793,6 @@ import SwiftUI
     precondition(!LiveBubble.shows(on: false, active: false, replies: .bubble, enabled: true))
     precondition(!LiveBubble.shows(on: true, active: false, replies: .aloud, enabled: false))
     precondition(LiveBubble.shows(on: true, active: true, replies: .aloud, enabled: false, handsFree: true))
-    precondition(LiveBubble.size(handsFree: true).height > LiveBubble.size(handsFree: false).height)
     // Hands-free: approvals answered by voice, and options in a reply become buttons.
     precondition(LiveVoice.approvalAnswer("Yes.", canAllowForChat: true) == .once)
     precondition(LiveVoice.approvalAnswer("Always", canAllowForChat: true) == .chat)
@@ -803,7 +802,21 @@ import SwiftUI
     precondition(HandsFree.choices(in: "Which one should I open?\n1. **Safari**: the browser\n2. Mail\n3) Notes") == ["Safari", "Mail", "Notes"])
     precondition(HandsFree.choices(in: "Done. I opened:\n- Safari\n- Mail") == [])
     precondition(HandsFree.choices(in: "Which?\n- only one") == [])
-    precondition(HandsFree.driver == .haiku && HandsFree.mode == .direct && !HandsFree.background)
+    precondition(HandsFree.choice == .command(.haiku) && HandsFree.mode == .direct && !HandsFree.background)
+    let goLive = HandsFree.choices(installed: [.claude], local: ["mage-vl-cowork-4b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
+    let goLiveModels = goLive.map(\.name)
+    precondition(goLiveModels.contains("Claude Opus") && goLiveModels.contains("Claude Fable") && goLiveModels.contains("Claude Haiku"))
+    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.mage) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
+    precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("mage-vl-cowork-4b")))
+    precondition(HandsFree.Choice.mage.usesComputer && !HandsFree.Choice.lmStudio("qwen3-8b").usesComputer)
+    // The choice is kept in Settings.
+    HandsFree.choice = .lmStudio("qwen3-8b")
+    precondition(HandsFree.choice == .lmStudio("qwen3-8b"))
+    HandsFree.choice = .mage
+    precondition(HandsFree.choice == .mage)
+    HandsFree.choice = .command(.init(kind: .claude, model: "opus", name: "Claude Opus"))
+    precondition(HandsFree.choice == .command(.init(kind: .claude, model: "opus", name: "Claude Opus")))
+    for key in ["handsFreeKind", "handsFreeModel", "handsFreeName"] { UserDefaults.standard.removeObject(forKey: key) }
     UserDefaults.standard.set("onDevice", forKey: HandsFree.modeKey)
     precondition(HandsFree.mode == .direct)
     UserDefaults.standard.removeObject(forKey: HandsFree.modeKey)

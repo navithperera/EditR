@@ -93,35 +93,7 @@ extension UsRMode {
   }
 }
 
-/// The owner's yes or no to one Computer Use request.
-struct UsRApprovalView: View {
-  let approval: UsRSession.Approval
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label(approval.title, systemImage: "cursorarrow.rays").editrFont(.title3).bold()
-      Text(approval.step).editrFont(.callout)
-      Text(approval.message).editrFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      if let data = approval.picture, let image = NSImage(data: data) {
-        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 240)
-          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-      }
-      HStack {
-        Button("Deny", role: .cancel) { UsRSession.shared.respond(.deny) }.keyboardShortcut(.cancelAction)
-        Spacer()
-        if case .confirm = approval.kind {
-          Button("Allow") { UsRSession.shared.respond(.once) }.keyboardShortcut(.defaultAction)
-        } else {
-          Button("Allow Once") { UsRSession.shared.respond(.once) }
-          Button("Allow in This Chat") { UsRSession.shared.respond(.chat) }.keyboardShortcut(.defaultAction)
-        }
-      }
-    }
-    .padding(20).frame(width: 460)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.orange.opacity(0.6), lineWidth: 2))
-  }
-}
-
+/// The steps Computer Use took in this chat, newest first.
 struct UsRSteps: View {
   let log: [UsRSession.Step]
   var body: some View {
@@ -145,20 +117,39 @@ private final class FloatingPanel: NSPanel {
 @MainActor final class UsRBanner {
   static let shared = UsRBanner()
   private var banner: NSPanel?
-  private var approval: NSPanel?
   private var pointer: NSPanel?
   private var watching: AnyCancellable?
 
   private var styleChanges: AnyCancellable?
 
+  private var liveChanges: [AnyCancellable] = []
+
   func watch() {
-    guard watching == nil else { return }
-    styleChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)
-      .sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
-    watching = UsRSession.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
-      // objectWillChange fires before the change; look once it has happened.
-      DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+    if watching == nil {
+      styleChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)
+        .sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+      watching = UsRSession.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+        // objectWillChange fires before the change; look once it has happened.
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+      }
+      let center = NotificationCenter.default
+      for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+        liveChanges.append(center.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in
+          MainActor.assumeIsolated { self?.refresh() }
+        })
+      }
+      // Live changes often (the meter); the bubble's size follows a few times a second.
+      liveChanges.append(
+        LiveVoice.shared.objectWillChange.merge(with: HandsFree.shared.objectWillChange)
+          .throttle(for: .milliseconds(120), scheduler: DispatchQueue.main, latest: true)
+          .sink { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } } })
     }
+    refresh()
+  }
+
+  /// Computer Use is working, waiting for an answer, or leading a crew.
+  static func computerShows(_ session: UsRSession) -> Bool {
+    session.acting != nil || session.pending != nil || session.crewActive > 0
   }
 
   private func panel(_ size: NSSize, level: NSWindow.Level, clickThrough: Bool = false, key: Bool = false) -> NSPanel {
@@ -178,36 +169,22 @@ private final class FloatingPanel: NSPanel {
     return panel
   }
 
-  private func refresh() {
+  func refresh() {
     let session = UsRSession.shared
     guard let screen = NSScreen.screens.first else { return }
-    // The banner with Stop.
-    if session.acting != nil || session.pending != nil || session.crewActive > 0 {
+    // The one bubble: Computer Use with Stop, and Live voice, approvals and choices beneath.
+    if Self.computerShows(session) || LiveBubble.showsNow {
       if banner == nil {
         banner = panel(NSSize(width: 520, height: 44), level: .statusBar)
         banner?.contentView = NSHostingView(rootView: UsRBannerView())
       }
-      // The banner's width follows the stop style chosen in Settings.
+      // Its size follows what it shows and the stop style chosen in Settings; it grows downward.
       let size = banner?.contentView?.fittingSize ?? NSSize(width: 520, height: 44)
-      banner?.setContentSize(size)
       let frame = screen.visibleFrame
-      banner?.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 8))
+      banner?.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 8, width: size.width, height: size.height), display: true)
       banner?.orderFrontRegardless()
     } else {
       banner?.orderOut(nil)
-    }
-    // An approval, in the middle of the screen; hands-free asks in the Live bubble instead.
-    if let pending = session.pending, !HandsFree.shared.on {
-      let view = NSHostingView(rootView: UsRApprovalView(approval: pending))
-      let size = view.fittingSize
-      if approval == nil { approval = panel(size, level: .modalPanel, key: true) }
-      approval?.contentView = view
-      approval?.setContentSize(size)
-      approval?.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - size.width / 2, y: screen.visibleFrame.midY - size.height / 2))
-      approval?.orderFrontRegardless()
-      approval?.makeKey()
-    } else {
-      approval?.orderOut(nil)
     }
     // The AI's pointer, over the main display.
     if session.showPointer, !session.pointers.isEmpty {
@@ -276,16 +253,32 @@ struct UsRStopLabel: View {
   }
 }
 
+/// The one bubble at the top of the screen, for Computer Use and Live voice: what's happening and
+/// how to stop it in the orange bar, and beneath it what EditR heard, what the AI is doing, its
+/// latest reply, an approval or choice waiting for the owner, and the key instructions.
 private struct UsRBannerView: View {
   @ObservedObject var session = UsRSession.shared
   @ObservedObject var voice = LiveVoice.shared
+  @ObservedObject var handsFree = HandsFree.shared
   @AppStorage(UsRStopStyle.key) private var styleName = UsRStopStyle.both.rawValue
   @State private var hovering = false
   private var style: UsRStopStyle { UsRStopStyle(rawValue: styleName) ?? .both }
+  /// Computer Use is working or asking, rather than Live alone.
+  private var working: Bool { UsRBanner.computerShows(session) }
 
   var body: some View {
+    VStack(spacing: 6) {
+      bar
+      if voice.on || session.pending != nil { card }
+    }
+    .fixedSize()
+  }
+
+  // MARK: The orange bar
+
+  private var bar: some View {
     HStack(spacing: 10) {
-      Image(systemName: "cursorarrow.rays").foregroundStyle(.white)
+      Image(systemName: working ? "cursorarrow.rays" : "waveform").foregroundStyle(.white)
       VStack(alignment: .leading, spacing: 1) {
         Text(headline).bold()
         Text(status).lineLimit(1).truncationMode(.tail).opacity(0.85)
@@ -293,20 +286,31 @@ private struct UsRBannerView: View {
       .foregroundStyle(.white).editrFont(.caption)
       .frame(width: 250, alignment: .leading)
       if voice.on {
-        Image(systemName: voice.muted ? "mic.slash.fill" : "mic.fill").foregroundStyle(.white)
-          .opacity(voice.muted ? 0.6 : 0.6 + Double(voice.level) * 0.4)
-          .help(voice.muted ? "Live is muted" : "Live is listening: talk to steer, or say pause or stop")
+        if voice.speaking {
+          Button { voice.interruptSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
+            .buttonStyle(.plain).foregroundStyle(.white).help("Stop reading this reply aloud")
+        }
+        Button { voice.muted.toggle() } label: {
+          Image(systemName: voice.muted ? "mic.slash.fill" : "mic.fill")
+            .opacity(voice.muted ? 0.6 : 0.6 + Double(voice.level) * 0.4)
+        }
+        .buttonStyle(.plain).foregroundStyle(.white)
+        .help(voice.muted ? "Listen again" : "Mute: stop listening for now; Live stays on")
       }
-      if style.showsHint { hint }
-      if style.showsButton {
-        Button { session.stop() } label: { UsRStopLabel() }.buttonStyle(.plain)
-          .help(stopHelp)
+      if working {
+        if style.showsHint { hint }
+        if style.showsButton {
+          Button { session.stop() } label: { UsRStopLabel() }.buttonStyle(.plain)
+            .help(stopHelp)
+        }
+      } else if voice.on {
+        Button { voice.stop() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }
+          .buttonStyle(.plain).foregroundStyle(.white).help("End Live voice")
       }
     }
     .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
     .frame(height: 44)
     .background(Color.orange.gradient, in: Capsule())
-    .fixedSize()
   }
 
   /// The bubble that says how to stop; a button too when the style says so.
@@ -332,21 +336,120 @@ private struct UsRBannerView: View {
   }
 
   private var headline: String {
-    if session.paused { return "Computer Use is paused" }
-    if session.borrowing != nil { return "Borrowing your screen for a moment" }
-    if session.crewActive > 1 { return session.worksInBackground ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
-    return session.worksInBackground ? "AI is working in the background" : "AI is using this Mac"
+    if session.pending != nil { return "Waiting for you" }
+    if working {
+      if session.paused { return "Computer Use is paused" }
+      if session.borrowing != nil { return "Borrowing your screen for a moment" }
+      if session.crewActive > 1 { return session.worksInBackground ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
+      return session.worksInBackground ? "AI is working in the background" : "AI is using this Mac"
+    }
+    if voice.loading { return "Loading Parakeet…" }
+    if voice.speaking { return "Speaking…" }
+    if voice.muted { return "Live is muted" }
+    return handsFree.on ? "Live with Computer Use" : "Live"
   }
   private var status: String {
-    if session.pending != nil { return "Waiting for your answer" }
+    if let pending = session.pending { return pending.title }
     if session.paused { return voice.on ? "Say “continue” to go on" : "Press Stop, or continue from the chat" }
     if let borrowing = session.borrowing { return borrowing }
-    if voice.on, !voice.heard.isEmpty { return "You: " + voice.heard }
-    return session.acting ?? (session.crewActive > 0 ? "\(session.crewActive) worker\(session.crewActive == 1 ? " is" : "s are") at work" : "")
+    if let acting = session.acting { return acting }
+    if session.crewActive > 0 { return "\(session.crewActive) worker\(session.crewActive == 1 ? " is" : "s are") at work" }
+    if voice.on, !voice.heard.isEmpty { return "Hearing you…" }
+    if let room = voice.room, !room.typing.isEmpty { return "\(room.typing.sorted().joined(separator: ", ")) is thinking…" }
+    return voice.on ? "Listening" : ""
   }
 
   private var stopHelp: String {
     "Stop Computer Use (⌃⌥Esc)." + (session.worksInBackground ? "" : " Using the mouse or keyboard yourself also stops it.")
+  }
+
+  // MARK: The card beneath
+
+  private var card: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if !voice.heard.isEmpty {
+        Text("“\(voice.heard)”").italic().editrFont(.callout).lineLimit(2).truncationMode(.head)
+      }
+      if let pending = session.pending {
+        approval(pending)
+      } else if let reply = voice.lastReply {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(reply.sender).editrFont(.caption).bold().foregroundStyle(.orange)
+          Text(LocalizedStringKey(LiveVoice.forSpeech(reply.text, limit: 420))).editrFont(.callout).lineLimit(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // The AI asks the owner to pick: each option is a button, or say it.
+        let choices = HandsFree.choices(in: reply.text)
+        if !choices.isEmpty {
+          HStack(spacing: 6) {
+            ForEach(choices, id: \.self) { choice in
+              Button(choice) { voice.room?.steer(choice) }.controlSize(.small)
+            }
+          }
+        }
+      }
+      if !voice.issue.isEmpty {
+        Label(voice.issue, systemImage: "exclamationmark.triangle").editrFont(.caption).foregroundStyle(.orange)
+      }
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text(instructions).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        if voice.on {
+          Button("Open EditR", systemImage: "macwindow") { open() }.labelStyle(.iconOnly).help("Bring EditR to the front")
+          if working {
+            Button("End Live", systemImage: "xmark.circle") { voice.stop() }.labelStyle(.iconOnly).help("End Live voice")
+          }
+        }
+      }
+      .buttonStyle(.borderless)
+    }
+    .padding(12)
+    .frame(width: 500, alignment: .leading)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.45), lineWidth: 1))
+  }
+
+  @ViewBuilder private func approval(_ pending: UsRSession.Approval) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(pending.step).editrFont(.callout).lineLimit(3)
+      Text(pending.message).editrFont(.caption).foregroundStyle(.secondary).lineLimit(3)
+      if let data = pending.picture, let image = NSImage(data: data) {
+        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 150)
+          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      }
+      HStack {
+        Button("Deny", role: .cancel) { session.respond(.deny) }
+        Spacer()
+        if case .confirm = pending.kind {
+          Button("Allow") { session.respond(.once) }.buttonStyle(.borderedProminent)
+        } else {
+          Button("Allow Once") { session.respond(.once) }
+          Button("Allow in This Chat") { session.respond(.chat) }.buttonStyle(.borderedProminent)
+        }
+      }
+    }
+  }
+
+  /// The key instructions for what's on now.
+  private var instructions: String {
+    if let pending = session.pending {
+      guard voice.on else { return "Choose below. Computer Use waits for your answer." }
+      if case .confirm = pending.kind { return "Say “allow” or “deny”, or click." }
+      return "Say “allow”, “always” for this chat, or “deny”, or click."
+    }
+    if working {
+      let stop = session.worksInBackground ? "⌃⌥Esc stops it." : "⌃⌥Esc or moving the mouse stops it."
+      return voice.on ? "Talk to steer it. Say “pause”, “continue” or “stop”. " + stop : stop
+    }
+    if !HandsFree.choices(in: voice.lastReply?.text ?? "").isEmpty { return "Say an option or click it." }
+    return handsFree.on
+      ? "Say what to do on your Mac, then watch it work."
+      : "Talk and pause to send." + (LiveVoice.readsReplies && LiveVoice.interrupts ? " Talk over a reply to stop it." : "")
+  }
+
+  private func open() {
+    NSApp.activate()
+    if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) { window.makeKeyAndOrderFront(nil) }
   }
 }
 

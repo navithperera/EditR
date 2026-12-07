@@ -3,11 +3,11 @@
 
 /// What Live voice does with replies, from Settings.
 enum LiveReplies: String, CaseIterable, Sendable {
-  /// Read aloud and shown in the Live bubble.
+  /// Read aloud and shown in the bubble at the top of the screen.
   case both
   /// Read aloud only.
   case aloud
-  /// Shown in the Live bubble only, silently, so EditR can stay behind other windows.
+  /// Shown in the bubble at the top of the screen only, silently, so EditR can stay behind other windows.
   case bubble
 
   static let key = "liveReplies"
@@ -26,7 +26,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
 }
 
 /// Live voice for a chat: EditR listens until the owner ends it, sends each thing they say
-/// when they pause, and reads replies aloud or shows them in the Live bubble. While Computer Use
+/// when they pause, and reads replies aloud or shows them in the bubble at the top of the screen. While Computer Use
 /// runs, what they say reaches the working AI mid-task (see `UsRSession.hear`), and "stop",
 /// "pause" and "continue" act at once. Speech is recognised on this Mac, by Apple's recogniser
 /// or a Parakeet model already on the Mac. Talking over EditR stops it reading (`interrupts`).
@@ -41,7 +41,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
   @Published private(set) var speaking = false
   /// The Parakeet model is loading, the first time after EditR opens.
   @Published private(set) var loading = false
-  /// The latest reply, for the Live bubble.
+  /// The latest reply, for the top bubble.
   @Published private(set) var lastReply: (sender: String, text: String)?
   @Published private(set) var engineInUse = SpeechEngine.apple
   /// Listening paused by the owner; Live stays on.
@@ -351,7 +351,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   // MARK: Speaking
 
-  /// Reads a reply aloud, shortened for listening, and shows it in the Live bubble.
+  /// Reads a reply aloud, shortened for listening, and shows it in the bubble at the top of the screen.
   func replied(_ room: WavRRoom, sender: String, message: String, named: Bool) {
     guard on, self.room === room else { return }
     let text = Self.forSpeech(message)
@@ -371,7 +371,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
     voice.speak(AVSpeechUtterance(string: text))
   }
 
-  /// Stops reading aloud: the Live bubble's button, or the owner talking over EditR.
+  /// Stops reading aloud: the top bubble's button, or the owner talking over EditR.
   func interruptSpeaking() {
     guard speaking else { return }
     spoken = []

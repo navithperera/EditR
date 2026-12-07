@@ -377,7 +377,15 @@ private struct ComputerUseSettings: View {
   @AppStorage("usrBorrowScreen") private var borrowsScreen = true
   @AppStorage(HandsFree.modeKey) private var handsFreeMode = UsRMode.direct.rawValue
   @AppStorage(HandsFree.backgroundKey) private var handsFreeBackground = false
-  @State private var handsFreeDriver = HandsFree.driver
+  @State private var handsFreeChoice = HandsFree.choice
+  @State private var localModels: [String] = []
+  private var aiDetail: String {
+    switch handsFreeChoice {
+    case .command: "The AI you talk to, which uses your Mac when you press Go Live on Home. Haiku is the quickest; Opus and Fable think hardest. Models on this Mac are in the list too."
+    case .mage: "Mage does each thing you say on this Mac alone, On-Device: nothing leaves your Mac. It's best at short tasks."
+    case .lmStudio, .apple: "A hands-free conversation with a model on this Mac. It can't use your screen: only Mage, Claude, Codex and Gemini can."
+    }
+  }
   @ObservedObject private var usr = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
   var body: some View {
@@ -392,23 +400,27 @@ private struct ComputerUseSettings: View {
         Text("Starting")
       }
       Section {
-        Picker(selection: Binding(get: { handsFreeDriver }, set: { HandsFree.driver = $0; handsFreeDriver = $0 })) {
-          ForEach(UsRSession.handsChoices(installed: installed, current: handsFreeDriver), id: \.self) { Text($0.name).tag($0) }
+        Picker(selection: Binding(get: { handsFreeChoice }, set: { HandsFree.choice = $0; handsFreeChoice = $0 })) {
+          ForEach(HandsFree.choices(installed: installed, local: localModels, apple: HandsFree.appleAvailable, current: handsFreeChoice), id: \.self) {
+            Text($0.name).tag($0)
+          }
         } label: {
-          titled("AI", "The AI that uses your Mac when you press Go Live on Home. A small, fast model keeps it quick.")
+          titled("AI", aiDetail)
         }
         Picker(selection: $handsFreeMode) {
           ForEach(HandsFree.modes, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
-          titled("Mode", "Direct: the AI sees and clicks itself. Tandem and Crew add Tandem's hands or the crew below.")
+          titled("Mode", "Direct: the AI sees and clicks itself. Tandem and Crew add Tandem's hands or the crew below. Mage always works On-Device.")
         }
+        .disabled({ if case .command = handsFreeChoice { return false } else { return true } }())
         Toggle(isOn: $handsFreeBackground) {
-          titled("Work in the background", "Off, it uses the full screen while you watch, with the Live bubble on top. On, it works in one app's window and leaves your pointer alone.")
+          titled("Work in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
         }
+        .disabled(!handsFreeChoice.usesComputer)
       } header: {
         Text("Go Live, hands-free")
       } footer: {
-        Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices the AI asks for show in the Live bubble: click, or say “allow”, “deny” or the option.")
+        Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices the AI asks for show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
       Section {
         Picker(selection: $usr.hands) {
@@ -473,7 +485,13 @@ private struct ComputerUseSettings: View {
         Text("Permissions")
       }
     }
-    .task { installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind)) }
+    .task {
+      installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
+      // Codex's and Gemini's model lists, for Go Live's AI.
+      if Brain.shared.mixr.tools.isEmpty { await Brain.shared.mixr.load() }
+      localModels = await LMStudio.models()
+      handsFreeChoice = HandsFree.choice
+    }
   }
 }
 
@@ -519,10 +537,10 @@ private struct VoiceSettings: View {
         Picker(selection: $replies) {
           ForEach(LiveReplies.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
-          titled("Replies", "Read aloud, EditR says each reply's first few sentences; the rest stays in the chat. Silently, replies show in a floating bubble, so EditR can stay behind your other windows.")
+          titled("Replies", "Read aloud, EditR says each reply's first few sentences; the rest stays in the chat. Silently, replies show in the bubble at the top of the screen, so EditR can stay behind your other windows.")
         }
         Toggle(isOn: $showsBubble) {
-          titled("Show the Live bubble when EditR is behind", "A small floating window with what EditR hears, the latest reply, and buttons to mute or end Live. Drag it anywhere.")
+          titled("Show Live at the top of the screen when EditR is behind", "The bubble at the top of the screen shows what EditR hears, the latest reply and anything waiting for you, with buttons to mute or end Live. Computer Use shows there too.")
         }
         .disabled(replies == LiveReplies.bubble.rawValue)
         Toggle(isOn: $interrupts) {

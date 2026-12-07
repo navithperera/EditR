@@ -612,7 +612,7 @@ private struct PlaceSwitch: View {
 }
 
 /// On Home: hands-free Computer Use in one press. An AI uses the Mac while the owner talks, and the
-/// Live bubble shows what it does and asks.
+/// bubble at the top of the screen shows what it does and asks.
 private struct GoLiveCard: View {
   @ObservedObject private var handsFree = HandsFree.shared
   @ObservedObject private var voice = LiveVoice.shared
@@ -638,9 +638,13 @@ private struct GoLiveCard: View {
     .editrCard(padding: 16, accented: true)
   }
   private var detail: String {
-    if handsFree.on { return "Talk to tell it what to do. The Live bubble shows what it's doing and asks you there." }
-    let mode = UsRMode(rawValue: modeName)?.title ?? "Direct"
-    return "\(HandsFree.driver.name) uses your Mac in \(mode)\(background ? ", in the background" : ", on the full screen") while you talk. "
-      + "Approvals and choices show in the bubble; say “allow” or “deny”. Change it in Settings › Computer Use."
+    if handsFree.on { return "Talk to tell it what to do. The bubble at the top of the screen shows what it's doing and asks you there." }
+    let choice = HandsFree.choice
+    let mode = choice == .mage ? "On-Device" : UsRMode(rawValue: modeName)?.title ?? "Direct"
+    guard choice.usesComputer else {
+      return "Talk hands-free with \(choice.name). It can't use your screen; choose Mage, Claude, Codex or Gemini in Settings › Computer Use for that."
+    }
+    return "\(choice.name) uses your Mac in \(mode)\(background ? ", in the background" : ", on the full screen") while you talk. "
+      + "Approvals and choices show at the top of the screen; say “allow” or “deny”. Change it in Settings › Computer Use."
   }
 }
