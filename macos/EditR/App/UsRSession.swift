@@ -44,6 +44,42 @@ struct UsRPace: Equatable, Sendable {
   }
 }
 
+/// How hard a model thinks when it drives or executes Computer Use, set per model in Settings and
+/// in the crew editor. Empty is the model's own default. Claude, Codex and Gemini take it as their
+/// effort; models in LM Studio take it as reasoning effort, which models that don't think ignore.
+enum UsREffort {
+  static let key = "usrEfforts"
+  static let lmStudio = "lmstudio"
+  static let lmStudioLevels = ["low", "medium", "high"]
+
+  /// "claude/haiku", "codex/gpt-5.5" or "lmstudio/<LM Studio's key>".
+  static func id(_ engine: String, _ model: String) -> String { engine + "/" + model }
+  private static var all: [String: String] { UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:] }
+  /// The level chosen for a model, if the model still offers it.
+  static func get(_ engine: String, _ model: String) -> String {
+    let saved = all[id(engine, model)] ?? ""
+    return levels(engine, model).contains(saved) ? saved : ""
+  }
+  static func set(_ level: String, _ engine: String, _ model: String) {
+    var all = all
+    all[id(engine, model)] = level.isEmpty ? nil : level
+    UserDefaults.standard.set(all, forKey: key)
+  }
+  /// The levels a model offers, without the default.
+  static func levels(_ engine: String, _ model: String) -> [String] {
+    if engine == lmStudio { return lmStudioLevels }
+    guard let kind = MixRMember.Engine(rawValue: engine), kind != .apple, kind != .lmStudio else { return [] }
+    return MixRCatalog.efforts(for: MixRMember(engine: kind, model: model))
+  }
+  static func title(_ level: String) -> String {
+    switch level {
+    case "": "Default"
+    case "xhigh": "Extra high"
+    default: level.prefix(1).uppercased() + level.dropFirst()
+    }
+  }
+}
+
 /// Who hears the owner's words in Live voice while Computer Use runs, from Settings.
 enum UsRListener: String, CaseIterable, Sendable {
   /// The AI that plans and hands tasks to the small model. Recommended: it holds the plan.
@@ -332,6 +368,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     var model: String
     var name: String
     static let haiku = Hands(kind: .claude, model: "haiku", name: "Claude Haiku")
+    /// Its effort for Computer Use, from Settings; empty for its default.
+    var effort: String { UsREffort.get(kind.rawValue, model) }
   }
 
   @Published private(set) var pending: Approval?
@@ -931,7 +969,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     actorDriver = driver
     toldHands = []
     let result = try await AICommand.reply(
-      tool, prompt, model: hands.model.isEmpty ? nil : hands.model, effort: nil, keep: true, resume: resume,
+      tool, prompt, model: hands.model.isEmpty ? nil : hands.model, effort: hands.effort, keep: true, resume: resume,
       seconds: pace.maxSeconds * 3, computer: .hands)
     if let session = result.session { handsSessions[key] = (hands, session) }
     let told = toldHands.isEmpty ? "" : "\nThe owner told \(hands.name), by voice: " + toldHands.map { "“\($0)”" }.joined(separator: ", ")
@@ -1085,7 +1123,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let shot = try await look()
       // Mage sees the screen stretched to 1920×1080, as it was trained.
       let view = UsRScreen.forMage(shot.jpeg)
-      let reply = try await UsRDriver.ask(model: model, messages: UsRDriver.messages(task: task, steps: steps, now: view))
+      let reply = try await UsRDriver.ask(
+        model: model, messages: UsRDriver.messages(task: task, steps: steps, now: view), effort: UsREffort.get(UsREffort.lmStudio, model))
       try checkStopped()
       let turn = UsRDriver.parse(reply)
       steps.append((turn.summary.isEmpty ? "(no summary)" : turn.summary, reply, view))

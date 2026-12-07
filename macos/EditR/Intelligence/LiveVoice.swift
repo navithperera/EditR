@@ -64,6 +64,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
   static var readsReplies: Bool { LiveReplies.saved != .bubble }
   /// Settings: talking over a reply stops it, and stops the AI writing.
   static var interrupts: Bool { UserDefaults.standard.object(forKey: "liveInterrupts") as? Bool ?? true }
+  static let voiceProcessingKey = "liveVoiceProcessing"
+  /// Settings: Apple's voice processing on the microphone, which cancels the echo of EditR's own
+  /// voice and suppresses background noise. On unless turned off.
+  static var processesVoice: Bool { UserDefaults.standard.object(forKey: voiceProcessingKey) as? Bool ?? true }
 
   private var engine: AVAudioEngine?
   private var recognizer: SFSpeechRecognizer?
@@ -75,8 +79,12 @@ enum LiveReplies: String, CaseIterable, Sendable {
   /// Apple's transcriber or Parakeet, which hear a stretch of speech at a time.
   private var model: SpeechModel?
   private let voice = AVSpeechSynthesizer()
-  /// Plays a reply from a speech model on this Mac.
-  private var player: AVAudioPlayer?
+  /// Plays replies through the microphone's own engine, so voice processing can cancel their echo.
+  private var speaker: AVAudioPlayerNode?
+  /// Counts replies played, so a stopped one's late callback is ignored.
+  private var playTurn = 0
+  /// Whether voice processing is on: echo cancellation and noise suppression.
+  @Published private(set) var cancelsEcho = false
   private var spoken: [String] = []
   /// Counts what the owner says, so a late transcript of an earlier one is ignored.
   private var utterance = 0
@@ -114,7 +122,6 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   override init() {
     super.init()
-    voice.delegate = self
   }
 
   func toggle(_ room: WavRRoom) {
@@ -148,6 +155,19 @@ enum LiveReplies: String, CaseIterable, Sendable {
     }
     let engine = AVAudioEngine()
     let input = engine.inputNode
+    // Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
+    // suppresses background noise. Without it, the detector waits for clearly louder speech.
+    if Self.processesVoice {
+      do {
+        try input.setVoiceProcessingEnabled(true)
+        input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+      } catch {
+        try? input.setVoiceProcessingEnabled(false)
+      }
+    }
+    let speaker = AVAudioPlayerNode()
+    engine.attach(speaker)
+    engine.connect(speaker, to: engine.mainMixerNode, format: nil)
     let feed = feed
     feed.set(activity: activity)
     input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
@@ -161,6 +181,8 @@ enum LiveReplies: String, CaseIterable, Sendable {
       return
     }
     self.engine = engine
+    self.speaker = speaker
+    cancelsEcho = input.isVoiceProcessingEnabled
     self.recognizer = recognizer
     self.activity = activity
     self.room = room
@@ -185,9 +207,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
     engine = nil
     feed.set(activity: nil)
     activity = nil
+    playTurn += 1
+    speaker?.stop()
+    speaker = nil
     voice.stopSpeaking(at: .immediate)
-    player?.stop()
-    player = nil
     spoken = []
     speaking = false
     loading = false
@@ -373,53 +396,63 @@ enum LiveReplies: String, CaseIterable, Sendable {
     // for the owner talking over it.
     restartRequest(listen: false)
     activity?.hold(true)
-    // Apple's synthesiser queues replies itself; a speech model's play one at a time, the
-    // first now and the rest as each finishes.
-    if ReplyVoice.engine == .apple || spoken.count == 1 { play(text) }
+    // Replies play one at a time: the first now, the rest as each finishes.
+    if spoken.count == 1 { play(text) }
   }
 
-  /// Reads one reply in the voice from Settings. A speech model on this Mac that doesn't answer
-  /// falls back to the Apple voice, so the reply is still heard.
+  /// Reads one reply in the voice from Settings, through the microphone's engine so its echo is
+  /// cancelled. The system voice or a speech model that doesn't answer falls back to the Apple
+  /// voice, so the reply is still heard.
   private func play(_ text: String) {
-    guard ReplyVoice.engine == .server else {
-      voice.speak(ReplyVoice.utterance(text))
-      return
-    }
-    let current = text
+    let choice = ReplyVoice.engine
+    playTurn += 1
+    let turn = playTurn
     Task {
-      do {
-        let data = try await ReplyVoice.Server.saved.audio(current, rate: ReplyVoice.rate)
-        guard speaking, spoken.first == current else { return }
-        let player = try AVAudioPlayer(data: data)
-        player.delegate = self
-        self.player = player
-        player.play()
-      } catch {
-        guard speaking, spoken.first == current else { return }
-        issue = "The speech model on this Mac didn't answer, so an Apple voice read the reply. \(error.localizedDescription)"
-        voice.speak(ReplyVoice.utterance(current))
+      var audio: AVAudioPCMBuffer?
+      if choice.makesAudio {
+        do {
+          audio = try ReplyVoice.buffer(fromAudio: await ReplyVoice.audio(text))
+        } catch {
+          guard turn == playTurn else { return }
+          let source = choice == .system ? "The system voice" : "The speech model on this Mac"
+          issue = "\(source) didn't answer, so an Apple voice read the reply. \(error.localizedDescription)"
+        }
       }
+      if audio == nil { audio = await ReplyVoice.appleBuffer(text, using: voice) }
+      guard turn == playTurn, speaking, let engine, let speaker else { return }
+      guard let audio else {
+        finishedSpeaking()
+        return
+      }
+      engine.disconnectNodeOutput(speaker)
+      engine.connect(speaker, to: engine.mainMixerNode, format: audio.format)
+      speaker.scheduleBuffer(audio, completionCallbackType: .dataPlayedBack) { _ in
+        Task { @MainActor in LiveVoice.shared.finishedPlaying(turn) }
+      }
+      // The detector settles on the room with EditR's voice in it from when the voice starts.
+      activity?.hold(true)
+      speaker.play()
     }
+  }
+
+  private func finishedPlaying(_ turn: Int) {
+    guard turn == playTurn, speaking else { return }
+    finishedSpeaking()
   }
 
   /// Stops reading aloud: the top bubble's button, or the owner talking over EditR.
   func interruptSpeaking() {
     guard speaking else { return }
-    spoken = []
+    playTurn += 1
+    speaker?.stop()
     voice.stopSpeaking(at: .immediate)
-    if player != nil {
-      player?.stop()
-      player = nil
-      cancelledSpeaking()
-    }
+    cancelledSpeaking()
   }
 
-  fileprivate func finishedSpeaking() {
+  private func finishedSpeaking() {
     spoken.removeFirst(min(1, spoken.count))
-    player = nil
     if let next = spoken.first {
-      // Apple's synthesiser queues its own; a speech model's replies play one by one.
-      if ReplyVoice.engine == .server { play(next) }
+      play(next)
       return
     }
     speaking = false
@@ -430,7 +463,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
       if !speaking { restartRequest(listen: true) }
     }
   }
-  fileprivate func cancelledSpeaking() {
+  private func cancelledSpeaking() {
     spoken = []
     speaking = false
     activity?.hold(false)
@@ -463,21 +496,5 @@ enum LiveReplies: String, CaseIterable, Sendable {
     }
     if cut.count > limit { cut = String(cut.prefix(limit)) + "…" }
     return cut.trimmingCharacters(in: .whitespaces) + " The rest is in the chat."
-  }
-}
-
-extension LiveVoice: AVAudioPlayerDelegate {
-  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-    Task { @MainActor in LiveVoice.shared.finishedSpeaking() }
-  }
-}
-
-extension LiveVoice: AVSpeechSynthesizerDelegate {
-  // macOS may call these on any thread, so they hop to the main actor themselves.
-  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    Task { @MainActor in LiveVoice.shared.finishedSpeaking() }
-  }
-  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    Task { @MainActor in LiveVoice.shared.cancelledSpeaking() }
   }
 }

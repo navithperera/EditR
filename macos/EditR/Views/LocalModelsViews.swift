@@ -127,6 +127,9 @@ struct LookerRow: View {
           Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
+      if local == .mage, let current {
+        EffortPicker(engine: UsREffort.lmStudio, model: current, title: "Effort", detail: "How long Mage thinks before each step, sent to LM Studio as reasoning effort.")
+      }
       if !keys.contains(where: local.matches) {
         DownloadButton(recommended: local.recommended)
       }

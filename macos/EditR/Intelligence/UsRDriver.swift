@@ -240,13 +240,16 @@ enum UsRDriver {
     enum Keys: String, CodingKey { case role, content }
   }
 
-  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7) async throws -> String {
+  /// One answer from LM Studio. `effort` is sent as reasoning effort when set; models that don't
+  /// think ignore it.
+  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7, effort: String = "") async throws -> String {
     struct Body: Encodable {
       let model: String
       let messages: [Message]
       let max_tokens: Int
       let temperature: Double
       let top_p: Double
+      let reasoning_effort: String?
     }
     struct Answer: Decodable {
       struct Choice: Decodable { struct Message: Decodable { let content: String? }; let message: Message }
@@ -256,7 +259,9 @@ enum UsRDriver {
     request.httpMethod = "POST"
     request.timeoutInterval = 90
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, max_tokens: maxTokens, temperature: temperature, top_p: 0.8))
+    request.httpBody = try JSONEncoder().encode(Body(
+        model: model, messages: messages, max_tokens: maxTokens, temperature: temperature, top_p: 0.8,
+        reasoning_effort: effort.isEmpty ? nil : effort))
     let (data, response) = try await URLSession.shared.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw UsRScreen.Failure(message: "LM Studio didn't answer for \(model). Check that its server is running and the model is loaded.")

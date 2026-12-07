@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
-- **Driver and Executor.** Computer Use now asks two questions: the **Driver**, the AI that plans and decides, and the **Executor**, what looks at the screen and clicks. The executor can be the driver itself, Holo Fast or Mage Medium on this Mac, a small cloud model such as Claude Haiku, or a crew; with a model on this Mac it can also work with no driver. The old modes are combinations of the two, and a chat's Computer Use menu now has Use This Mac, Driver and Executor.
+- **Driver and Executor.** Computer Use now asks two questions: the **Driver**, the AI that plans and decides, and the **Executor**, what looks at the screen and clicks. The executor can be the driver itself, Holo (Fast) or Mage (Medium) on this Mac, a small cloud model such as Claude Haiku, or a crew; with a model on this Mac it can also work with no driver. The old modes are combinations of the two, and a chat's Computer Use menu now has Use This Mac, Driver and Executor.
 - **Fast and Medium executors** replace Quick and Thorough. Holo (Fast) and Mage (Medium) are recommended; with another model chosen, its name shows instead, as in “qwen3.5-9b (Fast)”.
 - **Apple's transcriber** (SpeechAnalyzer) is the new default for Live voice and dictation: natural punctuation and capitals, on this Mac, in a fraction of a second. Apple's older recogniser and Parakeet are still in Settings › Voice.
 - **Reply voice.** Live reads replies in the most natural Apple voice installed (Personal Voice, Premium, Enhanced), or the one you choose, at the speed you choose, with a sample to listen to. It can also use a speech model served on this Mac, such as Kokoro, through an OpenAI-style endpoint.
+- **Effort for Computer Use models.** Choose how hard each model thinks when it drives or executes: Go Live's driver, a cloud executor, Mage on this Mac and each crew worker. The level is kept per model; models in LM Studio get it as reasoning effort.
+- **The system voice, such as Siri.** Live can read replies in the system voice from Accessibility › Spoken Content, which can be a Siri voice. Apple keeps Siri voices from apps, so EditR speaks through the system voice.
+- **Live doesn't hear itself.** Apple's voice processing is on for the microphone: echo cancellation, so a reply read aloud isn't taken for you talking over it, and noise suppression. Replies play through the same audio, and the voice detector settles from when the voice actually starts. Turn it off in Settings › Voice.
 - Settings: fixed Computer Use sections drawing twice, Go Live's background toggle has its own name, and Computer Use says when LM Studio isn't answering.
 - **Settings › Computer Use is reorganised**: New chats (driver and executor), Go Live (driver, executor, background), Executors on this Mac (the model each uses), and pace and crew together. Settings › Models lists and manages LM Studio's models.
 

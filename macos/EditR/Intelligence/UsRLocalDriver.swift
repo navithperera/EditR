@@ -77,7 +77,9 @@ import FoundationModels
     var messages: [[String: Any]] = [["role": "system", "content": system], ["role": "user", "content": user]]
     for _ in 0..<maxCalls {
       try Task.checkCancellation()
-      let body: [String: Any] = ["model": model, "messages": messages, "tools": schemas(), "temperature": 0.3, "max_tokens": 1500]
+      var body: [String: Any] = ["model": model, "messages": messages, "tools": schemas(), "temperature": 0.3, "max_tokens": 1500]
+      let effort = UsREffort.get(UsREffort.lmStudio, model)
+      if !effort.isEmpty { body["reasoning_effort"] = effort }
       var request = URLRequest(url: LMStudio.base.appendingPathComponent("chat/completions"))
       request.httpMethod = "POST"
       request.timeoutInterval = 180

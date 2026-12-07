@@ -524,6 +524,9 @@ struct CrewEditor: View {
   @State private var installed: Set<AICommand.Kind> = []
   @State private var mageLoaded = false
   @State private var available: UInt64 = UsRCrewMember.availableBytes()
+  @ObservedObject private var lmStudio = LocalModels.shared
+  /// Mage's model in LM Studio, whose effort the crew's Mage workers use.
+  private var mageKey: String? { UsRDriver.Local.mage.pick(from: lmStudio.models.map(\.key)) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -532,6 +535,8 @@ struct CrewEditor: View {
           Image(systemName: member.isLocal ? "desktopcomputer" : "cloud").foregroundStyle(.secondary).frame(width: 18)
           Text(member.name)
           Spacer()
+          EffortPicker(engine: member.isLocal ? UsREffort.lmStudio : member.engine, model: member.isLocal ? mageKey ?? member.model : member.model)
+            .labelsHidden().fixedSize().help("How hard \(member.name) thinks")
           Stepper(value: $member.count, in: 1...(member.isLocal ? 4 : 8)) { Text("× \(member.count)").monospacedDigit() }
             .fixedSize()
           Button("Remove", systemImage: "minus.circle") { session.crew.removeAll { $0.id == member.id } }
@@ -578,5 +583,35 @@ struct CrewEditor: View {
     }
     let fitted = UsRCrewMember.fitted(session.crew, room: room).reduce(0) { $0 + $1.count }
     return "Only \(fitted) of \(total) workers fit in the \(gigabytes) GB free now, so the crew starts with \(fitted). This keeps your Mac from swapping."
+  }
+}
+
+/// A model's effort for Computer Use: Default, or one of the levels it offers. The level is kept
+/// per model, so it holds wherever that model drives or executes.
+struct EffortPicker: View {
+  let engine: String
+  let model: String
+  var title = "Effort"
+  var detail = ""
+  @State private var level = ""
+  var body: some View {
+    let levels = UsREffort.levels(engine, model)
+    if !levels.isEmpty {
+      Picker(selection: Binding(get: { level }, set: { level = $0; UsREffort.set($0, engine, model) })) {
+        Text(UsREffort.title("")).tag("")
+        ForEach(levels, id: \.self) { Text(UsREffort.title($0)).tag($0) }
+      } label: {
+        if detail.isEmpty {
+          Text(title)
+        } else {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      .onAppear { level = UsREffort.get(engine, model) }
+      .onChange(of: UsREffort.id(engine, model)) { level = UsREffort.get(engine, model) }
+    }
   }
 }

@@ -736,6 +736,34 @@ import SwiftUI
     server.address = "https://api.example.com/v1/audio/speech"
     precondition(server.endpoint?.absoluteString == "https://api.example.com/v1/audio/speech" && !server.isLocal)
     precondition(ReplyVoice.voices().map(ReplyVoice.rank) == ReplyVoice.voices().map(ReplyVoice.rank).sorted())
+    // The system voice, which can be Siri's: `say` writes a file, at the owner's speed.
+    let replyFile = URL(fileURLWithPath: "/tmp/reply.aiff")
+    precondition(ReplyVoice.SystemVoice.arguments(output: replyFile, rate: 1) == ["-o", "/tmp/reply.aiff"])
+    precondition(ReplyVoice.SystemVoice.arguments(output: replyFile, rate: 1.2) == ["-o", "/tmp/reply.aiff", "-r", "222"])
+    precondition(ReplyVoice.Engine.system.makesAudio && ReplyVoice.Engine.server.makesAudio && !ReplyVoice.Engine.apple.makesAudio)
+    // Replies play through Live's engine: 16-bit pieces join into one float buffer of the same length.
+    let pieceFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 22_050, channels: 1, interleaved: true)!
+    let pieces = (0..<3).map { _ in
+      let piece = AVAudioPCMBuffer(pcmFormat: pieceFormat, frameCapacity: 1000)!
+      piece.frameLength = 1000
+      return piece
+    }
+    let joinedReply = ReplyVoice.joined(pieces)!
+    precondition(joinedReply.frameLength == 3000 && joinedReply.format.commonFormat == .pcmFormatFloat32 && joinedReply.format.sampleRate == 22_050)
+    precondition(ReplyVoice.joined([]) == nil)
+    // Effort per model for Computer Use: kept per model, dropped when the model doesn't offer it.
+    let savedEfforts = UserDefaults.standard.object(forKey: UsREffort.key)
+    UserDefaults.standard.removeObject(forKey: UsREffort.key)
+    precondition(UsRSession.Hands.haiku.effort == "" && UsREffort.levels("claude", "haiku") == MixRCatalog.claudeEfforts)
+    UsREffort.set("low", "claude", "haiku")
+    precondition(UsRSession.Hands.haiku.effort == "low" && UsREffort.get("claude", "sonnet") == "")
+    UsREffort.set("xhigh", UsREffort.lmStudio, "mage-vl-cowork")
+    precondition(UsREffort.get(UsREffort.lmStudio, "mage-vl-cowork") == "", "LM Studio offers low, medium and high only")
+    UsREffort.set("high", UsREffort.lmStudio, "mage-vl-cowork")
+    precondition(UsREffort.get(UsREffort.lmStudio, "mage-vl-cowork") == "high" && UsREffort.levels("apple", "") == [])
+    UsREffort.set("", "claude", "haiku")
+    precondition(UsRSession.Hands.haiku.effort == "" && UsREffort.title("xhigh") == "Extra high" && UsREffort.title("") == "Default")
+    UserDefaults.standard.set(savedEfforts, forKey: UsREffort.key)
     // Speech: Apple's transcriber is the default where it runs, and hears in stretches.
     let savedEngine = UserDefaults.standard.string(forKey: SpeechEngine.key)
     UserDefaults.standard.removeObject(forKey: SpeechEngine.key)

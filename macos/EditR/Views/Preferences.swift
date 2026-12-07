@@ -453,6 +453,12 @@ private struct ComputerUseSettings: View {
     if case .local(let local) = executor { return local.pick(from: localModels) != nil }
     return true
   }
+  /// The effort of a cloud executor; a model on this Mac sets its own under Executors on this Mac.
+  @ViewBuilder private func executorEffort(_ executor: UsRExecutor) -> some View {
+    if case .cloud(let hands) = executor {
+      EffortPicker(engine: hands.kind.rawValue, model: hands.model, title: "Executor effort", detail: "How hard \(hands.name) thinks at each hand-off. Lower is quicker.")
+    }
+  }
   private func executorPicker(_ selection: Binding<UsRExecutor>, choices: [UsRExecutor]) -> some View {
     Picker(selection: selection) {
       ForEach(choices, id: \.self) { executor in
@@ -474,11 +480,12 @@ private struct ComputerUseSettings: View {
           Text("The chat's AI").tag(ChatDriver.ai)
           Text("None: the executor works alone").tag(ChatDriver.none).selectionDisabled(!chatExecutor.worksAlone)
         } label: {
-          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo or Mage on this Mac.")
+          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo or Mage on this Mac. Set its effort beside it in the chat.")
         }
         executorPicker(
           Binding(get: { chatExecutor }, set: { setChat(driver: chatDriver == .none && !$0.worksAlone ? .ai : chatDriver, executor: $0) }),
           choices: UsRExecutor.choices(installed: installed))
+        executorEffort(chatExecutor)
       } header: {
         Text("New chats")
       } footer: {
@@ -492,9 +499,18 @@ private struct ComputerUseSettings: View {
         } label: {
           titled("Driver", "The AI you talk to when you press Go Live on Home. Haiku is the quickest; Opus and Fable think hardest. With a model on this Mac or Apple Intelligence, nothing leaves your Mac.")
         }
+        switch handsFreeChoice {
+        case .command(let hands):
+          EffortPicker(engine: hands.kind.rawValue, model: hands.model, title: "Driver effort", detail: "How hard \(hands.name) thinks before each reply. Higher is more careful and slower.")
+        case .lmStudio(let model):
+          EffortPicker(engine: UsREffort.lmStudio, model: model, title: "Driver effort", detail: "Sent to LM Studio as reasoning effort. Models that don't think ignore it.")
+        case .local, .apple:
+          EmptyView()
+        }
         executorPicker(
           Binding(get: { goLiveExecutor }, set: { setGoLive(driver: handsFreeChoice, executor: $0) }),
           choices: executors(for: handsFreeChoice.isLocal ? .local(.holo) : handsFreeChoice))
+        executorEffort(goLiveExecutor)
         Toggle(isOn: $handsFreeBackground) {
           titled("Go Live works in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
         }
@@ -594,6 +610,7 @@ private struct VoiceSettings: View {
   @AppStorage(LiveReplies.key) private var replies = LiveReplies.saved.rawValue
   @AppStorage(LiveBubble.key) private var showsBubble = true
   @AppStorage("liveInterrupts") private var interrupts = true
+  @AppStorage(LiveVoice.voiceProcessingKey) private var processesVoice = true
   @AppStorage(UsRListener.key) private var listener = UsRListener.driver.rawValue
   @State private var problem = ""
   var body: some View {
@@ -637,6 +654,9 @@ private struct VoiceSettings: View {
           titled("Show Live at the top of the screen when EditR is behind", "The bubble at the top of the screen shows what EditR hears, the latest reply and anything waiting for you, with buttons to mute or end Live. Computer Use shows there too.")
         }
         .disabled(replies == LiveReplies.bubble.rawValue)
+        Toggle(isOn: $processesVoice) {
+          titled("Echo cancellation and noise suppression", "Apple's voice processing on the microphone: EditR doesn't hear its own replies, and background noise is turned down. Applies the next time Live starts.")
+        }
         Toggle(isOn: $interrupts) {
           titled("Talking over a reply stops it", "Start speaking while EditR reads a reply and it stops, along with any AI still writing, and listens to you. Off, EditR ignores what it hears while it speaks.")
         }
@@ -685,7 +705,14 @@ private struct ReplyVoiceSection: View {
       Picker(selection: $engine) {
         ForEach(ReplyVoice.Engine.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
       } label: {
-        titled("Read replies with", "Apple voices are built in; Premium and Enhanced ones sound far more natural than the compact voices macOS starts with. A speech model such as Kokoro sounds most natural, served on this Mac.")
+        titled("Read replies with", "Apple voices are built in; Premium and Enhanced ones sound far more natural than the compact voices macOS starts with. The system voice is the one chosen in Spoken Content, which can be a Siri voice. A speech model such as Kokoro, served on this Mac, sounds most natural.")
+      }
+      if engine == ReplyVoice.Engine.system.rawValue {
+        LabeledContent {
+          Button("Choose in Spoken Content…") { ReplyVoice.openVoiceDownloads() }
+        } label: {
+          titled("System voice", "Apple keeps Siri voices for macOS itself, so EditR uses them through the system voice: choose a Siri voice as System Voice in Accessibility › Spoken Content.")
+        }
       }
       if engine == ReplyVoice.Engine.apple.rawValue {
         Picker(selection: $voiceID) {
@@ -741,7 +768,9 @@ private struct ReplyVoiceSection: View {
     } header: {
       Text("Reply voice")
     } footer: {
-      if engine == ReplyVoice.Engine.server.rawValue {
+      if engine == ReplyVoice.Engine.system.rawValue {
+        Text("If the system voice can't speak, an Apple voice reads the reply.")
+      } else if engine == ReplyVoice.Engine.server.rawValue {
         Text("Any server with an OpenAI-style /v1/audio/speech endpoint works, such as Kokoro-FastAPI or mlx-audio. If it doesn’t answer, an Apple voice reads the reply.")
       }
     }

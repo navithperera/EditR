@@ -6,13 +6,17 @@ import AppKit
 /// OpenAI-style `/v1/audio/speech` endpoint.
 enum ReplyVoice {
   enum Engine: String, CaseIterable, Sendable {
-    case apple, server
+    case apple, system, server
     var title: String {
       switch self {
       case .apple: "An Apple voice"
+      case .system: "The system voice, such as Siri"
       case .server: "A speech model on this Mac"
       }
     }
+    /// Whether it makes audio that EditR plays, one reply after another, rather than speaking
+    /// through the speech synthesizer.
+    var makesAudio: Bool { self != .apple }
   }
 
   static let engineKey = "replyVoiceEngine"
@@ -95,6 +99,114 @@ enum ReplyVoice {
     }
   }
 
+  /// The spoken reply as audio, from the system voice or the speech model.
+  static func audio(_ text: String) async throws -> Data {
+    switch engine {
+    case .system: try await SystemVoice.audio(text, rate: rate)
+    default: try await Server.saved.audio(text, rate: rate)
+    }
+  }
+
+  // MARK: Audio to play
+
+  /// An Apple voice's reply as audio, made by the synthesizer rather than spoken by it, so Live
+  /// plays it through the microphone's engine, whose voice processing cancels its echo.
+  @MainActor static func appleBuffer(_ text: String, using synthesizer: AVSpeechSynthesizer) async -> AVAudioPCMBuffer? {
+    final class Collected: @unchecked Sendable {
+      let lock = NSLock()
+      var buffers: [AVAudioPCMBuffer] = []
+      var done = false
+    }
+    let collected = Collected()
+    await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+      synthesizer.write(utterance(text)) { buffer in
+        collected.lock.lock()
+        defer { collected.lock.unlock() }
+        guard !collected.done else { return }
+        // An empty buffer marks the end.
+        if let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 {
+          collected.buffers.append(pcm)
+          return
+        }
+        collected.done = true
+        finished.resume()
+      }
+    }
+    return joined(collected.buffers)
+  }
+
+  /// WAV or AIFF audio, from the system voice or a speech model, as one buffer.
+  static func buffer(fromAudio data: Data) throws -> AVAudioPCMBuffer {
+    let wav = data.prefix(4) == Data("RIFF".utf8)
+    let url = FileManager.default.temporaryDirectory.appending(path: "editr-reply-\(UUID().uuidString).\(wav ? "wav" : "aiff")")
+    try data.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let file = try AVAudioFile(forReading: url)
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
+      throw EngineFailure(message: "The reply's audio couldn't be read.")
+    }
+    try file.read(into: buffer)
+    guard let joined = joined([buffer]) else { throw EngineFailure(message: "The reply's audio was empty.") }
+    return joined
+  }
+
+  /// Buffers joined into one, in the standard float format a player node plays.
+  static func joined(_ buffers: [AVAudioPCMBuffer]) -> AVAudioPCMBuffer? {
+    let buffers = buffers.filter { $0.frameLength > 0 }
+    guard let first = buffers.first,
+      let format = AVAudioFormat(standardFormatWithSampleRate: first.format.sampleRate, channels: first.format.channelCount),
+      let converter = AVAudioConverter(from: first.format, to: format),
+      let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffers.reduce(0) { $0 + $1.frameLength } + 64)
+    else { return nil }
+    var index = 0
+    var error: NSError?
+    converter.convert(to: out, error: &error) { _, status in
+      guard index < buffers.count else {
+        status.pointee = .endOfStream
+        return nil
+      }
+      defer { index += 1 }
+      status.pointee = .haveData
+      return buffers[index]
+    }
+    return error == nil && out.frameLength > 0 ? out : nil
+  }
+
+  // MARK: The system voice
+
+  /// The voice chosen in System Settings › Accessibility › Spoken Content, which can be a Siri
+  /// voice. Apple doesn't let apps pick Siri voices themselves, but `say` speaks in the system
+  /// voice, whichever it is.
+  enum SystemVoice {
+    static let command = URL(fileURLWithPath: "/usr/bin/say")
+    /// `say`'s usual pace, in words per minute, scaled by the owner's speed.
+    static func arguments(output: URL, rate: Double) -> [String] {
+      var arguments = ["-o", output.path]
+      if abs(rate - 1) > 0.01 { arguments += ["-r", String(Int((185 * rate).rounded()))] }
+      return arguments
+    }
+    /// Reads the text from standard input, so nothing in it is taken as an option.
+    static func audio(_ text: String, rate: Double) async throws -> Data {
+      let output = FileManager.default.temporaryDirectory.appending(path: "editr-reply-\(UUID().uuidString).aiff")
+      defer { try? FileManager.default.removeItem(at: output) }
+      try await Task.detached {
+        let process = Process()
+        process.executableURL = command
+        process.arguments = arguments(output: output, rate: rate)
+        let input = Pipe()
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        input.fileHandleForWriting.write(Data(text.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw EngineFailure(message: "The system voice couldn't speak.") }
+      }.value
+      return try Data(contentsOf: output)
+    }
+  }
+
   // MARK: A speech model on this Mac
 
   struct Server: Sendable, Equatable {
@@ -163,10 +275,10 @@ enum ReplyVoice {
         while synthesizer.isSpeaking { try? await Task.sleep(for: .milliseconds(200)) }
         playing = false
       }
-    case .server:
+    case .system, .server:
       Task {
         do {
-          let data = try await ReplyVoice.Server.saved.audio(Self.sample, rate: ReplyVoice.rate)
+          let data = try await ReplyVoice.audio(Self.sample)
           let player = try AVAudioPlayer(data: data)
           self.player = player
           player.play()
