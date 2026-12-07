@@ -14,7 +14,7 @@ Choose **Create New Second Brain** and pick a folder, or **Open Existing Folder 
 
 Every statement can carry a tag saying which AI it came from, when it was learned, when it took effect and how sensitive it is. The full passage behind it is kept beside the note. History keeps every version of every note, and you can restore any of them.
 
-**⌘N** creates a note, **⌘K** searches, **⌘S** saves the current draft, **⇧⌘B** opens Share with Other AIs and **⇧⌘R** opens Reorganize with AI. Settings is one window covering General, Editor, Memory Folder, AI Changes, Search, Connected AIs and Atlas. Every option is explained in plain words. Settings › General chooses a style: **Native** (like Apple's own apps, with your Mac's accent colour), **Folio** (warm editorial: parchment, serif or sans headings and earthy accents) or **Bloom** (Material You: tonal colours from your accent colour and rounded pills). Turn on **Keep EditR in the menu bar** in Settings › General for a menu bar panel. It shows a small Memory Atlas, changes waiting for review, a quick way to add a memory, search, and whether WavR is on air.
+**⌘N** creates a note, **⌘K** searches, **⌘S** saves the current draft, **⇧⌘B** opens Share with Other AIs and **⇧⌘R** opens Reorganize with AI. Settings is one window covering General, Editor, Memory Folder, AI Changes, Search, Connected AIs and Atlas. Every option is explained in plain words. Settings › General chooses a style: **Native** (like Apple's own apps, with your Mac's accent colour), **Folio** (warm editorial: parchment, serif or sans headings and earthy accents) or **Bloom** (Material You: tonal colours from your accent colour and rounded pills). Turn on **Keep EditR in the menu bar** in Settings › General for a menu bar panel. It shows a small Memory Atlas, changes waiting for review, a quick way to add a memory, search, and whether the chat is on air.
 
 ## Explore your memories
 
@@ -61,7 +61,7 @@ For each AI, you set which sensitivity levels it may see, and how much it gets w
 
 Notes are always saved in full.
 
-**Permission requests:** EditR can answer Claude Code's, Codex's and Antigravity's requests to run a command or change a file. Turn this on per app in Settings › Connected AIs. Each request appears in EditR and in the menu bar with the exact command and **Allow**, **Deny** (with an optional note) and **Ask There**. **Explain** describes it in plain words, using Apple Intelligence, your installed AI apps or the AI in the WavR room. If you don't answer in time, or EditR is closed, the app asks you itself.
+**Permission requests:** EditR can answer Claude Code's, Codex's and Antigravity's requests to run a command or change a file. Turn this on per app in Settings › Connected AIs. Each request appears in EditR and in the menu bar with the exact command and **Allow**, **Deny** (with an optional note) and **Ask There**. **Explain** describes it in plain words, using Apple Intelligence, your installed AI apps or the AI in the chat. If you don't answer in time, or EditR is closed, the app asks you itself.
 
 ## Chat
 
@@ -82,7 +82,7 @@ The sidebar button hides or shows the chat list, and the toolbar button at the r
 
 **Chat memory:** Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
 
-## WavR: invite AI chats you already have
+## On Air: invite AI chats you already have
 
 A chat is off air until you turn **On Air** on, at the top of the chat or beside it (Settings › Connected AIs › **Start new chats on air** changes that). On air, **Copy Invite** and paste it into each AI app connected to EditR, and it joins the chat and works with the AIs EditR runs. AIs read the chat with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Remove one at any time with its − button; **Allow** lets it back in. Off air, invited AIs can't reach the chat, and the AIs EditR runs carry on.
 

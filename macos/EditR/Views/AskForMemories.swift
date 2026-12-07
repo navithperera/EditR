@@ -6,7 +6,7 @@ struct MemoryAsk: Equatable {
   let date: Date
   let names: [String]
 
-  /// The WavR message for the chosen AIs.
+  /// The chat message for the chosen AIs.
   static func message(names: [String], focus: String) -> String {
     let focus = focus.trimmingCharacters(in: .whitespacesAndNewlines)
     return """
@@ -15,7 +15,7 @@ struct MemoryAsk: Equatable {
       1. Call get_brain_overview to see what's saved. Use search_memory or read_note to check anything you're unsure of.
       2. Gather what you know about me: your saved memories, custom instructions and our conversations. \
       Leave out what's already recorded with the same meaning, guesses, passwords and keys.
-      3. Send what's new, and corrections, in one reconcile_memory_dump call with source_ai set to your WavR name. \
+      3. Send what's new, and corrections, in one reconcile_memory_dump call with source_ai set to your own name. \
       For a correction, set replaces to the existing statement word for word. Give effective dates where known.
       4. Then post here how many new facts and corrections you sent, and anything you weren't sure about.
       """ + (focus.isEmpty ? "" : "\nFocus on: \(focus)")
@@ -27,7 +27,7 @@ struct MemoryAsk: Equatable {
   }
 }
 
-/// Ask the AIs connected to the WavR room to compare their memories with the atlas.
+/// Ask the AIs connected to the chat to compare their memories with the atlas.
 struct AskForMemories: View {
   @EnvironmentObject private var brain: Brain
   @ObservedObject var room: WavRRoom
@@ -57,7 +57,7 @@ struct AskForMemories: View {
           Button("Ask \(selected.count) \(selected.count == 1 ? "AI" : "AIs")", systemImage: "paperplane") { ask() }
             .editrButton(.primary)
             .disabled(selected.isEmpty)
-            .help("Post the request in the WavR room for the AIs you ticked")
+            .help("Post the request in the chat for the AIs you ticked")
         }
       }
       Spacer(minLength: 0)
@@ -70,14 +70,14 @@ struct AskForMemories: View {
 
   private var offAir: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("WavR is off. AIs join a WavR room to receive the request.", systemImage: "antenna.radiowaves.left.and.right.slash")
+      Label("This chat is off air. AIs join a chat that is on air to receive the request.", systemImage: "antenna.radiowaves.left.and.right.slash")
       Button("Go on Air", systemImage: "antenna.radiowaves.left.and.right") { room.live ? room.goOnAir() : room.start() }
         .editrButton()
     }
   }
   private var noAIs: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("No AIs are in the room yet. Paste the invitation into Claude, ChatGPT or another AI app connected to EditR, then come back here.",
+      Label("No AIs are in the chat yet. Paste the invitation into Claude, ChatGPT or another AI app connected to EditR, then come back here.",
         systemImage: "person.2.slash")
       Button("Copy Invitation", systemImage: "doc.on.doc") {
         brain.copy(room.invite)
@@ -128,7 +128,7 @@ struct AskForMemories: View {
     let names = selected
     room.councilPost(sender: WavRRoom.ownerName, message: MemoryAsk.message(names: names, focus: focus), owner: true)
     brain.memoryAsk = MemoryAsk(date: .now, names: names)
-    brain.status = "Asked \(ListFormatter.localizedString(byJoining: names)) in WavR. "
-      + (room.stayTuned ? "AIs that are listening start right away." : "Each AI sees it the next time it reads the room.")
+    brain.status = "Asked \(ListFormatter.localizedString(byJoining: names)) in the chat. "
+      + (room.stayTuned ? "AIs that are listening start right away." : "Each AI sees it the next time it reads the chat.")
   }
 }

@@ -1,0 +1,121 @@
+import ApplicationServices
+import Foundation
+
+/// Finds controls by name in an app's Accessibility tree. Menus, buttons, tabs and labelled fields
+/// have exact names, so a step like “click the Send button” needs no model when the app labels the
+/// control; Holo only finds what the tree doesn't show. The same names check a spot a model chose:
+/// if the control there is named something else, the spot is wrong.
+enum UsRTree {
+  /// What a step's words say about the kind of thing, not its name: “the Send button” is “send”.
+  private static let leading: Set<String> = ["the", "a", "an", "click", "press", "tap", "select", "choose", "open", "double", "right"]
+  private static let trailing: Set<String> = ["button", "field", "icon", "tab", "checkbox", "link", "menu", "folder", "shortcut", "toggle", "option", "bar"]
+  /// Where a step points: “Wi-Fi in the sidebar” is “Wi-Fi”.
+  private static let places = [" in the ", " in ", " on the ", " on ", " under ", " next to ", " at the ", " inside ", " from the ", " of the "]
+
+  /// A name with case, accents, spaces and punctuation ignored, so “Wi-Fi” matches “WiFi”.
+  static func normalized(_ text: String) -> String {
+    text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
+  }
+
+  /// The words of a name in a step: “click the Search field in the toolbar” is “search”. Empty
+  /// when the step names nothing (“the first one”).
+  static func key(for step: String) -> String {
+    var text = " " + step.lowercased() + " "
+    for place in places {
+      if let range = text.range(of: place) { text = String(text[..<range.lowerBound]) + " " }
+    }
+    var words = text.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ":" }).map(String.init)
+    while let first = words.first, leading.contains(first) { words.removeFirst() }
+    while let last = words.last, trailing.contains(last) { words.removeLast() }
+    return words.joined(separator: " ")
+  }
+
+  /// Whether what's at a spot is named like what was asked for. A control with no name of its own
+  /// counts as agreeing: nothing says it's wrong.
+  static func agrees(name: String?, with key: String) -> Bool {
+    guard let name, !normalized(name).isEmpty else { return true }
+    let have = normalized(name), want = normalized(key)
+    guard !want.isEmpty else { return true }
+    if have.contains(want) || want.contains(have) { return true }
+    func words(_ text: String) -> [String] {
+      text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count >= 3 }
+    }
+    return words(key).contains { have.contains(normalized($0)) } || words(name).contains { want.contains(normalized($0)) }
+  }
+
+  /// One control in the tree: the names it goes by, its kind, and where it is on the screen.
+  struct Candidate: Equatable, Sendable {
+    var names: [String]
+    var role: String
+    var frame: CGRect
+  }
+
+  /// The one control named exactly `key`, as a point to click, or nil when none is, or when
+  /// more than one is and a guess would be a coin toss.
+  static func pick(_ candidates: [Candidate], key: String) -> CGPoint? {
+    let want = normalized(key)
+    guard want.count >= 2 else { return nil }
+    let hits = candidates.filter { candidate in candidate.names.contains { normalized($0) == want } }
+    // A button and the label inside it are one control: a hit inside another hit's frame joins it.
+    var controls: [CGRect] = []
+    for hit in hits.sorted(by: { $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height }) {
+      let center = CGPoint(x: hit.frame.midX, y: hit.frame.midY)
+      if !controls.contains(where: { $0.contains(center) }) { controls.append(hit.frame) }
+    }
+    guard controls.count == 1, let frame = controls.first else { return nil }
+    return CGPoint(x: frame.midX, y: frame.midY)
+  }
+
+  /// The kinds of control a step can name.
+  private static let roles: Set<String> = [
+    "AXButton", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox", "AXTextField",
+    "AXTextArea", "AXComboBox", "AXLink", "AXCell", "AXStaticText", "AXDisclosureTriangle", "AXImage", "AXTab",
+  ]
+
+  /// The controls in an app's windows and menu bar that are on `within`, reading no more than
+  /// `limit` of them or for `seconds`.
+  static func candidates(in pid: pid_t, within: CGRect, limit: Int = 1500, seconds: Double = 0.8) -> [Candidate] {
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    func read<T>(_ element: AXUIElement, _ name: String) -> T? {
+      var value: CFTypeRef?
+      guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
+      return value as? T
+    }
+    var queue: [AXUIElement] = (read(app, kAXWindowsAttribute) as [AXUIElement]?) ?? []
+    if let menuBar: AXUIElement = read(app, kAXMenuBarAttribute) { queue.append(menuBar) }
+    let deadline = Date.now.addingTimeInterval(seconds)
+    var found: [Candidate] = []
+    var seen = 0
+    var index = 0
+    while index < queue.count, seen < limit, Date.now < deadline {
+      let element = queue[index]
+      index += 1
+      seen += 1
+      if let children: [AXUIElement] = read(element, kAXChildrenAttribute) { queue.append(contentsOf: children) }
+      guard let role: String = read(element, kAXRoleAttribute), roles.contains(role) else { continue }
+      if let enabled: Bool = read(element, kAXEnabledAttribute), !enabled { continue }
+      if let subrole: String = read(element, kAXSubroleAttribute), subrole == "AXSecureTextField" { continue }
+      var origin = CGPoint.zero, size = CGSize.zero
+      guard let position: CFTypeRef = read(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+        AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &origin),
+        let extent: CFTypeRef = read(element, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID(),
+        AXValueGetValue(unsafeDowncast(extent, to: AXValue.self), .cgSize, &size),
+        size.width > 1, size.height > 1
+      else { continue }
+      let frame = CGRect(origin: origin, size: size)
+      guard within.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
+      let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute]
+        .compactMap { (key: String) -> String? in read(element, key) }
+        .filter { !$0.isEmpty && $0.count <= 120 }
+      if !names.isEmpty { found.append(Candidate(names: names, role: role, frame: frame)) }
+    }
+    return found
+  }
+
+  /// Where to click for a step's name in an app, or nil when the tree doesn't show it plainly.
+  static func find(_ key: String, in pid: pid_t, within: CGRect) -> CGPoint? {
+    guard !key.isEmpty else { return nil }
+    return pick(candidates(in: pid, within: within), key: key)
+  }
+}

@@ -480,7 +480,7 @@ private struct ComputerUseSettings: View {
           Text("The chat's AI").tag(ChatDriver.ai)
           Text("None: the executor works alone").tag(ChatDriver.none).selectionDisabled(!chatExecutor.worksAlone)
         } label: {
-          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo or Mage on this Mac. Set its effort beside it in the chat.")
+          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo on this Mac. Set its effort beside it in the chat.")
         }
         executorPicker(
           Binding(get: { chatExecutor }, set: { setChat(driver: chatDriver == .none && !$0.worksAlone ? .ai : chatDriver, executor: $0) }),
@@ -1068,7 +1068,7 @@ struct WavRStatus: View {
       if room.onAir {
         HStack(spacing: 6) {
           Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.green)
-            .help("WavR is on air")
+            .help("The chat is on air")
           ForEach(room.participants.filter { $0.name != WavRRoom.ownerName }) { p in
             // On-device members report writing; a connected AI counts as talking just after it posts.
             let talking =
@@ -1089,7 +1089,7 @@ struct WavRStatus: View {
           }
         }
       } else {
-        Label("WavR off", systemImage: "antenna.radiowaves.left.and.right.slash")
+        Label("Chat off air", systemImage: "antenna.radiowaves.left.and.right.slash")
           .editrFont(.caption).foregroundStyle(.secondary)
           .help("Start a chat from the Chat tab. Chats stay on air while the EditR window is open.")
       }

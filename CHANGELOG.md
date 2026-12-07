@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Holo (Medium) replaces Mage.** The Medium executor is now Holo 3.1 4B (about 3 GB), the same finder as Fast but more reliable on small icons and crowded screens, at about ten seconds a step. In a test of 40 clicks on macOS 27 screenshots it found the right spot 38 times against 33 for Fast. Settings › Computer Use has **This model reasons** for the Medium slot: on, a model of your own that plans its own steps (in the computer_use format Mage-VL-Cowork used) runs there; off, it is told each step as Holo is. Models you chose for Mage's slot carry over, reasoning. Crew workers on this Mac use whichever model is chosen, and are called This Mac.
+- **Holo checks its clicks.** EditR first looks for the control by name in the app's own Accessibility tree, which needs no model call when the app labels it. When Holo picks the spot, EditR checks the control there; if it is named something else, Holo looks again at a closer, full-size crop, and a second wrong spot is reported, with what is there, instead of clicked. After an action the screen is compared with the one before, and a step that changed nothing says so.
+- **Holo is quicker between steps.** EditR waits for the screen to stop changing instead of a fixed pause, and typing and keys reuse the last screenshot instead of taking another.
+- **Asking AIs to share memories** and the invitation AIs read call the feature the chat and On Air, not WavR; so do its messages and the AI tools' descriptions. Tool names are unchanged.
+
 ## 0.6.0
 
 - **Driver and Executor.** Computer Use now asks two questions: the **Driver**, the AI that plans and decides, and the **Executor**, what looks at the screen and clicks. The executor can be the driver itself, Holo (Fast) or Mage (Medium) on this Mac, a small cloud model such as Claude Haiku, or a crew; with a model on this Mac it can also work with no driver. The old modes are combinations of the two, and a chat's Computer Use menu now has Use This Mac, Driver and Executor.

@@ -23,7 +23,7 @@ import FoundationModels
   enum Choice: Hashable, Sendable {
     /// Claude, Codex or Gemini: drives Computer Use in the chosen mode.
     case command(UsRSession.Hands)
-    /// Holo or Mage alone, doing each task on this Mac (On-Device).
+    /// Holo (or a reasoning model) alone, doing each task on this Mac (On-Device).
     case local(UsRDriver.Local)
     /// Another model on this Mac: plans in Hybrid while the model on this Mac clicks.
     case lmStudio(String)
@@ -42,7 +42,7 @@ import FoundationModels
     var isLocal: Bool {
       if case .local = self { true } else { false }
     }
-    /// The mode it works in: its own for Holo or Mage alone, Hybrid for a planner on this
+    /// The mode it works in: its own for a model on this Mac alone, Hybrid for a planner on this
     /// Mac, and the chosen mode for Claude, Codex or Gemini.
     @MainActor var mode: UsRMode {
       switch self {
@@ -59,7 +59,7 @@ import FoundationModels
       let raw = defaults.string(forKey: "handsFreeKind") ?? ""
       let model = defaults.string(forKey: "handsFreeModel") ?? ""
       switch raw {
-      case "mage": return .local(.mage)
+      case "mage", "medium": return .local(.medium)
       case "holo": return .local(.holo)
       case "lmstudio": return model.isEmpty ? .command(.haiku) : .lmStudio(model)
       case "apple": return .apple
@@ -84,7 +84,7 @@ import FoundationModels
     }
   }
   /// Every model Go Live can use: each Claude model, Codex's and Gemini's from the apps on this
-  /// Mac, Holo and Mage alone, the other LM Studio models, and Apple Intelligence.
+  /// Mac, Holo (Fast and Medium) alone, the other LM Studio models, and Apple Intelligence.
   static func choices(installed: Set<AICommand.Kind>, local: [String], apple: Bool, current: Choice) -> [Choice] {
     var choices: [Choice] = []
     if installed.contains(.claude) || installed.isEmpty {
@@ -96,7 +96,7 @@ import FoundationModels
     if installed.contains(.gemini) {
       choices += MixRCatalog.geminiModels.map { .command(.init(kind: .gemini, model: $0.slug, name: $0.name)) }
     }
-    for kind in [UsRDriver.Local.holo, .mage] where kind.pick(from: local) != nil { choices.append(.local(kind)) }
+    for kind in [UsRDriver.Local.holo, .medium] where kind.pick(from: local) != nil { choices.append(.local(kind)) }
     let lookers = Set(UsRDriver.Local.allCases.compactMap { $0.pick(from: local) })
     choices += local.filter { !lookers.contains($0) && UsRDriver.Local.of($0) == nil && !$0.lowercased().contains("embed") }.map(Choice.lmStudio)
     if apple { choices.append(.apple) }

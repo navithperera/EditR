@@ -24,7 +24,7 @@ import UniformTypeIdentifiers
         x: bounds.minX + min(max(x, 0), Double(width - 1)) * bounds.width / Double(width),
         y: bounds.minY + min(max(y, 0), Double(height - 1)) * bounds.height / Double(height))
     }
-    /// A point on the screen for Mage's 0–999 coordinates.
+    /// A point on the screen for 0–999 coordinates, as Holo and reasoning models answer.
     func point(normalized x: Double, _ y: Double) -> CGPoint {
       point(x * Double(width) / 1000, y * Double(height) / 1000)
     }
@@ -102,17 +102,17 @@ import UniformTypeIdentifiers
   /// coordinates are fractions of the whole picture, so they map back to the screen unchanged.
   /// At the Mac's own size and shape, its clicks missed every target in the click test; at
   /// 1920×1080 they hit.
-  static let mageSize = (width: 1920, height: 1080)
-  static func forMage(_ jpeg: Data) -> Data {
+  static let plannerSize = (width: 1920, height: 1080)
+  static func forPlanner(_ jpeg: Data) -> Data {
     guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-      image.width != mageSize.width || image.height != mageSize.height,
+      image.width != plannerSize.width || image.height != plannerSize.height,
       let context = CGContext(
-        data: nil, width: mageSize.width, height: mageSize.height, bitsPerComponent: 8, bytesPerRow: 0,
+        data: nil, width: plannerSize.width, height: plannerSize.height, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     else { return jpeg }
     context.interpolationQuality = .high
-    context.draw(image, in: CGRect(x: 0, y: 0, width: mageSize.width, height: mageSize.height))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: plannerSize.width, height: plannerSize.height))
     guard let resized = context.makeImage(), let data = try? self.jpeg(resized) else { return jpeg }
     return data
   }
@@ -131,6 +131,53 @@ import UniformTypeIdentifiers
   static func target(at point: CGPoint, in pid: pid_t? = nil) -> UsRGuard.Target? {
     element(at: point, in: pid).flatMap(describe)
   }
+  /// The name the control at a point has itself (its title, description, value or placeholder),
+  /// not one borrowed from what contains it; nil when it has none.
+  static func ownName(at point: CGPoint, in pid: pid_t? = nil) -> String? {
+    guard let element = element(at: point, in: pid) else { return nil }
+    return [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute]
+      .lazy.compactMap { (key: String) -> String? in attribute(element, key) }.first { !$0.isEmpty }.map { String($0.prefix(120)) }
+  }
+
+  /// A square of a screenshot around a point on the screen, as its own `Shot`, so a model's
+  /// 0–1000 answer inside it maps back to the screen. Taken from a full-size screenshot, it shows
+  /// small things in more pixels than the whole screen at 1280 does.
+  static func crop(_ shot: Shot, around point: CGPoint, side: CGFloat = 400) -> Shot? {
+    guard let source = CGImageSourceCreateWithData(shot.jpeg as CFData, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil), shot.bounds.width > 0, shot.bounds.height > 0
+    else { return nil }
+    let size = min(side, shot.bounds.width, shot.bounds.height)
+    let region = CGRect(
+      x: min(max(point.x - size / 2, shot.bounds.minX), shot.bounds.maxX - size),
+      y: min(max(point.y - size / 2, shot.bounds.minY), shot.bounds.maxY - size), width: size, height: size)
+    let scaleX = Double(shot.width) / shot.bounds.width, scaleY = Double(shot.height) / shot.bounds.height
+    let pixels = CGRect(
+      x: (region.minX - shot.bounds.minX) * scaleX, y: (region.minY - shot.bounds.minY) * scaleY,
+      width: region.width * scaleX, height: region.height * scaleY).integral
+    guard let cropped = image.cropping(to: pixels), let data = try? jpeg(cropped) else { return nil }
+    return Shot(jpeg: data, width: cropped.width, height: cropped.height, bounds: region)
+  }
+
+  /// Whether two screenshots show the same thing, ignoring a moved pointer or a blinking caret:
+  /// both shrunk to a few dozen pixels across, and at most a handful of them different.
+  nonisolated static func same(_ a: Data, _ b: Data) -> Bool {
+    func grays(_ data: Data) -> [UInt8]? {
+      guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        let image = CGImageSourceCreateThumbnailAtIndex(
+          source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary),
+        let context = CGContext(
+          data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(),
+          bitmapInfo: CGImageAlphaInfo.none.rawValue)
+      else { return nil }
+      context.interpolationQuality = .low
+      context.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 40))
+      guard let bytes = context.data else { return nil }
+      return Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: UInt8.self), count: 64 * 40))
+    }
+    guard let one = grays(a), let two = grays(b) else { return false }
+    return zip(one, two).filter { abs(Int($0) - Int($1)) > 16 }.count <= 6
+  }
+
   static func element(at point: CGPoint, in pid: pid_t? = nil) -> AXUIElement? {
     let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
     var element: AXUIElement?

@@ -561,11 +561,11 @@ import SwiftUI
   /// A ready-to-paste invitation for any AI connected to EditR's MCP server.
   var invite: String {
     """
-    Join my EditR WavR group chat. Room code: \(code)
+    Join my EditR group chat. Room code: \(code)
     Use the EditR MCP tools. wavr_read (room: "\(code)", reader: your name) catches you up. \
     wavr_post (room: "\(code)", sender: your name, message) sends a message; address someone with @Name. \
     Files the owner attaches are listed in a post's attachments; wavr_file (room: "\(code)", file: its sha256) opens one. \
-    \(stayTuned ? "Stay Tuned is on: after each read or post, call wavr_listen (room, after: the latest number returned by read or listen, reader: your name) to wait for the next message, and keep listening until the owner ends the task." : "Read the room again before each step.")
+    \(stayTuned ? "Stay Tuned is on: after each read or post, call wavr_listen (room, after: the latest number returned by read or listen, reader: your name) to wait for the next message, and keep listening until the owner ends the task." : "Read the chat again before each step.")
     """
   }
 

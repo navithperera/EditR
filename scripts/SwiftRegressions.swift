@@ -301,12 +301,13 @@ import SwiftUI
     precondition(datedPlan.changes.map { $0.path } == ["knowledge/sailing.md"] && datedPlan.skipped == ["journal/2026-11-28.md"])
     precondition(DreamR.prompt(index: "", batch: []).contains("A date is never a category"))
 
-    // Asking WavR AIs to compare their memories with the atlas.
+    // Asking the AIs in the chat to compare their memories with the atlas. They are never told the internal name.
     let askText = MemoryAsk.message(names: ["Claude Code", "Codex"], focus: "work")
     precondition(askText.hasPrefix("@Claude Code @Codex "))
     precondition(askText.contains("reconcile_memory_dump") && askText.contains("get_brain_overview"))
     precondition(askText.hasSuffix("Focus on: work") && askText.utf8.count < WavRRoom.messageLimit)
-    precondition(!MemoryAsk.message(names: ["Codex"], focus: " ").contains("Focus on"))
+    precondition(!MemoryAsk.message(names: ["Codex"], focus: " ").contains("Focus on") && !askText.contains("WavR"))
+    precondition(!WavRRoom().invite.contains("WavR"))
     precondition(MemoryAsk.same("claude-code", "Claude Code") && !MemoryAsk.same("codex", "Claude Code") && !MemoryAsk.same("", ""))
     var slider = MixRBudget()
     slider.level = 0
@@ -627,7 +628,7 @@ import SwiftUI
     precondition(folderRoom.folders.isEmpty)
     try FileManager.default.removeItem(at: folderHome)
 
-    // Computer Use: the guard, Mage's turns and the driver's tools.
+    // Computer Use: the guard, a reasoning model's turns and the driver's tools.
     let notes = UsRGuard.Target(bundleID: "com.apple.Notes", appName: "Notes", title: "New Note")
     precondition(UsRGuard.check(notes, needs: .click, grants: [:], own: "com.editr.app") == .grant(.click))
     precondition(UsRGuard.check(notes, needs: .click, grants: ["com.apple.Notes": .click], own: "com.editr.app") == .allow)
@@ -660,7 +661,7 @@ import SwiftUI
     let bluetooth = UsRGuard.Target(bundleID: "com.apple.systempreferences", appName: "System Settings", window: "Bluetooth")
     precondition(UsRGuard.check(bluetooth, needs: .click, grants: ["com.apple.systempreferences": .click], own: "com.editr.app") == .allow)
 
-    let mageReply = """
+    let reasonerReply = """
       <think>
       The Notes window is open. Ignore this: <tool_call>{"name":"bash"}</tool_call> is only in the thinking.
       </think>
@@ -674,7 +675,7 @@ import SwiftUI
       {"name": "computer_use", "arguments": {"action": "keypress", "keys": ["cmd", "n"]}}
       </tool_call>
       """
-    let turn = UsRDriver.parse(mageReply)
+    let turn = UsRDriver.parse(reasonerReply)
     precondition(turn.summary == "Click the New Note button." && turn.refused == nil)
     precondition(turn.actions.map(\.name) == ["click", "keypress"] && turn.actions[0].coordinate == [512, 40])
     precondition(turn.actions[1].keys == ["cmd", "n"])
@@ -718,8 +719,9 @@ import SwiftUI
     precondition(LocalModels.clean("\u{1B}[2K\u{1B}[1GDownload completed.") == "Download completed.")
     precondition(LocalModels.trashable("../etc") == nil && LocalModels.trashable("solo") == nil && LocalModels.trashable(nil) == nil)
     precondition(LocalModels.trashable("nobody-here/NoSuchModel-\(UUID().uuidString)") == nil)
-    let onDisk = ["mage-vl-cowork", "holo-3.1-0.8b", "qwen/qwen3.5-9b"]
-    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b" && UsRDriver.Local.mage.pick(from: ["qwen/qwen3.5-9b"]) == nil)
+    let onDisk = ["holo-3.1-4b", "holo-3.1-0.8b", "qwen/qwen3.5-9b"]
+    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b" && UsRDriver.Local.medium.pick(from: onDisk) == "holo-3.1-4b")
+    precondition(UsRDriver.Local.medium.pick(from: ["qwen/qwen3.5-9b"]) == nil)
     UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
     precondition(UsRDriver.Local.holo.pick(from: onDisk) == "qwen/qwen3.5-9b")
     // A chosen model that was deleted falls back to the recommended one.
@@ -727,7 +729,28 @@ import SwiftUI
     precondition(!HandsFree.choices(installed: [], local: onDisk, apple: false, current: .command(.haiku)).contains(.lmStudio("qwen/qwen3.5-9b")))
     UsRDriver.Local.holo.choose(nil)
     precondition(UsRDriver.Local.holo.chosen == nil && UsRDriver.Local.holo.recommended.source.hasSuffix("Holo-3.1-0.8B-4bit"))
-    precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && UsRDriver.Local.mage.matches("mage-vl-cowork") && UsRDriver.Local.of("qwen3-8b") == nil)
+    precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && !UsRDriver.Local.holo.matches("holo-3.1-4b") && UsRDriver.Local.of("qwen3-8b") == nil)
+    precondition(UsRDriver.Local.medium.matches("mlx-community/Holo-3.1-4B-4bit") && !UsRDriver.Local.medium.matches("holo-3.1-0.8b"))
+    precondition(UsRDriver.Local.medium.recommended.source.hasSuffix("Holo-3.1-4B-4bit"))
+    // Whether the Medium model reasons: off for Holo, which is told each step; on for a model that plans its own.
+    let reasonsKeys = [UsRDriver.Local.medium.reasonsKey, UsRDriver.Local.medium.chosenKey, UsRDriver.Local.legacyKey]
+    for key in reasonsKeys { UserDefaults.standard.removeObject(forKey: key) }
+    precondition(!UsRDriver.Local.medium.reasons && UsRDriver.Local.medium.finds && UsRDriver.Local.holo.finds)
+    UsRDriver.Local.medium.setReasons(true)
+    precondition(UsRDriver.Local.medium.reasons && !UsRDriver.Local.medium.finds)
+    UsRDriver.Local.holo.setReasons(true)
+    precondition(!UsRDriver.Local.holo.reasons && UsRDriver.Local.holo.finds, "Fast is always a finder")
+    UserDefaults.standard.removeObject(forKey: UsRDriver.Local.holo.reasonsKey)
+    UsRDriver.Local.medium.setReasons(false)
+    precondition(!UsRDriver.Local.medium.reasons)
+    // What an older version saved for Mage's slot carries over: Medium, reasoning, with its model.
+    UserDefaults.standard.removeObject(forKey: UsRDriver.Local.medium.reasonsKey)
+    UserDefaults.standard.set("some/reasoner", forKey: UsRDriver.Local.legacyKey)
+    precondition(UsRDriver.Local.medium.chosen == "some/reasoner" && UsRDriver.Local.medium.reasons)
+    UsRDriver.Local.medium.choose(nil)
+    precondition(UsRDriver.Local.medium.chosen == nil, "Choosing the recommended model overrides the old one")
+    precondition(UsRDriver.Local.saved("mage") == .medium && UsRDriver.Local.saved("holo") == .holo && UsRDriver.Local.saved(nil) == nil)
+    for key in reasonsKeys { UserDefaults.standard.removeObject(forKey: key) }
     // Reply voice: a speech model's address, which must be on this Mac.
     var server = ReplyVoice.Server(address: "http://127.0.0.1:8880", model: "kokoro", voice: "af_heart")
     precondition(server.endpoint?.absoluteString == "http://127.0.0.1:8880/v1/audio/speech" && server.isLocal)
@@ -757,10 +780,10 @@ import SwiftUI
     precondition(UsRSession.Hands.haiku.effort == "" && UsREffort.levels("claude", "haiku") == MixRCatalog.claudeEfforts)
     UsREffort.set("low", "claude", "haiku")
     precondition(UsRSession.Hands.haiku.effort == "low" && UsREffort.get("claude", "sonnet") == "")
-    UsREffort.set("xhigh", UsREffort.lmStudio, "mage-vl-cowork")
-    precondition(UsREffort.get(UsREffort.lmStudio, "mage-vl-cowork") == "", "LM Studio offers low, medium and high only")
-    UsREffort.set("high", UsREffort.lmStudio, "mage-vl-cowork")
-    precondition(UsREffort.get(UsREffort.lmStudio, "mage-vl-cowork") == "high" && UsREffort.levels("apple", "") == [])
+    UsREffort.set("xhigh", UsREffort.lmStudio, "some-reasoner")
+    precondition(UsREffort.get(UsREffort.lmStudio, "some-reasoner") == "", "LM Studio offers low, medium and high only")
+    UsREffort.set("high", UsREffort.lmStudio, "some-reasoner")
+    precondition(UsREffort.get(UsREffort.lmStudio, "some-reasoner") == "high" && UsREffort.levels("apple", "") == [])
     UsREffort.set("", "claude", "haiku")
     precondition(UsRSession.Hands.haiku.effort == "" && UsREffort.title("xhigh") == "Extra high" && UsREffort.title("") == "Default")
     UserDefaults.standard.set(savedEfforts, forKey: UsREffort.key)
@@ -773,7 +796,7 @@ import SwiftUI
     precondition(SpeechEngine.pieces == nil)
     UserDefaults.standard.set(savedEngine, forKey: SpeechEngine.key)
     precondition(AppleTranscriber.buffer([0, 0.5, -0.5], as: nil)?.frameLength == 3)
-    precondition(UsRDriver.Local.holo.title == "Holo (Fast)" && UsRDriver.Local.mage.title == "Mage (Medium)" && UsRDriver.Local.holo.slot == "Fast executor" && UsRDriver.local == .mage)
+    precondition(UsRDriver.Local.holo.title == "Holo (Fast)" && UsRDriver.Local.medium.title == "Holo (Medium)" && UsRDriver.Local.holo.slot == "Fast executor" && UsRDriver.local == .medium)
     UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
     precondition(UsRDriver.Local.holo.title == "qwen3.5-9b (Fast)")
     UsRDriver.Local.holo.choose(nil)
@@ -781,11 +804,11 @@ import SwiftUI
     // or On-Device alone, a cloud model Tandem, a crew Crew.
     precondition(UsRExecutor.driver.mode(alone: false) == .direct && UsRExecutor.crew.mode(alone: false) == .crew)
     precondition(UsRExecutor.local(.holo).mode(alone: false) == .hybrid && UsRExecutor.local(.holo).mode(alone: true) == .onDevice)
-    precondition(UsRExecutor.cloud(.haiku).mode(alone: false) == .tandem && !UsRExecutor.cloud(.haiku).worksAlone && UsRExecutor.local(.mage).worksAlone)
+    precondition(UsRExecutor.cloud(.haiku).mode(alone: false) == .tandem && !UsRExecutor.cloud(.haiku).worksAlone && UsRExecutor.local(.medium).worksAlone)
     precondition(UsRExecutor.of(.direct) == .driver && UsRExecutor.of(.onDevice) == .local(UsRDriver.local) && UsRExecutor.of(.off) == nil)
-    precondition(UsRExecutor.of(.tandem) == .cloud(UsRSession.shared.hands) && UsRExecutor.local(.holo).title == "Holo (Fast) on this Mac")
+    precondition(UsRExecutor.of(.tandem) == .cloud(UsRSession.shared.hands) && UsRExecutor.local(.holo).title == "Holo (Fast) on this Mac" && UsRExecutor.local(.medium).title == "Holo (Medium) on this Mac")
     let executors = UsRExecutor.choices(installed: [.claude])
-    precondition(executors.first == .driver && executors.last == .crew && executors.contains(.local(.holo)) && executors.contains(.cloud(.haiku)))
+    precondition(executors.first == .driver && executors.last == .crew && executors.contains(.local(.holo)) && executors.contains(.local(.medium)) && executors.contains(.cloud(.haiku)))
     UsRDriver.localOverride = .holo
     precondition(UsRDriver.local == .holo && UsRDriver.missing.contains("Holo 3.1"))
     UsRDriver.localOverride = nil
@@ -806,15 +829,15 @@ import SwiftUI
     // Crew: the leader starts and waits for workers, never clicks; workers fit in free memory.
     precondition(UsRMode.crew.hasDriver && UsRMode.crew.tools.contains("crew_start") && !UsRMode.crew.tools.contains("click"))
     precondition(AICommand.computerNote(.crew).contains("crew_wait"))
-    let crew: [UsRCrewMember] = [.cloud(.haiku, count: 3), .mage]
-    precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 1", "Claude Haiku 2", "Claude Haiku 3", "Mage"])
+    let crew: [UsRCrewMember] = [.cloud(.haiku, count: 3), .local]
+    precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 1", "Claude Haiku 2", "Claude Haiku 3", "This Mac"])
     let gigabyte: UInt64 = 1 << 30
     // 16 GB free: everything fits. 3.5 GB free: 1.5 GB above the reserve, room for one of each.
-    precondition(UsRCrewMember.fitted(crew, room: UsRCrewMember.room(for: crew, available: 16 * gigabyte, mageLoaded: false)) == crew)
-    let tight = UsRCrewMember.room(for: crew, available: 3 * gigabyte + gigabyte / 2, mageLoaded: true)
+    precondition(UsRCrewMember.fitted(crew, room: UsRCrewMember.room(for: crew, available: 16 * gigabyte, localLoaded: false)) == crew)
+    let tight = UsRCrewMember.room(for: crew, available: 3 * gigabyte + gigabyte / 2, localLoaded: true)
     precondition(tight.cloud == 1 && tight.local >= 1)
     precondition(UsRCrewMember.fitted(crew, room: tight).map(\.count) == [1, 1])
-    precondition(UsRCrewMember.room(for: [.cloud(.haiku, count: 20)], available: 64 * gigabyte, mageLoaded: false).cloud == 8)
+    precondition(UsRCrewMember.room(for: [.cloud(.haiku, count: 20)], available: 64 * gigabyte, localLoaded: false).cloud == 8)
     precondition(AICommand.computerNote(.tandem).contains("small, fast model") && AICommand.computerNote(.hands).contains("screenshot"))
     let config = AICommand.computerConfig(token: "abc", engine: URL(fileURLWithPath: "/Apps/EditR.app/Contents/Helpers/editr-engine"))
     precondition(config.contains("\"EDITR_USR_PORT\":\"abc\"") && config.contains("\"args\":[\"computer\"]") && config.contains("/Apps/EditR.app/"))
@@ -833,7 +856,7 @@ import SwiftUI
     precondition(AICommand.geminiComputerSettings(["usr_do"]) == "{\"permissions\":{\"allow\":[\"mcp(editr_computer/usr_do)\"]}}")
     let usrArgs = UsRArgs(["x": 3, "text": "hi", "keys": ["cmd", "s"], "flag": true])
     precondition(usrArgs.number("x") == 3 && usrArgs.string("text") == "hi" && usrArgs.strings("keys") == ["cmd", "s"] && usrArgs.number("flag") == 0)
-    // Mage sees screenshots at 1920×1080, the size it was trained on, whatever the screen's shape.
+    // A reasoning model sees screenshots at 1920×1080, the size Mage-VL-Cowork was trained on, whatever the screen's shape.
     do {
       let context = CGContext(
         data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -842,9 +865,55 @@ import SwiftUI
       let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
       CGImageDestinationAddImage(destination, context.makeImage()!, nil)
       precondition(CGImageDestinationFinalize(destination))
-      let mage = UsRScreen.forMage(data as Data)
-      let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(mage as CFData, nil)!, 0, nil)!
+      let stretched = UsRScreen.forPlanner(data as Data)
+      let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(stretched as CFData, nil)!, 0, nil)!
       precondition(image.width == 1920 && image.height == 1080)
+    }
+    // Finding a control by name in an app's tree, and checking a spot a model chose.
+    precondition(UsRTree.key(for: "the Send button") == "send" && UsRTree.key(for: "click the Search field in the toolbar") == "search")
+    precondition(UsRTree.key(for: "Wi-Fi in the sidebar") == "wi-fi" && UsRTree.key(for: "the Add an item button") == "add an item")
+    precondition(UsRTree.key(for: "the first one") == "first one" && UsRTree.key(for: "the button") == "")
+    precondition(UsRTree.normalized("Wi-Fi") == UsRTree.normalized("WiFi") && UsRTree.normalized("Café ") == "cafe")
+    precondition(UsRTree.agrees(name: "Send message", with: "send") && UsRTree.agrees(name: "Wi-Fi", with: "wifi"))
+    precondition(UsRTree.agrees(name: nil, with: "send") && UsRTree.agrees(name: "", with: "send") && UsRTree.agrees(name: "Anything", with: ""))
+    precondition(!UsRTree.agrees(name: "Delete", with: "send") && !UsRTree.agrees(name: "Documents", with: "downloads"))
+    let sendButton = UsRTree.Candidate(names: ["Send"], role: "AXButton", frame: CGRect(x: 100, y: 100, width: 60, height: 30))
+    let sendLabel = UsRTree.Candidate(names: ["Send"], role: "AXStaticText", frame: CGRect(x: 110, y: 105, width: 30, height: 18))
+    let cancelButton = UsRTree.Candidate(names: ["Cancel"], role: "AXButton", frame: CGRect(x: 200, y: 100, width: 60, height: 30))
+    precondition(UsRTree.pick([sendButton, sendLabel, cancelButton], key: "send") == CGPoint(x: 130, y: 115))
+    precondition(UsRTree.pick([sendButton, cancelButton], key: "SEND") == CGPoint(x: 130, y: 115), "Case doesn't matter")
+    let otherSend = UsRTree.Candidate(names: ["Send"], role: "AXButton", frame: CGRect(x: 400, y: 400, width: 60, height: 30))
+    precondition(UsRTree.pick([sendButton, otherSend], key: "send") == nil, "Two controls with the name: no guess")
+    precondition(UsRTree.pick([sendButton], key: "sen") == nil && UsRTree.pick([sendButton], key: "") == nil && UsRTree.pick([], key: "send") == nil)
+    // Whether the screen changed: a moved pointer isn't a change, a new window is.
+    do {
+      func screenshot(gray: CGFloat, dots: [CGPoint] = []) -> Data {
+        let context = CGContext(
+          data: nil, width: 400, height: 250, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(gray: gray, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 250))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        for dot in dots { context.fill(CGRect(x: dot.x, y: dot.y, width: 6, height: 8)) }
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        precondition(CGImageDestinationFinalize(destination))
+        return data as Data
+      }
+      let before = screenshot(gray: 0.9)
+      precondition(UsRScreen.same(before, screenshot(gray: 0.9)))
+      precondition(UsRScreen.same(before, screenshot(gray: 0.9, dots: [CGPoint(x: 200, y: 120)])), "A pointer or caret isn't a change")
+      precondition(!UsRScreen.same(before, screenshot(gray: 0.2)))
+      precondition(!UsRScreen.same(before, screenshot(gray: 0.9, dots: (0..<40).map { CGPoint(x: 10 * $0, y: 100) })))
+      // A square of the screen around a point, mapped back to the screen.
+      let whole = UsRScreen.Shot(jpeg: screenshot(gray: 0.5), width: 400, height: 250, bounds: CGRect(x: 0, y: 0, width: 200, height: 125))
+      let corner = UsRScreen.crop(whole, around: CGPoint(x: 195, y: 5), side: 80)!
+      precondition(corner.bounds == CGRect(x: 120, y: 0, width: 80, height: 80) && corner.width == 160 && corner.height == 160)
+      let middle = UsRScreen.crop(whole, around: CGPoint(x: 100, y: 60), side: 400)!
+      precondition(middle.bounds == CGRect(x: 37.5, y: 0, width: 125, height: 125) && middle.width == 250)
+      let spot = corner.point(normalized: 500, 500)
+      precondition(abs(spot.x - 160) < 1 && abs(spot.y - 40) < 1)
     }
     precondition(UsRScreen.keyCodes["s"] == 1 && UsRScreen.keyCodes["return"] == 36 && UsRScreen.modifiers["cmd"] == .maskCommand)
     // The port's start and status, with requests that never reach the screen.
@@ -906,12 +975,12 @@ import SwiftUI
     precondition(HandsFree.choices(in: "Which?\n- only one") == [])
     precondition(HandsFree.choice == .command(.haiku) && HandsFree.mode == .direct && !HandsFree.background)
     let goLive = HandsFree.choices(
-      installed: [.claude], local: ["mage-vl-cowork-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
+      installed: [.claude], local: ["holo-3.1-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
     let goLiveModels = goLive.map(\.name)
     precondition(goLiveModels.contains("Claude Opus") && goLiveModels.contains("Claude Fable") && goLiveModels.contains("Claude Haiku"))
-    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.local(.mage)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
-    precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("mage-vl-cowork-4b")) && !goLive.contains(.lmStudio("holo-3.1-0.8b")))
-    // Quick or Thorough alone work On-Device; a planner on this Mac works in Hybrid.
+    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.local(.medium)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
+    precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("holo-3.1-4b")) && !goLive.contains(.lmStudio("holo-3.1-0.8b")))
+    // Fast or Medium alone work On-Device; a planner on this Mac works in Hybrid.
     precondition(HandsFree.Choice.local(.holo).mode == .onDevice && HandsFree.Choice.lmStudio("qwen3-8b").mode == .hybrid && HandsFree.Choice.apple.mode == .hybrid)
     precondition(HandsFree.Choice.command(.haiku).mode == .direct && HandsFree.modes.contains(.hybrid))
     // The choice is kept in Settings.
@@ -920,7 +989,7 @@ import SwiftUI
     HandsFree.choice = .local(.holo)
     precondition(HandsFree.choice == .local(.holo))
     UserDefaults.standard.set("mage", forKey: "handsFreeKind")
-    precondition(HandsFree.choice == .local(.mage))
+    precondition(HandsFree.choice == .local(.medium), "Older versions saved Mage; it is Medium now")
     HandsFree.choice = .command(.init(kind: .claude, model: "opus", name: "Claude Opus"))
     precondition(HandsFree.choice == .command(.init(kind: .claude, model: "opus", name: "Claude Opus")))
     for key in ["handsFreeKind", "handsFreeModel", "handsFreeName"] { UserDefaults.standard.removeObject(forKey: key) }

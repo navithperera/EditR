@@ -522,11 +522,11 @@ private struct UsRPointerView: View {
 struct CrewEditor: View {
   @ObservedObject var session = UsRSession.shared
   @State private var installed: Set<AICommand.Kind> = []
-  @State private var mageLoaded = false
+  @State private var localLoaded = false
   @State private var available: UInt64 = UsRCrewMember.availableBytes()
   @ObservedObject private var lmStudio = LocalModels.shared
-  /// Mage's model in LM Studio, whose effort the crew's Mage workers use.
-  private var mageKey: String? { UsRDriver.Local.mage.pick(from: lmStudio.models.map(\.key)) }
+  /// The model on this Mac in LM Studio, whose effort the crew's workers on this Mac use.
+  private var localKey: String? { UsRDriver.local.pick(from: lmStudio.models.map(\.key)) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -535,7 +535,7 @@ struct CrewEditor: View {
           Image(systemName: member.isLocal ? "desktopcomputer" : "cloud").foregroundStyle(.secondary).frame(width: 18)
           Text(member.name)
           Spacer()
-          EffortPicker(engine: member.isLocal ? UsREffort.lmStudio : member.engine, model: member.isLocal ? mageKey ?? member.model : member.model)
+          EffortPicker(engine: member.isLocal ? UsREffort.lmStudio : member.engine, model: member.isLocal ? localKey ?? member.model : member.model)
             .labelsHidden().fixedSize().help("How hard \(member.name) thinks")
           Stepper(value: $member.count, in: 1...(member.isLocal ? 4 : 8)) { Text("× \(member.count)").monospacedDigit() }
             .fixedSize()
@@ -544,7 +544,7 @@ struct CrewEditor: View {
         }
       }
       Menu("Add a Worker", systemImage: "plus") {
-        Button("Mage (on this Mac)") { add(.mage) }
+        Button("This Mac (\(UsRDriver.local.title))") { add(.local) }
         Divider()
         ForEach(UsRSession.handsChoices(installed: installed, current: .haiku), id: \.self) { hands in
           Button(hands.name) { add(.cloud(hands)) }
@@ -560,7 +560,7 @@ struct CrewEditor: View {
     }
     .task {
       installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
-      mageLoaded = await UsRDriver.model() != nil
+      localLoaded = await UsRDriver.model() != nil
       available = UsRCrewMember.availableBytes()
     }
   }
@@ -572,14 +572,14 @@ struct CrewEditor: View {
       session.crew.append(member)
     }
   }
-  private var room: (local: Int, cloud: Int) { UsRCrewMember.room(for: session.crew, available: available, mageLoaded: mageLoaded) }
+  private var room: (local: Int, cloud: Int) { UsRCrewMember.room(for: session.crew, available: available, localLoaded: localLoaded) }
   private var fits: Bool { UsRCrewMember.fitted(session.crew, room: room) == session.crew }
   private var fitNote: String {
     let total = session.crew.reduce(0) { $0 + $1.count }
     let gigabytes = String(format: "%.1f", Double(available) / 1_073_741_824)
     if fits {
       return "\(total) worker\(total == 1 ? "" : "s"). \(gigabytes) GB free now: room for up to \(room.local) on this Mac and \(room.cloud) in the cloud."
-        + (session.crew.contains(where: \.isLocal) ? " LM Studio runs as many Mage tasks at once as its Max Concurrent Predictions allows; the rest wait." : "")
+        + (session.crew.contains(where: \.isLocal) ? " LM Studio runs as many tasks on this Mac at once as its Max Concurrent Predictions allows; the rest wait." : "")
     }
     let fitted = UsRCrewMember.fitted(session.crew, room: room).reduce(0) { $0 + $1.count }
     return "Only \(fitted) of \(total) workers fit in the \(gigabytes) GB free now, so the crew starts with \(fitted). This keeps your Mac from swapping."

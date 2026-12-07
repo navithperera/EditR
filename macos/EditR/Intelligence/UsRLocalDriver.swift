@@ -2,7 +2,7 @@ import Foundation
 import FoundationModels
 
 /// A driver that runs in EditR: Apple Intelligence or an LM Studio model plans in Hybrid while
-/// the model on this Mac (Holo or Mage) looks and clicks. It calls the same tools Claude Code,
+/// the model on this Mac (Holo or a reasoning model) looks and clicks. It calls the same tools Claude Code,
 /// Codex and Gemini get through `editr-engine computer`, with the same guard and approvals, but
 /// directly through `UsRSession.call` in a turn of its own.
 @MainActor enum UsRLocalDriver {

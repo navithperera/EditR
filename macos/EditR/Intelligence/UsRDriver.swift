@@ -1,25 +1,25 @@
 import Foundation
 
-/// UsR's driver: a small vision model in LM Studio that looks at the screen and picks one action
-/// at a time. Mage-VL-Cowork works in its own turn format and only ever gets the `computer_use`
-/// channel, never `bash`; Holo 3.1 answers with one JSON action. Every action either picks goes
-/// through `UsRSession`, which applies the guard.
+/// UsR's driver: a small vision model in LM Studio that looks at the screen. A finder, such as
+/// Holo 3.1, is told each step and answers with where to click. A reasoning model plans its own
+/// steps, in the turn format Mage-VL-Cowork introduced, and only ever gets the `computer_use`
+/// channel, never `bash`. Every action either picks goes through `UsRSession`, which applies the
+/// guard.
 enum UsRDriver {
-  /// The default model, as LM Studio names the ggml-org build.
-  static let preferredModel = "mage-vl-cowork"
-
   /// The vision model on this Mac that looks and clicks in Hybrid and On-Device.
   enum Local: String, CaseIterable, Sendable {
-    /// Mage-VL-Cowork, 4B: plans its own steps; slower, about 3.5 GB.
-    case mage
-    /// Holo 3.1, 0.8B: quick and precise at finding things; about 2 GB.
+    /// Holo 3.1, 0.8B: quick and precise at finding things; about 0.6 GB.
     case holo
+    /// Holo 3.1, 4B: the same finder, more reliable on small icons and crowded screens, but
+    /// about ten seconds a step; about 3 GB. The owner can say a model of their own in this slot
+    /// reasons, which makes it plan its own steps.
+    case medium
 
     /// How fast it is, which names it: Fast or Medium.
     var speed: String {
       switch self {
-      case .mage: "Medium"
       case .holo: "Fast"
+      case .medium: "Medium"
       }
     }
     /// What the owner calls it: the model it uses and its speed, such as “Holo (Fast)”, or
@@ -27,8 +27,8 @@ enum UsRDriver {
     var title: String {
       if let chosen, !matches(chosen) { return Self.short(chosen) + " (\(speed))" }
       switch self {
-      case .mage: return "Mage (Medium)"
       case .holo: return "Holo (Fast)"
+      case .medium: return "Holo (Medium)"
       }
     }
     /// The slot in Settings, whichever model fills it: “Fast executor” or “Medium executor”.
@@ -38,58 +38,94 @@ enum UsRDriver {
     /// The model in LM Studio EditR recommends for it.
     var model: String {
       switch self {
-      case .mage: "Mage-VL-Cowork"
-      case .holo: "Holo 3.1"
+      case .holo: "Holo 3.1 0.8B"
+      case .medium: "Holo 3.1 4B"
       }
     }
     var recommended: LocalModels.Recommended {
       switch self {
-      case .mage: .init(name: "Mage-VL-Cowork 4B", source: "https://huggingface.co/ggml-org/Mage-VL-Cowork-GGUF", size: "about 3.4 GB")
       case .holo: .init(name: "Holo 3.1 0.8B", source: "https://huggingface.co/mlx-community/Holo-3.1-0.8B-4bit", size: "645 MB")
+      case .medium: .init(name: "Holo 3.1 4B", source: "https://huggingface.co/mlx-community/Holo-3.1-4B-4bit", size: "3.0 GB")
       }
     }
     /// Settings' key for the model chosen for it.
     var chosenKey: String { "usrModel." + rawValue }
     /// The model chosen for it in Settings, by LM Studio key; nil for the recommended one.
-    var chosen: String? { UserDefaults.standard.string(forKey: chosenKey).flatMap { $0.isEmpty ? nil : $0 } }
+    /// Medium also reads the key Mage's slot used, so a model chosen there carries over.
+    var chosen: String? {
+      let defaults = UserDefaults.standard
+      let keys = self == .medium ? [chosenKey, Self.legacyKey] : [chosenKey]
+      for key in keys {
+        if let model = defaults.string(forKey: key), !model.isEmpty { return model }
+        if defaults.object(forKey: key) != nil { return nil }
+      }
+      return nil
+    }
     func choose(_ key: String?) { UserDefaults.standard.set(key ?? "", forKey: chosenKey) }
     /// Its model among those in LM Studio: the chosen one, else the recommended one.
     func pick(from models: [String]) -> String? {
       if let chosen, models.contains(chosen) { return chosen }
       return models.first(where: matches)
     }
+
+    // MARK: Whether the model reasons
+
+    static let legacyKey = "usrModel.mage"
+    var reasonsKey: String { "usrReasons." + rawValue }
+    /// Whether the model in this slot plans its own steps (a reasoning model) rather than being
+    /// told each step and finding where to click. Only Medium can: Fast is always a finder.
+    /// An older version's Mage slot with a model of the owner's own was a reasoner.
+    var reasons: Bool {
+      guard self == .medium else { return false }
+      let defaults = UserDefaults.standard
+      if defaults.object(forKey: reasonsKey) != nil { return defaults.bool(forKey: reasonsKey) }
+      return defaults.string(forKey: Self.legacyKey).map { !$0.isEmpty } ?? false
+    }
+    func setReasons(_ value: Bool) { UserDefaults.standard.set(value, forKey: reasonsKey) }
+    /// Holo is told each step and finds where; a reasoning model plans the steps itself.
+    var finds: Bool { !reasons }
+
     /// What it does, in a sentence.
     var summary: String {
+      if reasons { return "Looks, thinks and plans small tasks itself." }
       switch self {
-      case .mage: "Looks, thinks and plans small tasks itself, several seconds a step."
-      case .holo: "Does each step it's told, such as “click Send, then type hello”, in about half a second."
+      case .holo: return "Does each step it's told, such as “click Send, then type hello”, in about half a second."
+      case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding things more reliably, in about ten seconds."
       }
     }
     var detail: String {
+      if reasons {
+        return "Looks, thinks and plans small tasks itself, several seconds a step. The model must answer in the computer_use format Mage-VL-Cowork uses."
+      }
       switch self {
-      case .mage: "Looks, thinks and plans small tasks itself, several seconds a step. Mage-VL-Cowork is recommended; another model must answer in Mage's format."
-      case .holo: "Does each step it's told, such as “click Send, then type hello”, finding things in about half a second. Holo 3.1 is recommended; any vision model that answers in 0–1000 coordinates works."
+      case .holo: return "Does each step it's told, such as “click Send, then type hello”, finding things in about half a second. Holo 3.1 0.8B is recommended; any vision model that answers in 0–1000 coordinates works."
+      case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding small icons and crowded screens more reliably, in about ten seconds. Holo 3.1 4B is recommended; any vision model that answers in 0–1000 coordinates works."
       }
     }
     /// Whether an LM Studio model is this one.
     func matches(_ model: String) -> Bool {
       let id = model.lowercased()
+      let holo = id.contains("holo-3") || id.contains("holo3")
       switch self {
-      case .mage: return id.contains("mage-vl-cowork")
-      case .holo: return id.contains("holo-3") || id.contains("holo3")
+      case .holo: return holo && id.contains("0.8b")
+      case .medium: return holo && id.contains("4b")
       }
     }
     static func of(_ model: String) -> Local? { allCases.first { $0.matches(model) } }
+    /// A saved choice, including what older versions saved: Mage's slot is Medium now.
+    static func saved(_ raw: String?) -> Local? {
+      raw == "mage" ? .medium : raw.flatMap(Local.init(rawValue:))
+    }
   }
   static let localKey = "usrLocalModel"
   /// Go Live's choice of model for its own session, without changing Settings.
   @MainActor static var localOverride: Local?
-  /// The model on this Mac, from Settings: Mage unless the owner chose Holo.
+  /// The model on this Mac, from Settings: Medium unless the owner chose another.
   @MainActor static var local: Local {
-    get { localOverride ?? UserDefaults.standard.string(forKey: localKey).flatMap(Local.init(rawValue:)) ?? .mage }
+    get { localOverride ?? Local.saved(UserDefaults.standard.string(forKey: localKey)) ?? .medium }
     set { UserDefaults.standard.set(newValue.rawValue, forKey: localKey) }
   }
-  /// Screenshots kept in the conversation, as Mage was trained.
+  /// Screenshots a reasoning model keeps in the conversation, as Mage was trained.
   static let keptPictures = 3
 
   /// One action from the model, in its 0–999 coordinates.
@@ -116,8 +152,8 @@ enum UsRDriver {
     var refused: String?
   }
 
-  /// Mage's system prompt with the computer_use channel only. The wording follows the model
-  /// card's MAGE_HYBRID_SYSTEM_PROMPT; the bash tool and its rules are left out.
+  /// A reasoning model's system prompt with the computer_use channel only. The wording follows
+  /// Mage-VL-Cowork's model card (MAGE_HYBRID_SYSTEM_PROMPT); the bash tool and its rules are left out.
   static let systemPrompt: String = {
     let tool = """
       {"type": "function", "function": {"name": "computer_use", "description": "Use a mouse and keyboard to interact with a computer screen.", "parameters": {"properties": {"action": {"description": "* `click`: Click at (x,y). Use `button` for left/right/middle.\\n* `double_click`: Double click at (x,y).\\n* `triple_click`: Triple click at (x,y) to select line/paragraph.\\n* `move`: Move cursor to (x,y) without clicking.\\n* `drag`: Drag from `start` to `end` coordinates.\\n* `type`: Type text string.\\n* `keypress`: Press key(s). Single key or combo.\\n* `scroll`: Scroll at optional (x,y) position. scroll_x/scroll_y in [-999,999], |999|=full screen. Negative scroll_y=down, negative scroll_x=left.\\n* `wait`: Wait specified seconds.\\n* `screenshot`: Capture the current screen without changing anything.\\n* `terminate`: End the task.", "enum": ["click", "double_click", "triple_click", "move", "drag", "type", "keypress", "scroll", "wait", "screenshot", "terminate"], "type": "string"}, "coordinate": {"description": "(x,y) in [0,999].", "type": "array"}, "button": {"description": "Mouse button for click: left/right/middle.", "type": "string", "enum": ["left", "right", "middle"]}, "start": {"description": "(x,y) drag start in [0,999].", "type": "array"}, "end": {"description": "(x,y) drag end in [0,999].", "type": "array"}, "keys": {"description": "Key list for keypress.", "type": "array"}, "text": {"description": "Text for action=type.", "type": "string"}, "scroll_x": {"description": "Horizontal scroll [-999,999]. Negative=left.", "type": "number"}, "scroll_y": {"description": "Vertical scroll [-999,999]. Negative=down.", "type": "number"}, "time": {"description": "Seconds for wait.", "type": "number"}, "status": {"description": "success/failure for terminate.", "type": "string", "enum": ["success", "failure"]}, "msg_to_user": {"description": "Optional message for terminate.", "type": "string"}}, "required": ["action"], "type": "object"}}}

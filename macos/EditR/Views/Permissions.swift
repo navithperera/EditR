@@ -205,15 +205,15 @@ import SwiftUI
   private static func explainInWavR(_ r: Request) async throws -> String {
     let room = Brain.shared.wavr
     guard room.live, !room.participants.isEmpty else {
-      throw ExplainError("WavR is off. Go on air with an AI in the room, or choose another explainer in Settings.")
+      throw ExplainError("The chat is off air. Go on air with an AI in the chat, or choose another explainer in Settings.")
     }
     let wanted = appName(r.app).split(separator: " ").first.map(String.init) ?? ""
     let ai = room.participants.first { $0.name.localizedCaseInsensitiveContains(wanted) }
       ?? room.participants.first { !$0.onDevice }
-    guard let ai else { throw ExplainError("No AI is in the WavR room yet.") }
+    guard let ai else { throw ExplainError("No AI is in the chat yet.") }
     let asked = room.posts.last?.id ?? 0
     guard room.say("@\(ai.name) " + prompt(r)) else {
-      throw ExplainError("Couldn't post in the WavR room.")
+      throw ExplainError("Couldn't post in the chat.")
     }
     for _ in 0..<180 {
       try await Task.sleep(for: .milliseconds(500))
@@ -221,7 +221,7 @@ import SwiftUI
         return reply.message
       }
     }
-    throw ExplainError("\(ai.name) didn't reply in the WavR room within 90 seconds.")
+    throw ExplainError("\(ai.name) didn't reply in the chat within 90 seconds.")
   }
   struct ExplainError: LocalizedError {
     let message: String
@@ -399,7 +399,7 @@ private struct PermissionCard: View {
       .editrButton(.plain).foregroundStyle(.secondary)
       .help(setAside
         ? "Hand this back to \(name), which asks you itself"
-        : "Put this aside. It waits as a red badge beside \(name) in WavR and MixR until \(name) stops waiting.")
+        : "Put this aside. It waits as a red badge beside \(name) in the chat and MixR until \(name) stops waiting.")
       Menu("Deny") {
         Button("Deny with a Note…") { noting = true }
       } primaryAction: {
@@ -467,12 +467,12 @@ struct PermissionSettings: View {
       ) {
         Text("Apple Intelligence on this Mac").tag("apple")
         Text(apps.isEmpty ? "Your AI apps (none found)" : "Your AI apps: " + apps.joined(separator: ", ")).tag("apps")
-        Text("The AI in the WavR room").tag("wavr")
+        Text("The AI in the chat").tag("wavr")
       }
       Toggle(isOn: $autoExplain) {
         VStack(alignment: .leading, spacing: 2) {
           Text("Explain every request automatically")
-          Text("Each request arrives with a plain-words explanation, so you don't need to press Explain. With an AI app or the WavR room as the explainer, each explanation uses a little of that AI's usage.")
+          Text("Each request arrives with a plain-words explanation, so you don't need to press Explain. With an AI app or the chat as the explainer, each explanation uses a little of that AI's usage.")
             .editrFont(.caption).foregroundStyle(.secondary)
         }
       }
@@ -480,7 +480,7 @@ struct PermissionSettings: View {
       Text("Permission requests")
     } footer: {
       Text(
-        "When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Dismiss. Dismiss puts a request aside as a red badge beside that AI in WavR and MixR, where you can still answer it. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
+        "When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Dismiss. Dismiss puts a request aside as a red badge beside that AI in the chat and MixR, where you can still answer it. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
       )
     }
     .task {

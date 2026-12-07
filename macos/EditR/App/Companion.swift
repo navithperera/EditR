@@ -597,8 +597,8 @@ import Security
           throw Refused("Choose a Computer Use mode.")
         }
         if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
-        let mage = mode == .hybrid || mode == .onDevice ? await UsRDriver.model() != nil : true
-        if let problem = mode.problem(hasDriver: !item.room.drivers(for: mode).isEmpty, localLoaded: mage) { throw Refused(problem) }
+        let localLoaded = mode == .hybrid || mode == .onDevice ? await UsRDriver.model() != nil : true
+        if let problem = mode.problem(hasDriver: !item.room.drivers(for: mode).isEmpty, localLoaded: localLoaded) { throw Refused(problem) }
         guard !item.council.on || mode == .off else { throw Refused("Switch the chat to Group first: the council can't use your Mac.") }
         item.room.computerUse = mode
         return await computerState(for: device, chat: item, modes: true)
@@ -768,11 +768,11 @@ import Security
       state["chat"] = .string(chat.id.uuidString)
       state["mode"] = .string(chat.room.computerUse.rawValue)
       if modes {
-        let mage = await UsRDriver.model() != nil
+        let localLoaded = await UsRDriver.model() != nil
         state["modes"] = .array(
           UsRMode.allCases.map { mode in
             let problem = chat.council.on && mode != .off
-              ? "Switch the chat to Group first." : mode.problem(hasDriver: !chat.room.drivers(for: mode).isEmpty, localLoaded: mage)
+              ? "Switch the chat to Group first." : mode.problem(hasDriver: !chat.room.drivers(for: mode).isEmpty, localLoaded: localLoaded)
             return ["id": .string(mode.rawValue), "title": .string(mode.title), "detail": .string(mode.detail), "problem": JSON(problem)]
           })
       }

@@ -12,7 +12,7 @@ struct ModelsSettings: View {
       Section {
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
       } footer: {
-        Text("The Fast and Medium executors on this Mac use models from LM Studio: Holo and Mage are recommended. Choose which in Settings › Computer Use.")
+        Text("The Fast and Medium executors on this Mac use models from LM Studio: Holo 3.1 is recommended for both. Choose which in Settings › Computer Use.")
       }
       Section {
         if !models.running {
@@ -110,9 +110,11 @@ struct LookerRow: View {
   let local: UsRDriver.Local
   @ObservedObject private var models = LocalModels.shared
   @State private var chosen = ""
+  @State private var reasonsChanged = false
   var body: some View {
     // Read so a new choice redraws the row.
     let _ = chosen
+    let _ = reasonsChanged
     let keys = models.models.map(\.key)
     let current = local.pick(from: keys)
     VStack(alignment: .leading, spacing: 6) {
@@ -127,8 +129,17 @@ struct LookerRow: View {
           Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
-      if local == .mage, let current {
-        EffortPicker(engine: UsREffort.lmStudio, model: current, title: "Effort", detail: "How long Mage thinks before each step, sent to LM Studio as reasoning effort.")
+      if local == .medium {
+        Toggle(isOn: Binding(get: { local.reasons }, set: { local.setReasons($0); reasonsChanged.toggle() })) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("This model reasons")
+            Text("On, the model plans its own steps from a task, in the computer_use format Mage-VL-Cowork uses. Off, it is told each step and finds where to click, as Holo does.")
+              .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      if local.reasons, let current {
+        EffortPicker(engine: UsREffort.lmStudio, model: current, title: "Effort", detail: "How long it thinks before each step, sent to LM Studio as reasoning effort.")
       }
       if !keys.contains(where: local.matches) {
         DownloadButton(recommended: local.recommended)

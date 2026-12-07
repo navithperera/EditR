@@ -7,7 +7,7 @@ use serde_json::Value;
 #[cfg(target_os = "macos")]
 pub fn request(room: &str, payload: Value) -> Result<Value> {
     use std::os::{fd::AsFd, unix::fs::FileTypeExt};
-    // A host could redirect stdio through ordinary files. Refuse that transport for WavR.
+    // A host could redirect stdio through ordinary files. Refuse that transport for the chat.
     fn live_stream(stream: impl AsFd) -> Result<bool> {
         let fd = stream.as_fd().try_clone_to_owned()?;
         let kind = std::fs::File::from(fd).metadata()?.file_type();
@@ -15,9 +15,9 @@ pub fn request(room: &str, payload: Value) -> Result<Value> {
     }
     ensure!(
         live_stream(std::io::stdin())? && live_stream(std::io::stdout())?,
-        "WavR requires a live pipe or socket for both MCP streams"
+        "The EditR chat requires a live pipe or socket for both MCP streams"
     );
-    let id = uuid::Uuid::parse_str(room).map_err(|_| anyhow::anyhow!("Invalid WavR room code"))?;
+    let id = uuid::Uuid::parse_str(room).map_err(|_| anyhow::anyhow!("Invalid chat room code"))?;
     send(&format!("com.editr.wavr.{id}"), payload, 2.0)
 }
 /// Send one request to a port the EditR app opened, and return its JSON reply.
@@ -50,7 +50,7 @@ pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>>
     fn owned(p: CFTypeRef) -> Result<Owned> {
         ensure!(
             !p.is_null(),
-            "No live WavR room has that code. Ask the owner to open EditR and go on air, then share the code."
+            "No live EditR chat has that code. Ask the owner to open EditR and turn On Air on, then share the code."
         );
         Ok(Owned(p))
     }
@@ -86,17 +86,19 @@ pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>>
         );
         ensure!(
             status == 0,
-            "WavR did not reply. Read the board before retrying a post."
+            "The EditR chat did not reply. Read the chat before retrying a post."
         );
         let reply = owned(response.cast())?;
         let length = CFDataGetLength(reply.0.cast());
-        ensure!((1..=3_000_000).contains(&length), "Invalid WavR reply");
+        ensure!((1..=3_000_000).contains(&length), "Invalid chat reply");
         let body = std::slice::from_raw_parts(CFDataGetBytePtr(reply.0.cast()), length as usize);
         let result: Value = serde_json::from_slice(body)?;
         ensure!(
             result.get("error").is_none(),
             "{}",
-            result["error"].as_str().unwrap_or("WavR unavailable")
+            result["error"]
+                .as_str()
+                .unwrap_or("The EditR chat is unavailable")
         );
         Ok(Some(result))
     }
@@ -113,7 +115,7 @@ fn unreachable(name: &str) -> String {
         fn mach_port_deallocate(task: u32, name: u32) -> i32;
     }
     let Ok(service) = CString::new(name) else {
-        return "Invalid WavR room code".into();
+        return "Invalid chat room code".into();
     };
     let mut port = 0u32;
     let status = unsafe { bootstrap_look_up(bootstrap_port, service.as_ptr(), &mut port) };
@@ -125,18 +127,18 @@ fn unreachable(name: &str) -> String {
 #[cfg(target_os = "macos")]
 fn describe_lookup(status: i32) -> String {
     match status {
-        1102 => "No live WavR room has that code. Ask the owner to open EditR and go on air, then share the code.".into(),
-        0 => "The WavR room is live but did not accept the connection. Try again.".into(),
+        1102 => "No live EditR chat has that code. Ask the owner to open EditR and turn On Air on, then share the code.".into(),
+        0 => "The EditR chat is live but did not accept the connection. Try again.".into(),
         code => format!(
-            "This process is not allowed to reach WavR (macOS lookup error {code}), usually because \
-             it runs inside a sandbox. The room may still be live. Call WavR through EditR's MCP \
+            "This process is not allowed to reach the EditR chat (macOS lookup error {code}), usually because \
+             it runs inside a sandbox. The chat may still be live. Call the chat through EditR's MCP \
              server (editr-engine mcp) registered in your AI client, not from a sandboxed shell."
         ),
     }
 }
 #[cfg(not(target_os = "macos"))]
 pub fn request(_: &str, _: Value) -> Result<Value> {
-    anyhow::bail!("WavR needs EditR on macOS")
+    anyhow::bail!("The EditR chat needs EditR on macOS")
 }
 #[cfg(not(target_os = "macos"))]
 pub fn send(_: &str, _: Value, _: f64) -> Result<Value> {
@@ -151,7 +153,7 @@ pub fn send_open(_: &str, _: Value, _: f64) -> Result<Option<Value>> {
 mod tests {
     #[test]
     fn lookup_errors_name_the_cause() {
-        assert!(super::describe_lookup(1102).starts_with("No live WavR room"));
+        assert!(super::describe_lookup(1102).starts_with("No live EditR chat"));
         // 1100 is BOOTSTRAP_NOT_PRIVILEGED, which a sandbox returns for a live room.
         let denied = super::describe_lookup(1100);
         assert!(denied.contains("not allowed") && denied.contains("1100"));
