@@ -97,6 +97,17 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   /// The recognition request, shared with the audio thread.
   private final class Feed: @unchecked Sendable {
+    /// The first channel alone. With voice processing on, the microphone gives several channels,
+    /// the first being the cleaned-up voice.
+    static func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+      guard buffer.format.channelCount > 1, let data = buffer.floatChannelData,
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: buffer.format.sampleRate, channels: 1, interleaved: false),
+        let mono = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength), let out = mono.floatChannelData
+      else { return buffer }
+      mono.frameLength = buffer.frameLength
+      out[0].update(from: data[0], count: Int(buffer.frameLength))
+      return mono
+    }
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var activity: VoiceActivity?
@@ -111,6 +122,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
       lock.unlock()
     }
     func append(_ buffer: AVAudioPCMBuffer) {
+      let buffer = Self.mono(buffer)
       lock.lock()
       let request = request
       let activity = activity
@@ -153,33 +165,26 @@ enum LiveReplies: String, CaseIterable, Sendable {
     let activity = VoiceActivity(pause: Self.pause) { event in
       Task { @MainActor in LiveVoice.shared.voiceEvent(event) }
     }
-    let engine = AVAudioEngine()
-    let input = engine.inputNode
-    // Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
-    // suppresses background noise. Without it, the detector waits for clearly louder speech.
-    if Self.processesVoice {
-      do {
-        try input.setVoiceProcessingEnabled(true)
-        input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-      } catch {
-        try? input.setVoiceProcessingEnabled(false)
-      }
-    }
-    let speaker = AVAudioPlayerNode()
-    engine.attach(speaker)
-    engine.connect(speaker, to: engine.mainMixerNode, format: nil)
     let feed = feed
     feed.set(activity: activity)
-    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
-      feed.append(buffer)
+    // Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
+    // suppresses background noise. If the microphone won't start with it, Live starts without.
+    var started: (engine: AVAudioEngine, speaker: AVAudioPlayerNode)?
+    var failure: Error?
+    for processing in Self.processesVoice ? [true, false] : [false] {
+      do {
+        started = try Self.startMicrophone(processing: processing, feed: feed)
+        break
+      } catch {
+        failure = error
+      }
     }
-    engine.prepare()
-    do { try engine.start() } catch {
-      input.removeTap(onBus: 0)
+    guard let (engine, speaker) = started else {
       feed.set(activity: nil)
-      issue = "The microphone couldn't start: \(error.localizedDescription)"
+      issue = "The microphone couldn't start: \(failure?.localizedDescription ?? "unknown error")"
       return
     }
+    let input = engine.inputNode
     self.engine = engine
     self.speaker = speaker
     cancelsEcho = input.isVoiceProcessingEnabled
@@ -195,6 +200,33 @@ enum LiveReplies: String, CaseIterable, Sendable {
     if chosen == .apple { restartRequest(listen: true) }
     if let model { load(model) }
     LiveBubble.shared.watch()
+  }
+
+  /// The microphone's engine, with a player for replies. The mixer is made before voice
+  /// processing is turned on: otherwise the engine loses the speakers' format and won't start
+  /// (error -10875).
+  private static func startMicrophone(processing: Bool, feed: Feed) throws -> (AVAudioEngine, AVAudioPlayerNode) {
+    let engine = AVAudioEngine()
+    _ = engine.mainMixerNode
+    let input = engine.inputNode
+    if processing {
+      try input.setVoiceProcessingEnabled(true)
+      input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+    }
+    let speaker = AVAudioPlayerNode()
+    engine.attach(speaker)
+    engine.connect(speaker, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
+      feed.append(buffer)
+    }
+    engine.prepare()
+    do {
+      try engine.start()
+    } catch {
+      input.removeTap(onBus: 0)
+      throw error
+    }
+    return (engine, speaker)
   }
 
   func stop() {
