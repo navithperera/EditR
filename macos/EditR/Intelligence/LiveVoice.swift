@@ -28,8 +28,8 @@ enum LiveReplies: String, CaseIterable, Sendable {
 /// Live voice for a chat: EditR listens until the owner ends it, sends each thing they say
 /// when they pause, and reads replies aloud or shows them in the bubble at the top of the screen. While Computer Use
 /// runs, what they say reaches the working AI mid-task (see `UsRSession.hear`), and "stop",
-/// "pause" and "continue" act at once. Speech is recognised on this Mac, by Apple's recogniser
-/// or a Parakeet model already on the Mac. Talking over EditR stops it reading (`interrupts`).
+/// "pause" and "continue" act at once. Speech is recognised on this Mac, by Apple's transcriber,
+/// its older recogniser or a Parakeet model already on the Mac. Talking over EditR stops it reading (`interrupts`).
 @MainActor final class LiveVoice: NSObject, ObservableObject {
   static let shared = LiveVoice()
 
@@ -39,7 +39,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
   /// The microphone's level, 0 to 1, for the meter.
   @Published private(set) var level: Float = 0
   @Published private(set) var speaking = false
-  /// The Parakeet model is loading, the first time after EditR opens.
+  /// The recogniser is loading, the first time after EditR opens.
   @Published private(set) var loading = false
   /// The latest reply, for the top bubble.
   @Published private(set) var lastReply: (sender: String, text: String)?
@@ -72,8 +72,11 @@ enum LiveReplies: String, CaseIterable, Sendable {
   private var quiet: Task<Void, Never>?
   private let feed = Feed()
   private var activity: VoiceActivity?
-  private var parakeet: URL?
+  /// Apple's transcriber or Parakeet, which hear a stretch of speech at a time.
+  private var model: SpeechModel?
   private let voice = AVSpeechSynthesizer()
+  /// Plays a reply from a speech model on this Mac.
+  private var player: AVAudioPlayer?
   private var spoken: [String] = []
   /// Counts what the owner says, so a late transcript of an earlier one is ignored.
   private var utterance = 0
@@ -81,7 +84,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
   private var transcribingPartial = false
   /// Apple's transcript of the current request, kept whole when it starts over after a pause.
   private var appleHeard = HeardText()
-  /// Parakeet's transcript of what the owner is saying, piece by piece.
+  /// The transcript of what the owner is saying, piece by piece.
   private let pieces = SpeechPieces()
 
   /// The recognition request, shared with the audio thread.
@@ -122,7 +125,7 @@ enum LiveReplies: String, CaseIterable, Sendable {
     stop()
     issue = ""
     let chosen = SpeechEngine.saved
-    if chosen == .apple {
+    if chosen != .parakeet {
       guard await SpeechPermission.request() == .authorized else {
         issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
         return
@@ -162,13 +165,13 @@ enum LiveReplies: String, CaseIterable, Sendable {
     self.activity = activity
     self.room = room
     engineInUse = chosen
-    parakeet = chosen == .parakeet ? SpeechEngine.parakeetFolder : nil
+    model = SpeechEngine.pieces
     lastReply = nil
     on = true
     muted = false
     UsRSession.shared.onUnheard = { [weak room] words in room?.say(words, spoken: true) }
     if chosen == .apple { restartRequest(listen: true) }
-    if let folder = parakeet { loadParakeet(folder) }
+    if let model { load(model) }
     LiveBubble.shared.watch()
   }
 
@@ -183,6 +186,8 @@ enum LiveReplies: String, CaseIterable, Sendable {
     feed.set(activity: nil)
     activity = nil
     voice.stopSpeaking(at: .immediate)
+    player?.stop()
+    player = nil
     spoken = []
     speaking = false
     loading = false
@@ -194,11 +199,11 @@ enum LiveReplies: String, CaseIterable, Sendable {
   }
 
   /// The first time takes a few seconds; later ones are instant.
-  private func loadParakeet(_ folder: URL) {
+  private func load(_ model: SpeechModel) {
     loading = true
     Task {
-      do { try await ParakeetService.shared.load(folder) } catch {
-        issue = "Parakeet couldn't load: \(error.localizedDescription)"
+      do { try await model.load() } catch {
+        issue = "\(engineInUse.name) couldn't load: \(error.localizedDescription)"
       }
       loading = false
     }
@@ -219,25 +224,25 @@ enum LiveReplies: String, CaseIterable, Sendable {
       // The owner is talking over EditR.
       if Self.interrupts { interruptSpeaking() } else { ignoring = true }
     case .partial(let samples):
-      guard engineInUse == .parakeet, !ignoring, !transcribingPartial, let folder = parakeet else { return }
+      guard !ignoring, !transcribingPartial, let model else { return }
       transcribingPartial = true
       let current = utterance
       Task {
-        let text = (try? await ParakeetService.shared.text(samples, folder: folder)) ?? ""
+        let text = (try? await model.text(samples)) ?? ""
         transcribingPartial = false
         if current == utterance, on, !text.isEmpty { heard = SpeechText.join(pieces.known, text) }
       }
     case .segment(let samples):
       // A long talk: this piece is kept, and the rest follows.
-      guard engineInUse == .parakeet, !ignoring, let folder = parakeet else { return }
-      pieces.add(samples, folder: folder)
+      guard !ignoring, let model else { return }
+      pieces.add(samples, model: model)
     case .ended(let samples):
-      guard engineInUse == .parakeet, !ignoring, let folder = parakeet else { return }
+      guard !ignoring, let model else { return }
       let current = utterance
-      let all = pieces.add(samples, folder: folder)
+      let all = pieces.add(samples, model: model)
       Task {
         let text = await all.value
-        if let failure = pieces.failure, current == utterance { issue = "Parakeet couldn't transcribe: \(failure)" }
+        if let failure = pieces.failure, current == utterance { issue = "\(engineInUse.name) couldn't transcribe: \(failure)" }
         guard on else { return }
         if current == utterance { heard = "" }
         if !text.isEmpty { route(text) }
@@ -368,7 +373,33 @@ enum LiveReplies: String, CaseIterable, Sendable {
     // for the owner talking over it.
     restartRequest(listen: false)
     activity?.hold(true)
-    voice.speak(AVSpeechUtterance(string: text))
+    // Apple's synthesiser queues replies itself; a speech model's play one at a time, the
+    // first now and the rest as each finishes.
+    if ReplyVoice.engine == .apple || spoken.count == 1 { play(text) }
+  }
+
+  /// Reads one reply in the voice from Settings. A speech model on this Mac that doesn't answer
+  /// falls back to the Apple voice, so the reply is still heard.
+  private func play(_ text: String) {
+    guard ReplyVoice.engine == .server else {
+      voice.speak(ReplyVoice.utterance(text))
+      return
+    }
+    let current = text
+    Task {
+      do {
+        let data = try await ReplyVoice.Server.saved.audio(current, rate: ReplyVoice.rate)
+        guard speaking, spoken.first == current else { return }
+        let player = try AVAudioPlayer(data: data)
+        player.delegate = self
+        self.player = player
+        player.play()
+      } catch {
+        guard speaking, spoken.first == current else { return }
+        issue = "The speech model on this Mac didn't answer, so an Apple voice read the reply. \(error.localizedDescription)"
+        voice.speak(ReplyVoice.utterance(current))
+      }
+    }
   }
 
   /// Stops reading aloud: the top bubble's button, or the owner talking over EditR.
@@ -376,11 +407,21 @@ enum LiveReplies: String, CaseIterable, Sendable {
     guard speaking else { return }
     spoken = []
     voice.stopSpeaking(at: .immediate)
+    if player != nil {
+      player?.stop()
+      player = nil
+      cancelledSpeaking()
+    }
   }
 
   fileprivate func finishedSpeaking() {
     spoken.removeFirst(min(1, spoken.count))
-    guard spoken.isEmpty else { return }
+    player = nil
+    if let next = spoken.first {
+      // Apple's synthesiser queues its own; a speech model's replies play one by one.
+      if ReplyVoice.engine == .server { play(next) }
+      return
+    }
     speaking = false
     activity?.hold(false)
     // A moment for the room to go quiet before listening again.
@@ -422,6 +463,12 @@ enum LiveReplies: String, CaseIterable, Sendable {
     }
     if cut.count > limit { cut = String(cut.prefix(limit)) + "…" }
     return cut.trimmingCharacters(in: .whitespaces) + " The rest is in the chat."
+  }
+}
+
+extension LiveVoice: AVAudioPlayerDelegate {
+  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    Task { @MainActor in LiveVoice.shared.finishedSpeaking() }
   }
 }
 

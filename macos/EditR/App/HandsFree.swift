@@ -23,7 +23,7 @@ import FoundationModels
   enum Choice: Hashable, Sendable {
     /// Claude, Codex or Gemini: drives Computer Use in the chosen mode.
     case command(UsRSession.Hands)
-    /// Holo Fast or Mage Medium alone, doing each task on this Mac (On-Device).
+    /// Holo or Mage alone, doing each task on this Mac (On-Device).
     case local(UsRDriver.Local)
     /// Another model on this Mac: plans in Hybrid while the model on this Mac clicks.
     case lmStudio(String)
@@ -33,7 +33,7 @@ import FoundationModels
     var name: String {
       switch self {
       case .command(let hands): hands.name
-      case .local(let local): local.title + " alone (on this Mac)"
+      case .local(let local): local.title + " alone, on this Mac"
       case .lmStudio(let model): model + " (on this Mac)"
       case .apple: "Apple Intelligence (on this Mac)"
       }
@@ -42,7 +42,7 @@ import FoundationModels
     var isLocal: Bool {
       if case .local = self { true } else { false }
     }
-    /// The mode it works in: its own for Holo Fast or Mage Medium alone, Hybrid for a planner on this
+    /// The mode it works in: its own for Holo or Mage alone, Hybrid for a planner on this
     /// Mac, and the chosen mode for Claude, Codex or Gemini.
     @MainActor var mode: UsRMode {
       switch self {
@@ -84,7 +84,7 @@ import FoundationModels
     }
   }
   /// Every model Go Live can use: each Claude model, Codex's and Gemini's from the apps on this
-  /// Mac, Holo Fast and Mage Medium alone, the other LM Studio models, and Apple Intelligence.
+  /// Mac, Holo and Mage alone, the other LM Studio models, and Apple Intelligence.
   static func choices(installed: Set<AICommand.Kind>, local: [String], apple: Bool, current: Choice) -> [Choice] {
     var choices: [Choice] = []
     if installed.contains(.claude) || installed.isEmpty {

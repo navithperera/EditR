@@ -1973,7 +1973,7 @@ struct LiveBar: View {
   }
 
   private var title: String {
-    if voice.loading { return "Loading Parakeet…" }
+    if voice.loading { return "Loading \(voice.engineInUse.name)…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
     if usr.paused { return "Computer Use is paused" }

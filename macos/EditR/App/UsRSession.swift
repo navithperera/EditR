@@ -133,7 +133,7 @@ enum UsRExecutor: Hashable, Sendable {
   var title: String {
     switch self {
     case .driver: "The driver itself"
-    case .local(let local): local.title + " (on this Mac)"
+    case .local(let local): local.title + " on this Mac"
     case .cloud(let hands): hands.name
     case .crew: "A crew"
     }
@@ -141,7 +141,7 @@ enum UsRExecutor: Hashable, Sendable {
   var detail: String {
     switch self {
     case .driver: "The driver sees screenshots and clicks itself. Screenshots go to its company."
-    case .local(let local): local.detail + " Nothing leaves your Mac unless the driver is in the cloud."
+    case .local(let local): local.summary + " Nothing leaves your Mac unless the driver is in the cloud."
     case .cloud(let hands): "\(hands.name) looks and clicks while the driver plans. Both see screenshots."
     case .crew: "Several small models work at the same time, each in its own app, while the driver leads."
     }
@@ -1117,7 +1117,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     return report(steps, "Reached the limit of \(pace.maxActions) steps at the \(pace.title) pace. Hand over the rest.")
   }
 
-  /// Holo Fast: does each step said in words. EditR reads the action from the words and Holo
+  /// Holo (Fast): does each step said in words. EditR reads the action from the words and Holo
   /// finds where on the screen, seeing it as taken (long side 1280, the Mac's own shape), where
   /// it was most precise for its speed. The planner, or the owner, decides the steps.
   private func quick(_ task: String, model: String) async throws -> String {

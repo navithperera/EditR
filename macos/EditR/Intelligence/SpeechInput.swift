@@ -3,17 +3,25 @@ import Foundation
 
 /// Which speech recogniser Live voice and dictation use, from Settings.
 enum SpeechEngine: String, CaseIterable, Sendable {
-  /// Apple's speech recognition, on this Mac when the language allows.
+  /// Apple's newer transcriber (SpeechAnalyzer), on this Mac: natural punctuation and capitals,
+  /// and quick. The default where it supports the language.
+  case analyzer
+  /// Apple's older recogniser, on this Mac when the language allows.
   case apple
   /// A Parakeet model already on this Mac, such as the one FluidVoice downloads.
   case parakeet
 
   static let key = "speechEngine"
   static let folderKey = "parakeetFolder"
-  /// The chosen engine, falling back to Apple's when no Parakeet model is on this Mac.
+  /// The chosen engine: Apple's transcriber unless the owner chose another, falling back to
+  /// Apple's older recogniser when the chosen one can't run here.
   static var saved: SpeechEngine {
-    let chosen = SpeechEngine(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .apple
-    return chosen == .parakeet && parakeetFolder == nil ? .apple : chosen
+    let chosen = SpeechEngine(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .analyzer
+    switch chosen {
+    case .parakeet: return parakeetFolder == nil ? .apple : .parakeet
+    case .analyzer: return AppleTranscriber.isAvailable ? .analyzer : .apple
+    case .apple: return .apple
+    }
   }
   /// The Parakeet model to use: the one chosen in Settings, else the newest on this Mac.
   static var parakeetFolder: URL? {
@@ -23,10 +31,48 @@ enum SpeechEngine: String, CaseIterable, Sendable {
     }
     return Parakeet.installed().first
   }
+  /// How the saved engine hears: in stretches of speech, or nil for Apple's older recogniser,
+  /// which listens continuously.
+  static var pieces: SpeechModel? {
+    switch saved {
+    case .analyzer: .analyzer
+    case .parakeet: parakeetFolder.map(SpeechModel.parakeet)
+    case .apple: nil
+    }
+  }
   var title: String {
     switch self {
-    case .apple: "Apple speech recognition"
+    case .analyzer: "Apple’s transcriber (recommended)"
+    case .apple: "Apple’s older recogniser"
     case .parakeet: "Parakeet (on this Mac)"
+    }
+  }
+  /// Its short name, for messages.
+  var name: String {
+    switch self {
+    case .analyzer: "Apple’s transcriber"
+    case .apple: "Apple’s recogniser"
+    case .parakeet: "Parakeet"
+    }
+  }
+}
+
+/// A recogniser that transcribes whole stretches of speech, which the voice detector cuts.
+enum SpeechModel: Sendable, Equatable {
+  case analyzer
+  case parakeet(URL)
+
+  /// Gets it ready, so the first words aren't slow.
+  func load() async throws {
+    switch self {
+    case .analyzer: try await AppleTranscriber.shared.prepare()
+    case .parakeet(let folder): try await ParakeetService.shared.load(folder)
+    }
+  }
+  func text(_ samples: [Float]) async throws -> String {
+    switch self {
+    case .analyzer: try await AppleTranscriber.shared.text(samples)
+    case .parakeet(let folder): try await ParakeetService.shared.text(samples, folder: folder)
     }
   }
 }
@@ -242,7 +288,7 @@ struct HeardText {
   }
 }
 
-/// Parakeet's transcripts of one stretch of speech, piece by piece and in order, so a long one
+/// The transcripts of one stretch of speech, piece by piece and in order, so a long one
 /// is held whole however the pieces' work interleaves.
 @MainActor final class SpeechPieces {
   private var chain: Task<String, Never>?
@@ -259,13 +305,13 @@ struct HeardText {
   }
 
   /// Adds a piece; the task gives all the text so far, this piece included.
-  @discardableResult func add(_ samples: [Float], folder: URL) -> Task<String, Never> {
+  @discardableResult func add(_ samples: [Float], model: SpeechModel) -> Task<String, Never> {
     let previous = chain
     let current = generation
     let task = Task { @MainActor in
       let before = await previous?.value ?? ""
       var text = ""
-      do { text = try await ParakeetService.shared.text(samples, folder: folder) } catch {
+      do { text = try await model.text(samples) } catch {
         if current == self.generation { self.failure = error.localizedDescription }
       }
       let all = SpeechText.join(before, text)

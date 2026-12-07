@@ -22,15 +22,17 @@ enum UsRDriver {
       case .holo: "Fast"
       }
     }
-    /// What the owner calls it: the model it uses and its speed, such as “Holo Fast”, or
-    /// “qwen3.5-9b Fast” with another model chosen.
+    /// What the owner calls it: the model it uses and its speed, such as “Holo (Fast)”, or
+    /// “qwen3.5-9b (Fast)” with another model chosen.
     var title: String {
-      if let chosen, !matches(chosen) { return Self.short(chosen) + " " + speed }
+      if let chosen, !matches(chosen) { return Self.short(chosen) + " (\(speed))" }
       switch self {
-      case .mage: return "Mage Medium"
-      case .holo: return "Holo Fast"
+      case .mage: return "Mage (Medium)"
+      case .holo: return "Holo (Fast)"
       }
     }
+    /// The slot in Settings, whichever model fills it: “Fast executor” or “Medium executor”.
+    var slot: String { speed + " executor" }
     /// A model's name without its publisher, as in “qwen3.5-9b”.
     static func short(_ key: String) -> String { key.split(separator: "/").last.map(String.init) ?? key }
     /// The model in LM Studio EditR recommends for it.
@@ -55,6 +57,13 @@ enum UsRDriver {
     func pick(from models: [String]) -> String? {
       if let chosen, models.contains(chosen) { return chosen }
       return models.first(where: matches)
+    }
+    /// What it does, in a sentence.
+    var summary: String {
+      switch self {
+      case .mage: "Looks, thinks and plans small tasks itself, several seconds a step."
+      case .holo: "Does each step it's told, such as “click Send, then type hello”, in about half a second."
+      }
     }
     var detail: String {
       switch self {

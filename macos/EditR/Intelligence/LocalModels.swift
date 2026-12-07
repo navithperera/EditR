@@ -37,6 +37,8 @@ import Foundation
   @Published private(set) var models: [Model] = []
   /// Whether LM Studio's server answered the last time EditR asked.
   @Published private(set) var running = false
+  /// Whether EditR has asked LM Studio yet, so "not running" isn't shown before it answers.
+  @Published private(set) var checked = false
   @Published private(set) var busy: Set<String> = []
   /// Downloads in progress: source → fraction done, from 0 to 1.
   @Published private(set) var downloads: [String: Double] = [:]
@@ -74,6 +76,7 @@ import Foundation
     }
     var request = URLRequest(url: Self.api.appending(path: "models"))
     request.timeoutInterval = 3
+    defer { checked = true }
     guard let (data, _) = try? await URLSession.shared.data(for: request), let list = try? JSONDecoder().decode(List.self, from: data) else {
       running = false
       models = []

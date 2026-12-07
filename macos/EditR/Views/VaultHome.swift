@@ -239,7 +239,7 @@ struct VaultHome: View {
       }
       }.editrCanvas()
     }
-    // Once: offer to set up Holo Fast and Mage Medium, unless they already have models.
+    // Once: offer to set up Holo and Mage, unless they already have models.
     .task {
       guard !UserDefaults.standard.bool(forKey: ModelSetup.seenKey) else { return }
       let models = LocalModels.shared

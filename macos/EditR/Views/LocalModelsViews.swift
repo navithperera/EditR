@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings › Models: the models in LM Studio, which are loaded, loading and unloading them,
-/// which load when EditR opens, deleting one, and the models Holo Fast and Mage Medium use.
+/// which load when EditR opens, deleting one, and the models the Fast and Medium executors use.
 struct ModelsSettings: View {
   @ObservedObject private var models = LocalModels.shared
   @State private var atStartup = Set(LocalModels.atStartup)
@@ -12,7 +12,7 @@ struct ModelsSettings: View {
       Section {
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
       } footer: {
-        Text("Holo Fast and Mage Medium, the executors on this Mac, use models from LM Studio. Choose which in Settings › Computer Use.")
+        Text("The Fast and Medium executors on this Mac use models from LM Studio: Holo and Mage are recommended. Choose which in Settings › Computer Use.")
       }
       Section {
         if !models.running {
@@ -76,7 +76,7 @@ private struct ModelRow: View {
           Text(model.name)
           if model.vision { Image(systemName: "eye").foregroundStyle(.secondary).help("Reads pictures") }
           ForEach(UsRDriver.Local.allCases.filter { $0.pick(from: models.models.map(\.key)) == model.key }, id: \.self) {
-            Text($0.title).editrFont(.caption).padding(.horizontal, 6).padding(.vertical, 1)
+            Text($0.slot).editrFont(.caption).padding(.horizontal, 6).padding(.vertical, 1)
               .background(Capsule().fill(Color.orange.opacity(0.18)))
           }
         }
@@ -98,19 +98,21 @@ private struct ModelRow: View {
       } label: {
         Image(systemName: "ellipsis.circle")
       }
-      .menuStyle(.borderlessButton).fixedSize()
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
     .help(atStartup ? "Loads when EditR opens" : "")
   }
 }
 
-/// Holo Fast or Mage Medium: the model it uses, chosen from the vision models, and a way to get the
+/// The Fast or Medium executor: the model it uses, chosen from the vision models, and a way to get the
 /// recommended one.
 struct LookerRow: View {
   let local: UsRDriver.Local
   @ObservedObject private var models = LocalModels.shared
   @State private var chosen = ""
   var body: some View {
+    // Read so a new choice redraws the row.
+    let _ = chosen
     let keys = models.models.map(\.key)
     let current = local.pick(from: keys)
     VStack(alignment: .leading, spacing: 6) {
@@ -121,7 +123,7 @@ struct LookerRow: View {
         }
       } label: {
         VStack(alignment: .leading, spacing: 2) {
-          Text(local.title)
+          Text(local.slot)
           Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -129,7 +131,6 @@ struct LookerRow: View {
         DownloadButton(recommended: local.recommended)
       }
     }
-    .id(chosen)
   }
 }
 
@@ -152,7 +153,7 @@ struct DownloadButton: View {
   }
 }
 
-/// The setup screen: checks for Holo Fast's and Mage Medium's models, and offers to download the
+/// The setup screen: checks for the Fast and Medium executors' models, and offers to download the
 /// recommended ones or use models already downloaded. It can be skipped.
 struct ModelSetup: View {
   static let seenKey = "modelSetupSeen"
@@ -160,7 +161,9 @@ struct ModelSetup: View {
   @Environment(\.dismiss) private var dismiss
   @State private var chosen = ""
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    // Read so a new choice redraws the rows.
+    let _ = chosen
+    return VStack(alignment: .leading, spacing: 16) {
       Text("Set up Computer Use on this Mac").editrFont(.title2, weight: .semibold)
       Text("EditR can use your Mac with models that run on it, in LM Studio, so nothing leaves your Mac. Get one or both, or skip this and set them up later in Settings › Models.")
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -184,7 +187,6 @@ struct ModelSetup: View {
     }
     .padding(24).frame(width: 520)
     .task { await models.refresh() }
-    .id(chosen)
   }
 
   private func setupRow(_ local: UsRDriver.Local) -> some View {
@@ -195,7 +197,7 @@ struct ModelSetup: View {
       HStack(spacing: 8) {
         Image(systemName: current == nil ? "circle.dashed" : "checkmark.circle.fill")
           .foregroundStyle(current == nil ? Color.secondary : Color.green)
-        Text(local.title).editrFont(.headline)
+        Text(local.slot).editrFont(.headline)
         if let current { Text(models.model(current)?.name ?? current).foregroundStyle(.secondary) }
       }
       Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -13,8 +13,8 @@ enum SpeechPermission {
 
 /// Speech to text for MixR messages. It listens until switched off and keeps everything said,
 /// however long and however many pauses. It asks macOS for the microphone and speech permissions
-/// first, and recognises on this Mac: with Apple's recogniser when the language allows, or a
-/// Parakeet model already on the Mac when Settings chooses it.
+/// first, and recognises on this Mac: with Apple's transcriber, its older recogniser, or a
+/// Parakeet model already on the Mac, as Settings chooses.
 @MainActor final class Dictation: ObservableObject {
   @Published private(set) var listening = false
   /// What has been heard since listening started.
@@ -31,7 +31,7 @@ enum SpeechPermission {
   private var heard = HeardText()
   private var said = ""
 
-  // Parakeet.
+  // Apple's transcriber or Parakeet, a stretch of speech at a time.
   private var activity: VoiceActivity?
   private let pieces = SpeechPieces()
   private var transcribingPartial = false
@@ -60,12 +60,15 @@ enum SpeechPermission {
 
   func start() async {
     issue = ""
-    if SpeechEngine.saved == .parakeet, let folder = SpeechEngine.parakeetFolder {
-      await startParakeet(folder)
-      return
+    // Apple's recognisers need the speech permission; Parakeet doesn't.
+    if SpeechEngine.saved != .parakeet {
+      guard await SpeechPermission.request() == .authorized else {
+        issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
+        return
+      }
     }
-    guard await SpeechPermission.request() == .authorized else {
-      issue = "Allow speech recognition for EditR in System Settings › Privacy & Security."
+    if let model = SpeechEngine.pieces {
+      await startPieces(model)
       return
     }
     guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -134,15 +137,15 @@ enum SpeechPermission {
     nextRequest()
   }
 
-  // MARK: Parakeet
+  // MARK: Apple's transcriber or Parakeet
 
-  private func startParakeet(_ folder: URL) async {
+  private func startPieces(_ model: SpeechModel) async {
     guard await AVCaptureDevice.requestAccess(for: .audio) else {
       issue = "Allow the microphone for EditR in System Settings › Privacy & Security."
       return
     }
     let activity = VoiceActivity(pause: 0.8) { [weak self] event in
-      Task { @MainActor in self?.heard(event, folder: folder) }
+      Task { @MainActor in self?.heard(event, model: model) }
     }
     guard startMicrophone({ buffer in activity.process(buffer) }) else { return }
     self.activity = activity
@@ -150,10 +153,10 @@ enum SpeechPermission {
     text = ""
     listening = true
     // Loading takes a few seconds the first time; speech meanwhile is kept and transcribed after.
-    Task { try? await ParakeetService.shared.load(folder) }
+    Task { try? await model.load() }
   }
 
-  private func heard(_ event: VoiceActivity.Event, folder: URL) {
+  private func heard(_ event: VoiceActivity.Event, model: SpeechModel) {
     switch event {
     case .started:
       utterance += 1
@@ -162,16 +165,16 @@ enum SpeechPermission {
       transcribingPartial = true
       let current = utterance
       Task {
-        let partial = (try? await ParakeetService.shared.text(samples, folder: folder)) ?? ""
+        let partial = (try? await model.text(samples)) ?? ""
         transcribingPartial = false
         if listening, current == utterance, !partial.isEmpty { text = SpeechText.join(pieces.known, partial) }
       }
     case .segment(let samples), .ended(let samples):
       // Also the words still being said when the owner pressed stop.
-      let all = pieces.add(samples, folder: folder)
+      let all = pieces.add(samples, model: model)
       Task {
         text = await all.value
-        if let failure = pieces.failure { issue = "Parakeet couldn't transcribe: \(failure)" }
+        if let failure = pieces.failure { issue = "\(SpeechEngine.saved.name) couldn't transcribe: \(failure)" }
       }
     case .level: break
     }

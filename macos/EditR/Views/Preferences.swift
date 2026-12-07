@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// The sections of Settings, in sidebar order.
@@ -387,6 +388,7 @@ private struct ComputerUseSettings: View {
   /// Bumped when an executor changes, so the pickers read it again.
   @State private var changed = 0
   @ObservedObject private var usr = UsRSession.shared
+  @ObservedObject private var lmStudio = LocalModels.shared
   @State private var installed: Set<AICommand.Kind> = []
 
   // New chats: off, driven by the chat's AI, or the executor alone.
@@ -462,14 +464,17 @@ private struct ComputerUseSettings: View {
   }
 
   var body: some View {
-    Form {
+    // Read so a new choice redraws the pickers. An .id on a Form section instead makes macOS draw
+    // sections twice.
+    let _ = changed
+    return Form {
       Section {
         Picker(selection: Binding(get: { chatDriver }, set: { setChat(driver: $0, executor: chatExecutor) })) {
           Text("Off: chats don't use your Mac until you turn it on").tag(ChatDriver.off)
           Text("The chat's AI").tag(ChatDriver.ai)
           Text("None: the executor works alone").tag(ChatDriver.none).selectionDisabled(!chatExecutor.worksAlone)
         } label: {
-          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo Fast or Mage Medium.")
+          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo or Mage on this Mac.")
         }
         executorPicker(
           Binding(get: { chatExecutor }, set: { setChat(driver: chatDriver == .none && !$0.worksAlone ? .ai : chatDriver, executor: $0) }),
@@ -479,7 +484,6 @@ private struct ComputerUseSettings: View {
       } footer: {
         Text("The driver plans; the executor looks at the screen and clicks. You can change both in any chat's Computer Use menu.")
       }
-      .id(changed)
       Section {
         Picker(selection: Binding(get: { handsFreeChoice.isLocal ? nil : handsFreeChoice }, set: { setGoLive(driver: $0 ?? .local(UsRDriver.local), executor: goLiveExecutor) })) {
           ForEach(goLiveDrivers, id: \.self) { Text($0.name).tag(Optional($0)) }
@@ -492,14 +496,13 @@ private struct ComputerUseSettings: View {
           Binding(get: { goLiveExecutor }, set: { setGoLive(driver: handsFreeChoice, executor: $0) }),
           choices: executors(for: handsFreeChoice.isLocal ? .local(.holo) : handsFreeChoice))
         Toggle(isOn: $handsFreeBackground) {
-          titled("Work in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
+          titled("Go Live works in the background", "Off, it uses the full screen while you watch, with the bubble at the top of the screen. On, it works in one app's window and leaves your pointer alone.")
         }
       } header: {
         Text("Go Live, hands-free")
       } footer: {
         Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
-      .id(changed)
       Section {
         ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
           LookerRow(local: local)
@@ -507,7 +510,12 @@ private struct ComputerUseSettings: View {
       } header: {
         Text("Executors on this Mac")
       } footer: {
-        Text("The model each uses in LM Studio. Load, download and delete models in Settings › Models.")
+        if lmStudio.running || !lmStudio.checked {
+          Text("The model each uses in LM Studio. Load, download and delete models in Settings › Models.")
+        } else {
+          Text("LM Studio isn't answering, so EditR can't see its models. Open LM Studio and turn on its local server.")
+            .foregroundStyle(.orange)
+        }
       }
       Section {
         VStack(alignment: .leading, spacing: 6) {
@@ -581,7 +589,7 @@ private struct ComputerUseSettings: View {
 
 /// Speech recognition for Live voice and dictation, and how Live talks back.
 private struct VoiceSettings: View {
-  @AppStorage(SpeechEngine.key) private var engine = SpeechEngine.apple.rawValue
+  @AppStorage(SpeechEngine.key) private var engine = SpeechEngine.analyzer.rawValue
   @AppStorage(SpeechEngine.folderKey) private var folderPath = ""
   @AppStorage(LiveReplies.key) private var replies = LiveReplies.saved.rawValue
   @AppStorage(LiveBubble.key) private var showsBubble = true
@@ -593,12 +601,13 @@ private struct VoiceSettings: View {
     Form {
       Section {
         Picker(selection: $engine) {
+          Text(SpeechEngine.analyzer.title).tag(SpeechEngine.analyzer.rawValue).selectionDisabled(!AppleTranscriber.isAvailable)
           Text(SpeechEngine.apple.title).tag(SpeechEngine.apple.rawValue)
           Text(model.map { Parakeet.displayName($0) + " (on this Mac)" } ?? SpeechEngine.parakeet.title)
             .tag(SpeechEngine.parakeet.rawValue)
             .selectionDisabled(model == nil)
         } label: {
-          titled("Recognise speech with", "For Live voice and the microphone button. Both run on this Mac. Parakeet is usually more accurate with names and technical words, and works the same offline.")
+          titled("Recognise speech with", "For Live voice and the microphone button. All run on this Mac. Apple’s transcriber writes the most natural text, with punctuation and capitals, and is quick. Parakeet can be better with names and technical words.")
         }
         LabeledContent {
           Button("Choose Folder…") { choose() }
@@ -617,6 +626,7 @@ private struct VoiceSettings: View {
           Text("The first time after EditR opens, Parakeet takes a few seconds to load.")
         }
       }
+      ReplyVoiceSection()
       Section {
         Picker(selection: $replies) {
           ForEach(LiveReplies.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
@@ -657,6 +667,86 @@ private struct VoiceSettings: View {
     } else {
       problem = "That folder isn't a Parakeet Core ML model."
     }
+  }
+}
+
+/// The voice Live reads replies in: an Apple voice or a speech model on this Mac, with a sample.
+private struct ReplyVoiceSection: View {
+  @AppStorage(ReplyVoice.engineKey) private var engine = ReplyVoice.Engine.apple.rawValue
+  @AppStorage(ReplyVoice.voiceKey) private var voiceID = ""
+  @AppStorage(ReplyVoice.rateKey) private var rate = 1.0
+  @AppStorage(ReplyVoice.serverKey) private var server = ReplyVoice.defaultServer
+  @AppStorage(ReplyVoice.serverModelKey) private var serverModel = ReplyVoice.defaultServerModel
+  @AppStorage(ReplyVoice.serverVoiceKey) private var serverVoice = ReplyVoice.defaultServerVoice
+  @ObservedObject private var preview = VoicePreview.shared
+  @State private var voices: [AVSpeechSynthesisVoice] = []
+  var body: some View {
+    Section {
+      Picker(selection: $engine) {
+        ForEach(ReplyVoice.Engine.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+      } label: {
+        titled("Read replies with", "Apple voices are built in; Premium and Enhanced ones sound far more natural than the compact voices macOS starts with. A speech model such as Kokoro sounds most natural, served on this Mac.")
+      }
+      if engine == ReplyVoice.Engine.apple.rawValue {
+        Picker(selection: $voiceID) {
+          Text("The most natural installed" + (voices.first.map { " (\($0.name))" } ?? "")).tag("")
+          Divider()
+          ForEach(voices, id: \.identifier) { Text(ReplyVoice.label($0)).tag($0.identifier) }
+        } label: {
+          titled("Voice", "Premium voices first, then Enhanced, then compact.")
+        }
+        if AVSpeechSynthesizer.personalVoiceAuthorizationStatus == .notDetermined {
+          Button("Use My Personal Voice…", systemImage: "person.wave.2") {
+            Task {
+              await ReplyVoice.allowPersonalVoice()
+              voices = ReplyVoice.voices()
+            }
+          }
+        }
+        if voices.allSatisfy({ ReplyVoice.rank($0) == 3 }) {
+          LabeledContent {
+            Button("Get Voices…") { ReplyVoice.openVoiceDownloads() }
+          } label: {
+            titled("Only compact voices are installed", "They sound robotic. In System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, download a Premium voice such as Zoe or Ava, then come back.")
+          }
+        }
+      } else {
+        TextField("Address", text: $server, prompt: Text(ReplyVoice.defaultServer))
+        TextField("Model", text: $serverModel, prompt: Text(ReplyVoice.defaultServerModel))
+        TextField("Voice", text: $serverVoice, prompt: Text(ReplyVoice.defaultServerVoice))
+        if !ReplyVoice.Server.saved.isLocal {
+          Text("The address must be on this Mac (127.0.0.1 or localhost), so replies don’t leave it.").editrFont(.caption).foregroundStyle(.orange)
+        }
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text("Speed")
+          Slider(value: $rate, in: 0.8...1.3, step: 0.05) {
+            Text("Speed")
+          } minimumValueLabel: {
+            Image(systemName: "tortoise").help("Slower")
+          } maximumValueLabel: {
+            Image(systemName: "hare").help("Faster")
+          }
+          .labelsHidden()
+          Text(rate.formatted(.number.precision(.fractionLength(2))) + "×").monospacedDigit().foregroundStyle(.secondary)
+        }
+      }
+      HStack {
+        Button(preview.playing ? "Stop" : "Play a Sample", systemImage: preview.playing ? "stop.fill" : "play.fill") {
+          if preview.playing { preview.stop() } else { preview.play() }
+        }
+        if !preview.issue.isEmpty { Text(preview.issue).editrFont(.caption).foregroundStyle(.orange).lineLimit(2) }
+      }
+    } header: {
+      Text("Reply voice")
+    } footer: {
+      if engine == ReplyVoice.Engine.server.rawValue {
+        Text("Any server with an OpenAI-style /v1/audio/speech endpoint works, such as Kokoro-FastAPI or mlx-audio. If it doesn’t answer, an Apple voice reads the reply.")
+      }
+    }
+    .task { voices = ReplyVoice.voices() }
+    .onDisappear { preview.stop() }
   }
 }
 

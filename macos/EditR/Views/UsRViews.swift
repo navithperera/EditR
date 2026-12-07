@@ -381,7 +381,7 @@ private struct UsRBannerView: View {
       if session.crewActive > 1 { return session.worksInBackground ? "A crew is working in the background" : "A crew is taking turns on this Mac" }
       return session.worksInBackground ? "AI is working in the background" : "AI is using this Mac"
     }
-    if voice.loading { return "Loading Parakeet…" }
+    if voice.loading { return "Loading \(voice.engineInUse.name)…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
     return handsFree.on ? "Live with Computer Use" : "Live"
