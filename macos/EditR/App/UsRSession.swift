@@ -473,6 +473,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private var currentID: UUID?
   /// What found the next click's spot, for the diagnostics: tree, dock, text, holo, or the driver.
   private var clickSource = "driver"
+  /// The name the next click's control was found by, for pressing it through Accessibility.
+  private var pressKey: String?
   private var correction: String?
 
   /// Serialise replacements even across chat windows. A cancelled predecessor owns
@@ -1066,6 +1068,16 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           await UsRScreen.drag(from: point, to: end ?? point)
         case "scroll": UsRScreen.scroll(at: point, down: lines.down, right: lines.right)
         default:
+          // A control found by its exact name is pressed through Accessibility when it can be:
+          // instant, and immune to anything moving between finding and clicking.
+          if clickSource == "tree", count == 1, (action.button ?? "left") == "left", let key = pressKey,
+            UsRScreen.pressControl(at: point, named: key)
+          {
+            UsRDiagnostics.event(.click, currentID, detail: "source=tree pressed role=\(target.role)")
+            clickSource = "driver"
+            record("Pressed \(label)")
+            return "Pressed \(label)."
+          }
           let pressedAt = await UsRScreen.click(at: point, button: action.button ?? "left", count: count)
           // Numbers only: where it was found, the spot asked for, where the pointer was when the
           // button went down, the screenshot's size and the kind of control.
@@ -1435,6 +1447,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
             case .found(let found, let source):
               point = found
               clickSource = source ?? "model"
+              pressKey = UsRTree.key(for: target)
             case .missed(let why): return ended("Blocked. " + why)
             case .app(let name):
               guard step.kind == .click || step.kind == .open || step.kind == .doubleClick else {

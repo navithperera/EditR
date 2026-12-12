@@ -198,6 +198,37 @@ import UniformTypeIdentifiers
     return zip(one, two).filter { abs(Int($0) - Int($1)) > 16 }.count <= 6
   }
 
+  /// The kinds of control whose Accessibility press does what a click does. Fields, cells and text
+  /// aren't here: a click there places the caret or selects, which a press doesn't.
+  static let pressable: Set<String> = [
+    "AXButton", "AXLink", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox",
+    "AXRadioButton", "AXDisclosureTriangle", "AXTab",
+  ]
+
+  /// Presses the control named `key` that is on top at `point`, through Accessibility, as
+  /// VoiceOver would: nothing can move it between finding and pressing, and the pointer stays put.
+  /// The hit test finds what's actually visible there, so a covered control is never pressed.
+  /// Returns false, and does nothing, unless that control is pressable, named `key` and accepts it.
+  static func pressControl(at point: CGPoint, named key: String, in pid: pid_t? = nil) -> Bool {
+    let want = UsRTree.normalized(key)
+    guard !want.isEmpty, var element = element(at: point, in: pid) else { return false }
+    // The spot may be the label or icon inside the button: look a few levels up for the control.
+    for _ in 0..<4 {
+      if let role: String = attribute(element, kAXRoleAttribute), pressable.contains(role) {
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { (name: String) -> String? in attribute(element, name) }
+        var actions: CFArray?
+        guard names.contains(where: { UsRTree.normalized($0) == want }),
+          AXUIElementCopyActionNames(element, &actions) == .success,
+          (actions as? [String] ?? []).contains(kAXPressAction as String)
+        else { return false }
+        return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+      }
+      guard let parent: AXUIElement = attribute(element, kAXParentAttribute) else { return false }
+      element = parent
+    }
+    return false
+  }
+
   static func element(at point: CGPoint, in pid: pid_t? = nil) -> AXUIElement? {
     let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
     var element: AXUIElement?
