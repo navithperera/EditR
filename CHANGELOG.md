@@ -2,6 +2,7 @@
 
 ## 0.6.5
 
+- **The pointer lands where it's sent.** Moves after the first overshot in the direction of travel, so clicks fell left of targets to the left and right of targets to the right. EditR now places the pointer directly, checks it's there before clicking, and its mouse events carry no travel.
 - **Clicks land on the control.** After Holo picks a spot, EditR clicks the centre of the small button or link it's in, or of the one just beside it (within about 24 points, and clearly nearer than any other). Between two controls, or with nothing nearby, it keeps Holo's spot rather than guess.
 - **Holo Fast's left lean is corrected.** On 90 synthetic targets it landed about ten points left of controls on the left of the screen; that side is now shifted back, fading to nothing by the middle. The right side is left alone until there's enough evidence about it.
 

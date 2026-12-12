@@ -344,8 +344,32 @@ import UniformTypeIdentifiers
     }
   }
 
+  /// Puts the pointer exactly on `point`. A posted move alone also carries how far the pointer
+  /// travelled, and macOS could apply that on top of the position, so the pointer overshot in the
+  /// direction it moved: left past a target to its left, right past one to its right, exact only on
+  /// the first move. The pointer is placed directly instead, and the move apps see for hover
+  /// carries no travel.
   static func move(to point: CGPoint) {
-    post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+    CGWarpMouseCursorPosition(point)
+    // A warp briefly detaches the mouse from the pointer; join them again at once.
+    CGAssociateMouseAndMouseCursorPosition(1)
+    post(stationary(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)))
+  }
+
+  /// An event that says the pointer didn't travel, so nothing is added to its position.
+  private static func stationary(_ event: CGEvent?) -> CGEvent? {
+    event?.setIntegerValueField(.mouseEventDeltaX, value: 0)
+    event?.setIntegerValueField(.mouseEventDeltaY, value: 0)
+    return event
+  }
+
+  /// Where the pointer is now, in global points with the origin at the top left.
+  static var pointer: CGPoint? { CGEvent(source: nil)?.location }
+
+  /// Whether the pointer sits within a point of `target`.
+  static func pointerIsAt(_ target: CGPoint, now: CGPoint?) -> Bool {
+    guard let now else { return false }
+    return abs(now.x - target.x) <= 1 && abs(now.y - target.y) <= 1
   }
 
   static func click(at point: CGPoint, button: String = "left", count: Int = 1) async {
@@ -357,10 +381,15 @@ import UniformTypeIdentifiers
       }
     move(to: point)
     try? await Task.sleep(for: .milliseconds(60))
+    // The click goes where the pointer is: put it back if anything moved it meanwhile.
+    if !pointerIsAt(point, now: pointer) {
+      move(to: point)
+      try? await Task.sleep(for: .milliseconds(30))
+    }
     for n in 1...max(1, min(count, 3)) {
       guard !Task.isCancelled else { return }
       for type in [down, up] {
-        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
+        let event = stationary(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which))
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
         post(event)
         // Some apps miss a press and release that arrive together.
@@ -371,7 +400,8 @@ import UniformTypeIdentifiers
 
   static func drag(from start: CGPoint, to end: CGPoint) async {
     move(to: start)
-    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
+    try? await Task.sleep(for: .milliseconds(30))
+    post(stationary(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)))
     for step in 1...12 {
       let t = Double(step) / 12
       let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)

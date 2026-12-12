@@ -1429,6 +1429,8 @@ extension SwiftRegressions {
     precondition(UsRDriver.steps(in: "Type “missing").first?.kind == .unsupported)
     precondition(UsRDriver.holoPoint(#"{"x":true,"y":300}"#) == nil)
     precondition(UsRDriver.holoPoint(#"{"x":132, 207}"#) == [132, 207], "Holo Fast's usual shape")
+    precondition(UsRScreen.pointerIsAt(CGPoint(x: 10, y: 10), now: CGPoint(x: 10.6, y: 9.5)))
+    precondition(!UsRScreen.pointerIsAt(CGPoint(x: 10, y: 10), now: CGPoint(x: 22, y: 10)) && !UsRScreen.pointerIsAt(.zero, now: nil))
     // Holo Fast's left lean comes out of x; y is kept.
     precondition(abs(UsRDriver.holoFastCorrected([100, 400])[0] - 113.9) < 0.1 && UsRDriver.holoFastCorrected([100, 400])[1] == 400)
     precondition(UsRDriver.holoFastCorrected([1000, 5]) == [1000, 5] && UsRDriver.holoFastCorrected([600, 5]) == [600, 5])
