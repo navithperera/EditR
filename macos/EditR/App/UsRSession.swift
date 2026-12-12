@@ -878,6 +878,35 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     return worksInBackground ? "Opened \(name). You're working in its window in the background." : "Opened \(name)."
   }
 
+  /// Opens a web address in the browser the task is working in (the app an earlier step opened,
+  /// such as Firefox), or else in the default browser. Typing into the address bar would need a
+  /// focused field and a correct click; handing the address to the browser needs neither.
+  private func visit(_ address: String) async throws -> String {
+    guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+      throw UsRScreen.Failure(message: "“\(address)” isn't a web address.")
+    }
+    let working = lane.workApp.flatMap(NSRunningApplication.init(processIdentifier:))
+    let handlers = Set(NSWorkspace.shared.urlsForApplications(toOpen: url).compactMap { Bundle(url: $0)?.bundleIdentifier })
+    let browser: (bundle: String, url: URL, name: String)? = {
+      if let working, let bundle = working.bundleIdentifier, handlers.contains(bundle), let at = working.bundleURL {
+        return (bundle, at, working.localizedName ?? bundle)
+      }
+      guard let at = NSWorkspace.shared.urlForApplication(toOpen: url), let bundle = Bundle(url: at)?.bundleIdentifier else { return nil }
+      return (bundle, at, FileManager.default.displayName(atPath: at.path).replacingOccurrences(of: ".app", with: ""))
+    }()
+    guard let browser else { throw UsRScreen.Failure(message: "No browser on this Mac opens \(address).") }
+    try await allow(UsRGuard.Target(bundleID: browser.bundle, appName: browser.name), needs: .click, step: "Open \(address) in \(browser.name)")
+    try checkStopped()
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = !worksInBackground
+    let app = try await NSWorkspace.shared.open([url], withApplicationAt: browser.url, configuration: configuration)
+    lane.workApp = app.processIdentifier
+    // Pages take a moment; the next step looks again before it acts.
+    try? await Task.sleep(for: .milliseconds(1500))
+    record("Opened \(url.host ?? address) in \(browser.name)")
+    return "Opened \(url.host ?? address) in \(browser.name)."
+  }
+
   /// A screenshot, once the owner has let AIs see the screen: the screen with EditR out of the
   /// way, or in the background the window of the app the AI works in.
   private func look(maxSide: Int = 1280) async throws -> UsRScreen.Shot {
@@ -1336,6 +1365,23 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           guard found else { return ended("Blocked. Couldn't see the label “\(label)”.") }
           done.append("Found “\(label)”.")
           continue
+        case .search:
+          // Only a browser's address bar searches; elsewhere ⌘L means something else.
+          let pid = worksInBackground ? lane.workApp : frontApp()
+          let app = pid.flatMap(NSRunningApplication.init(processIdentifier:))
+          let browsers = Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).compactMap { Bundle(url: $0)?.bundleIdentifier })
+          guard let bundle = app?.bundleIdentifier, browsers.contains(bundle), !(step.text ?? "").isEmpty else {
+            return ended("Blocked. Searching needs a browser in front. Say “Open Firefox” first.")
+          }
+          steps.insert(contentsOf: [
+            .init(kind: .keys, keys: ["cmd", "l"]), .init(kind: .type, text: step.text ?? ""), .init(kind: .keys, keys: ["return"]),
+          ], at: steps.startIndex)
+          continue
+        case .visit:
+          done.append(try await visit(step.text ?? ""))
+          await settle()
+          verified = false
+          continue
         case .open:
           if let app = step.target, UsRScreen.appURL(named: app) != nil {
             done.append(try await openApp(app))
@@ -1353,6 +1399,12 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
             switch try await locate(target, check: step.kind != .scroll, shot: shot, model: model) {
             case .found(let found, _): point = found
             case .missed(let why): return ended("Blocked. " + why)
+            case .app(let name):
+              guard step.kind == .click || step.kind == .open || step.kind == .doubleClick else {
+                return ended("Blocked. Couldn't see “\(name)” on the screen.")
+              }
+              steps.insert(.init(kind: .open, target: name), at: steps.startIndex)
+              continue
             }
           }
           try checkStopped()
@@ -1441,6 +1493,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private enum Located {
     case found(CGPoint, String?)
     case missed(String)
+    /// No control on the screen has the name, but an app does: "Click Firefox" opens Firefox.
+    case app(String)
   }
 
   /// A conflicting control name vetoes even two identical predictions.
@@ -1450,7 +1504,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     let screenPid = worksInBackground ? lane.workApp : nil
     if check, !key.isEmpty, let pid, !target.lowercased().contains(" in ") {
       let bounds = shot.bounds
+      // The app's own menu (the bold one named after it) isn't what "Click Firefox" means.
+      let appName = NSRunningApplication(processIdentifier: pid)?.localizedName.map(UsRTree.normalized)
       let candidates = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
+        .filter { !($0.role == "AXMenuBarItem" && $0.names.contains { UsRTree.normalized($0) == appName }) }
       try checkStopped()
       if let point = UsRTree.pick(candidates, key: key),
         let name = UsRScreen.ownName(at: point, in: screenPid), UsRTree.agrees(name: name, with: key)
@@ -1461,6 +1518,13 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       if UsRTree.ambiguous(candidates, key: key) {
         return .missed("Multiple controls named “\(key)”. Specify the location.")
       }
+    }
+    // The Dock's icons show no text, so neither the app's tree nor OCR finds "Click Firefox".
+    if check, !worksInBackground, !key.isEmpty, !target.lowercased().contains(" in ") {
+      let bounds = shot.bounds
+      let dock = await Task.detached(priority: .userInitiated) { UsRTree.dockItems(within: bounds) }.value
+      try checkStopped()
+      if let point = UsRTree.pick(dock, key: key) { return .found(point, nil) }
     }
     var labels: [UsRTree.Candidate] = []
     if check, key.count > 1, !target.lowercased().contains(" in ") {
@@ -1477,6 +1541,9 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
         return .found(point, nil)
       }
     }
+    // Nothing visible has the name, but an app on this Mac does: open it rather than ask a
+    // small model to guess where an unlabelled icon is.
+    if check, !worksInBackground, UsRScreen.appURL(named: key) != nil { return .app(key) }
     func agrees(_ name: String?, at point: CGPoint) -> Bool {
       UsRTree.agrees(name: name, with: key) && !UsRTree.contradicts(key, at: point, labels: labels)
     }
@@ -1496,13 +1563,21 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     }
     guard check, !key.isEmpty else { return .found(first, nil) }
     let named = UsRScreen.controlName(at: first, in: screenPid)
-    if agrees(named, at: first) { return .found(first, nil) }
-    // A control titled something else: look again, closer, at full size.
+    let confirmed = named.map { !UsRTree.normalized($0).isEmpty } ?? false
+    if confirmed, agrees(named, at: first) { return .found(first, nil) }
+    // A control titled something else, or one with no name to check: look again, closer, at full
+    // size. On a whole screen Holo Fast lands about one button-height high; a crop gives it the
+    // detail to correct that, and an unnamed spot is never clicked on one glance alone.
     UsRDiagnostics.event(.retry, currentID)
     let full = try await look(maxSide: 4096)
     guard full.bounds == shot.bounds,
       let crop = UsRScreen.crop(full, around: first), let second = try await ask(crop, using: model) else {
+      if !confirmed, agrees(named, at: first) { return .found(first, nil) }
       return .missed("Couldn't find “\(target)”: where it looked is “\(named ?? "")”. Say what it's called on the screen.")
+    }
+    if !confirmed, hypot(second.x - first.x, second.y - first.y) > 200 {
+      // The two looks disagree about an unnamed spot: a guess either way could be a misclick.
+      return .missed("Couldn't find “\(target)” for sure. Say what it's called on the screen, or where it is.")
     }
     let secondName = UsRScreen.controlName(at: second, in: screenPid)
     if let secondName, agrees(secondName, at: second) { return .found(second, nil) }

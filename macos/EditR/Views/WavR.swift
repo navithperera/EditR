@@ -679,7 +679,9 @@ import SwiftUI
       parts.append("_The rest of this reply was left out: it was longer than a chat shows._")
     }
     for part in parts { append(sender: sender, message: part, kind: kind, quiet: quiet) }
-    if kind != .owner { LiveVoice.shared.replied(self, sender: sender, message: message, named: members.count > 1) }
+    if kind != .owner {
+      LiveVoice.shared.replied(self, sender: sender, message: message, named: members.count > 1, voiced: kind != .onDevice)
+    }
     return sequence
   }
   private func append(

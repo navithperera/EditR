@@ -349,11 +349,15 @@ enum UsRDriver {
 
   // MARK: Holo
 
-  /// What Holo is asked to find a step's spot: the wording that found the right spot on 18 of 20
-  /// Mac screenshots. Holo is a finder, not a planner: given a task it copies examples and calls
-  /// it done too early, so EditR reads each step's action itself and asks Holo only where.
+  /// What Holo is asked to find a step's spot: H Company's own localisation wording. On the three
+  /// synthetic Downloads screens (12 December 2026) Holo 3.1 0.8B answered it with valid JSON every
+  /// time, where the earlier "Where should I click to…" wording dropped the "y" key on half of them.
+  /// Holo is a finder, not a planner: EditR reads each step's action itself and asks Holo only where.
   static func holoWhere(_ step: String) -> String {
-    "Where should I click to: \(step)? Answer only with JSON {\"x\": int, \"y\": int} using coordinates normalized to 0-1000."
+    "Localize an element on the GUI image according to the provided target and output a click position.\n"
+      + " * You must output a valid JSON following the format: {\"x\": int, \"y\": int}\n"
+      + " * The coordinates must be normalized between 0 and 1000.\n"
+      + " Your target is: \(step)"
   }
   /// The point in Holo's answer, in 0–1000 coordinates.
   static func holoPoint(_ reply: String) -> [Double]? {
@@ -384,7 +388,7 @@ enum UsRDriver {
   /// One step said in words, as Quick does it: an action EditR reads from the words, and what to
   /// find on the screen for it.
   struct Step: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, wait, waitFor, scrollUntil, unsupported }
+    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, visit, search, wait, waitFor, scrollUntil, unsupported }
     var kind: Kind
     /// What to find on the screen: the step's own words, for Holo.
     var target: String?
@@ -433,8 +437,10 @@ enum UsRDriver {
           if c == end && !(c == "'" && rest.dropFirst().first?.isLetter == true) { quote = nil }
         } else if let end = quotes[c], part.last?.isLetter != true {
           quote = end
-        } else if c == ";" || c == "," || c.isWhitespace {
-          if let split = rest.prefixMatch(of: /^(?:;|[,\s]+\s*(?:and\s+then\b|then\b|and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap|wait)\b)))\s*/.ignoresCase()) {
+        } else if c == ";" || c == "," || c == "." || c.isWhitespace {
+          // "Open Firefox, go to x.com and scroll down. Then click Sign in": a comma, a full stop
+          // or "and" before an action word starts a new step; "x.com" has no space after its dot.
+          if let split = rest.prefixMatch(of: /^(?:;|[,.\s]+\s*(?:and\s+)?then\b\s*,?|[,.]\s*(?:after\s+that|next|finally)\b\s*,?|,\s*(?:and\s+)?(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b)|\.\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b)|\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b))\s*/.ignoresCase()) {
             flush()
             rest = rest[split.range.upperBound...]
             continue
@@ -449,8 +455,23 @@ enum UsRDriver {
     return result
   }
 
+  /// A web address in what was said, with https:// added when it has none: "X.com" or
+  /// "https://example.org/a?b". Nil for anything that isn't one, such as "Safari" or "Notes.app".
+  static func webAddress(_ text: String) -> String? {
+    let word = text.trimmingCharacters(in: CharacterSet(charactersIn: " .")).replacing(/^the\s+(?:website|site|page)\s+/.ignoresCase(), with: "")
+    guard !word.contains(" "), !word.lowercased().hasSuffix(".app") else { return nil }
+    if word.lowercased().contains(/^https?:\/\/[^\s\/]+\.[^\s]+$/) { return word }
+    guard word.lowercased().contains(/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[\/?#].*)?$/) else { return nil }
+    return "https://" + word
+  }
+
   /// One step: typing into a named field clicks it first.
-  static func step(_ said: String) -> [Step] {
+  static func step(_ raw: String) -> [Step] {
+    // "Can you scroll down please?" is "scroll down": politeness and a final ? or ! say nothing.
+    var said = raw.replacing(/^(?:please|(?:can|could|would)\s+you(?:\s+please)?|now|and)\s+/.ignoresCase(), with: "")
+      .replacing(/(?:\s*,?\s+please)?\s*[?!]+$/.ignoresCase(), with: "")
+      .trimmingCharacters(in: .whitespaces)
+    if said.isEmpty { said = raw }
     let lower = said.lowercased()
     func after(_ prefixes: [String]) -> String? {
       for prefix in prefixes where lower.hasPrefix(prefix) {
@@ -503,18 +524,48 @@ enum UsRDriver {
       if rest.lowercased().hasSuffix(" button") { return [Step(kind: .click, target: said)] }
       return [Step(kind: .unsupported, target: said)]
     }
+    // "Scroll to the bottom", "go to the top of the page": the keys every Mac app takes for it.
+    if let match = lower.wholeMatch(of: /(?:scroll|go|jump|move)\s+(?:all\s+the\s+way\s+)?(?:to\s+)?(?:the\s+)?(top|bottom|end|start)(?:\s+of\s+(?:the|this)\s+(?:page|list|document))?\.?/) {
+      return [Step(kind: .keys, keys: ["cmd", ["top", "start"].contains(match.1) ? "up" : "down"])]
+    }
+    // "Search for cats" in the browser in front: its own search, from the address bar.
+    if let match = said.wholeMatch(of: /(?:search|google|look\s+up)\s+(?:for\s+)?(.+?)\.?/.ignoresCase()) {
+      var text = String(match.1)
+      let pairs: [Character: Character] = ["\"": "\"", "“": "”", "‘": "’", "'": "'"]
+      if let first = text.first, let end = pairs[first], text.count > 1, text.last == end {
+        text = String(text.dropFirst().dropLast())
+      }
+      return [Step(kind: .search, text: text)]
+    }
     if let match = said.firstMatch(of: /^scroll(?: (up|down))? until (.+)$/.ignoresCase()) {
       return [Step(kind: .scrollUntil, target: String(match.2), up: match.1?.lowercased() == "up")]
     }
-    if let rest = after(["scroll "]) {
-      guard rest.lowercased().contains(/^(?:up|down)(?:\s+(?:in|on|over)\s+.+)?\.?$/) else {
+    // "Scroll" alone scrolls down, as it always did; "a bit" or "more" changes nothing.
+    if let rest = after(["scroll "]) ?? (lower.contains(/^scroll[.!]?$/) ? "" : nil) {
+      let plain = rest.lowercased().replacing(/\s+(?:a\s+(?:bit|little)|a\s+lot|more|again|please)\b/, with: "")
+        .trimmingCharacters(in: CharacterSet(charactersIn: " .!"))
+      guard plain.isEmpty || plain.contains(/^(?:up|down)(?:\s+(?:in|on|over)\s+.+)?$/) else {
         return [Step(kind: .unsupported, target: said)]
       }
-      let up = rest.lowercased().hasPrefix("up")
-      let place = rest.firstMatch(of: /^(?:up|down)\s+(?:in|on|over)\s+(.+)$/.ignoresCase()).map { "scroll in " + $0.1 }
+      let up = plain.hasPrefix("up")
+      let place = plain.firstMatch(of: /^(?:up|down)\s+(?:in|on|over)\s+(.+)$/).map { "scroll in " + $0.1 }
       return [Step(kind: .scroll, target: place, up: up)]
     }
-    if let app = after(["open ", "launch ", "start "]), !app.isEmpty { return [Step(kind: .open, target: app)] }
+    // A web address: "open x.com", "go to https://example.org/news", "visit apple.com".
+    if let rest = after(["open ", "go to ", "visit ", "navigate to ", "browse to ", "load "]),
+      let address = webAddress(rest) { return [Step(kind: .visit, text: address)] }
+    // Browser and window keys people say as words.
+    let named: [String: [String]] = [
+      "go back": ["cmd", "["], "back": ["cmd", "["], "go forward": ["cmd", "]"], "forward": ["cmd", "]"],
+      "refresh": ["cmd", "r"], "reload": ["cmd", "r"], "refresh the page": ["cmd", "r"], "reload the page": ["cmd", "r"],
+      "new tab": ["cmd", "t"], "open a new tab": ["cmd", "t"], "open new tab": ["cmd", "t"],
+      "close tab": ["cmd", "w"], "close the tab": ["cmd", "w"], "close this tab": ["cmd", "w"],
+      "select all": ["cmd", "a"], "copy": ["cmd", "c"], "paste": ["cmd", "v"], "undo": ["cmd", "z"],
+    ]
+    if let keys = named[lower.trimmingCharacters(in: CharacterSet(charactersIn: " ."))] { return [Step(kind: .keys, keys: keys)] }
+    if let app = after(["open ", "launch ", "start ", "switch to ", "go to "]), !app.isEmpty {
+      return [Step(kind: .open, target: app.replacing(/^the\s+|\s+app$|\.$/.ignoresCase(), with: ""))]
+    }
     if after(["click ", "select ", "choose ", "check ", "tap "]) != nil {
       return [Step(kind: .click, target: said)]
     }

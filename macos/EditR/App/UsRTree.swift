@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Foundation
 
@@ -20,7 +21,7 @@ enum UsRTree {
   /// The words of a name in a step: “click the Search field in the toolbar” is “search”. Empty
   /// when the step names nothing (“the first one”).
   static func key(for step: String) -> String {
-    var text = " " + step.lowercased() + " "
+    var text = " " + step.lowercased().replacing(/^\s*(?:double[- ]click|right[- ]click|click|tap|press|select|choose)\s+on\s+/, with: "") + " "
     for place in places {
       if let range = text.range(of: place) { text = String(text[..<range.lowerBound]) + " " }
     }
@@ -70,14 +71,14 @@ enum UsRTree {
   }
 
   /// The kinds of control a step can name.
-  private static let roles: Set<String> = [
+  static let controlRoles: Set<String> = [
     "AXButton", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox", "AXTextField",
     "AXTextArea", "AXComboBox", "AXLink", "AXCell", "AXStaticText", "AXDisclosureTriangle", "AXImage", "AXTab",
   ]
 
   /// The controls in an app's windows and menu bar that are on `within`, reading no more than
   /// `limit` of them or for `seconds`.
-  static func candidates(in pid: pid_t, within: CGRect, limit: Int = 1500, seconds: Double = 0.8) -> [Candidate] {
+  static func candidates(in pid: pid_t, within: CGRect, limit: Int = 1500, seconds: Double = 0.8, roles: Set<String> = controlRoles) -> [Candidate] {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.25)
     func read<T>(_ element: AXUIElement, _ name: String) -> T? {
@@ -85,7 +86,9 @@ enum UsRTree {
       guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
       return value as? T
     }
+    // The Dock keeps its icons in a list under the app, not in windows.
     var queue: [AXUIElement] = (read(app, kAXWindowsAttribute) as [AXUIElement]?) ?? []
+    if queue.isEmpty, let children: [AXUIElement] = read(app, kAXChildrenAttribute) { queue = children }
     if let menuBar: AXUIElement = read(app, kAXMenuBarAttribute) { queue.append(menuBar) }
     let deadline = Date.now.addingTimeInterval(seconds)
     var found: [Candidate] = []
@@ -114,6 +117,13 @@ enum UsRTree {
       if !names.isEmpty { found.append(Candidate(names: names, role: role, frame: frame)) }
     }
     return found
+  }
+
+  /// The Dock's icons, named as the Dock names them. “Click Firefox” means the Dock icon when the
+  /// app in front has no control called Firefox; Dock icons show no text, so OCR can't find them.
+  static func dockItems(within: CGRect) -> [Candidate] {
+    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return [] }
+    return candidates(in: dock.processIdentifier, within: within, limit: 400, roles: ["AXDockItem"])
   }
 
   /// An OCR label may be a child of a button. An explicit conflicting title always wins.
