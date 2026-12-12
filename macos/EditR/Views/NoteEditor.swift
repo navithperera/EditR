@@ -167,7 +167,7 @@ struct NoteEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text(note.title).editrFont(.title2)
+        Text(note.title).editrFont(.title2, weight: .semibold).lineLimit(2).help(note.title)
         Spacer()
         Menu {
           Button("Rename…", systemImage: "pencil") { brain.sheet = .rename }
@@ -175,13 +175,14 @@ struct NoteEditor: View {
           Button("Move to Trash…", systemImage: "trash", role: .destructive) { delete = true }
         } label: {
           Image(systemName: "ellipsis.circle")
-        }.help("Rename, reorganize or delete this note")
+        }.accessibilityLabel("Note actions").help("Rename, reorganize or delete this note")
       }
-      DisclosureGroup("Details", isExpanded: $expanded) {
-        HStack {
-          ForEach(
-            [doc.meta.status, doc.meta.confidence] + doc.meta.tags + doc.meta.sources, id: \.self
-          ) { Text($0).editrFont(.caption).editrChip() }
+      if !inspector {
+        let details = ([doc.meta.status, doc.meta.confidence] + doc.meta.tags + doc.meta.sources).filter { !$0.isEmpty }
+        if !details.isEmpty {
+          DisclosureGroup("Details", isExpanded: $expanded) {
+            Text(details.joined(separator: " · ")).editrFont(.callout).textSelection(.enabled)
+          }
         }
       }
       HStack {
@@ -239,9 +240,9 @@ struct NoteEditor: View {
               }
             }.id(doc.loaded)
             Divider()
-            Text("Linked from").editrFont(.headline)
+            if !doc.backlinks.isEmpty { Text("Linked from").editrFont(.headline) }
             ForEach(doc.backlinks) { n in Button(n.title) { brain.openNote(n.path) } }
-            Text("Earlier versions").editrFont(.headline)
+            if !doc.history.isEmpty { Text("Earlier versions").editrFont(.headline) }
             ForEach(doc.history) { r in
               Menu(r.message) {
                 Text(r.timestamp)
@@ -302,13 +303,14 @@ private struct MetaForm: View {
     }
   }
 }
-private struct MarkdownInput: NSViewRepresentable {
+struct MarkdownInput: NSViewRepresentable {
   @Binding var value: String
   let size: Double
   let monospaced: Bool
   final class Coordinator: NSObject, NSTextViewDelegate {
     var parent: MarkdownInput
     var theme = Theme()
+    var styled = false
     init(_ p: MarkdownInput) { parent = p }
     func textDidChange(_ n: Notification) {
       guard let t = n.object as? NSTextView else { return }
@@ -324,16 +326,23 @@ private struct MarkdownInput: NSViewRepresentable {
     t.isAutomaticQuoteSubstitutionEnabled = false
     t.isAutomaticDashSubstitutionEnabled = false
     t.allowsUndo = true
-    t.textContainerInset = NSSize(width: 8, height: 8)
+    t.textContainerInset = NSSize(width: 12, height: 12)
+    t.setAccessibilityLabel("Markdown note")
     t.delegate = context.coordinator
     return scroll
   }
   func updateNSView(_ scroll: NSScrollView, context: Context) {
-    context.coordinator.parent = self
+    let coordinator = context.coordinator
     let theme = context.environment.theme
-    context.coordinator.theme = theme
+    let restyle = !coordinator.styled || coordinator.theme != theme
+      || coordinator.parent.size != size || coordinator.parent.monospaced != monospaced
+    coordinator.parent = self
     guard let t = scroll.documentView as? NSTextView else { return }
-    if t.string != value { t.string = value }
+    let changed = t.string != value
+    guard changed || restyle else { return }
+    if changed { t.string = value }
+    coordinator.theme = theme
+    coordinator.styled = true
     // Folio and Bloom draw the page in their own paper and ink.
     t.drawsBackground = true
     t.backgroundColor = theme.isNative ? .textBackgroundColor : NSColor(theme.paper)
@@ -344,11 +353,10 @@ private struct MarkdownInput: NSViewRepresentable {
   func style(_ t: NSTextView, _ theme: Theme) {
     guard let store = t.textStorage else { return }
     let range = NSRange(location: 0, length: store.length)
-    let font: NSFont =
-      theme.isNative
-      ? (monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size))
-      : NSFont(name: monospaced ? "JetBrains Mono" : "Plus Jakarta Sans", size: size) ?? .systemFont(ofSize: size)
+    // The user's editor preference owns line metrics, including while switching style.
+    let font: NSFont = monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)
     let ink: NSColor = theme.isNative ? .textColor : NSColor(theme.text)
+    if store.length == 0 { t.typingAttributes = [.font: font, .foregroundColor: ink] }
     store.beginEditing()
     store.addAttributes([.font: font, .foregroundColor: ink], range: range)
     for (pattern, color) in [
@@ -374,9 +382,7 @@ private struct MarkdownPreview: View {
           let clean =
             isTitle
             ? String(line.drop(while: { $0 == "#" })).trimmingCharacters(in: .whitespaces) : line
-          Text((try? AttributedString(markdown: linked(clean))) ?? AttributedString(clean)).font(
-            isTitle ? .headline : .body
-          ).textSelection(.enabled)
+          Text((try? AttributedString(markdown: linked(clean))) ?? AttributedString(clean)).editrFont(isTitle ? .title3 : .body).textSelection(.enabled)
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding()
     }.environment(

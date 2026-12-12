@@ -3,6 +3,7 @@ import SwiftUI
 /// Reorganize chosen memories with an AI, following the owner's instruction. Nothing is written
 /// until the owner applies the preview, and a backup undoes it for a day.
 struct ReorganizeSheet: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @EnvironmentObject private var brain: Brain
   @ObservedObject var session: ReorganizeSession
   @StateObject private var dictation = Dictation()
@@ -17,7 +18,7 @@ struct ReorganizeSheet: View {
         Image(systemName: "wand.and.sparkles").editrFont(.title2).foregroundStyle(.tint)
         VStack(alignment: .leading, spacing: 2) {
           Text("Reorganize with AI").editrFont(.title2, weight: .semibold)
-          Text("Choose memories, say how to reorganize them, and check the result before it's saved.")
+          Text("Choose notes and describe the changes. You’ll review them before saving.")
             .editrFont(.callout).foregroundStyle(.secondary)
         }
       }.padding(20)
@@ -145,7 +146,7 @@ struct ReorganizeSheet: View {
       Button("More", systemImage: "slider.horizontal.3") { showMore.toggle() }
         .help("Choose which AI reorganizes, its model and effort, or the MixR council")
         .popover(isPresented: $showMore, arrowEdge: .bottom) {
-          ReorganizeAIPicker(session: session, mixr: brain.mixr).frame(width: 340)
+          ReorganizeAIPicker(session: session, mixr: brain.mixr).frame(width: 340).editrCanvas()
         }
     }
   }
@@ -190,7 +191,7 @@ struct ReorganizeSheet: View {
 
   private func working(_ since: Date) -> some View {
     VStack(spacing: 14) {
-      MixRMark(active: true, reduced: false).frame(width: 64, height: 64)
+      MixRMark(active: true, reduced: reduced).frame(width: 36, height: 36)
       Text("\(session.choice?.name ?? "The AI") is reorganizing \(session.selected.count) \(session.selected.count == 1 ? "note" : "notes")…")
         .editrFont(.headline)
       TimelineView(.periodic(from: since, by: 1)) { context in

@@ -59,7 +59,7 @@ struct NameSheet: View {
             brain.change(["notes", "create", "--path", p, "--title", title]) { brain.openNote(p) }
           }
         }
-        .keyboardShortcut(.defaultAction)
+        .editrButton(.primary).keyboardShortcut(.defaultAction)
         .disabled(!path.hasSuffix(".md") || (!rename && title.trimmingCharacters(in: .whitespaces).isEmpty))
       }.padding([.horizontal, .bottom], 20)
     }
@@ -223,53 +223,56 @@ struct SearchPalette: View {
   @State private var query = ""
   @State private var search = ViewResult<[EditrEngineClient.Hit]>()
   @FocusState private var focused: Bool
+  @State private var failure = ""
+  private var changeMode: String {
+    brain.mode == "direct" ? "Require approval for AI changes" : "Apply AI changes without approval"
+  }
+  private var commands: [String] {
+    ["New Note", "Import AI Memories", "Open Memory Folder…", "Open Settings", changeMode]
+      .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query)
+        || ($0 == changeMode && "Switch Mode".localizedCaseInsensitiveContains(query))
+        || ($0 == "Import AI Memories" && "Paste Dump".localizedCaseInsensitiveContains(query))
+        || ($0 == "Open Memory Folder…" && "Switch Vault".localizedCaseInsensitiveContains(query)) }
+  }
   var body: some View {
-    VStack(alignment: .leading) {
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Image(systemName: "magnifyingglass")
-        TextField("Search memories or commands", text: $query).focused($focused).textFieldStyle(
-          .plain)
-        Button("Done") { brain.sheet = nil }
-      }.padding(10).glassEffect()
-      if let hits = search.result(for: query), !hits.isEmpty {
-        ScrollView {
-          VStack(alignment: .leading) {
+        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        TextField("Search memories or commands", text: $query)
+          .focused($focused).textFieldStyle(.plain)
+        Button("Done") { brain.sheet = nil }.keyboardShortcut(.cancelAction)
+      }.padding(10).editrField()
+      if !failure.isEmpty {
+        Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+      } else if !query.isEmpty && search.result(for: query) == nil {
+        ProgressView("Searching…").controlSize(.small)
+      }
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 6) {
+          if let hits = search.result(for: query), !query.isEmpty {
+            if hits.isEmpty {
+              Text("No matching memories").foregroundStyle(.secondary)
+            }
             ForEach(hits) { h in
-              Button {
-                brain.openNote(h.path)
-              } label: {
-                VStack(alignment: .leading) {
+              Button { brain.openNote(h.path) } label: {
+                VStack(alignment: .leading, spacing: 3) {
                   Text(h.heading.map { $0.isEmpty ? h.title : "\(h.title) › \($0)" } ?? h.title)
-                  Text(h.snippet).editrFont(.caption).foregroundStyle(.secondary)
-                }
+                    .editrFont(.headline)
+                  Text(h.snippet).editrFont(.callout).foregroundStyle(.secondary).lineLimit(3)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
               }.buttonStyle(.plain).padding(4)
             }
           }
-        }
-      }
-      ForEach(
-        ["New Note", "Switch Mode", "Paste Dump", "Switch Vault", "Open Settings"].filter {
-          query.isEmpty || $0.localizedCaseInsensitiveContains(query)
-        }, id: \.self
-      ) { cmd in
-        Button(cmd) {
-          brain.sheet = nil
-          Task { @MainActor in
-            await Task.yield()
-            switch cmd {
-            case "New Note": brain.sheet = .newNote
-            case "Switch Mode":
-              brain.setting("write_mode", brain.mode == "direct" ? "approval" : "direct")
-            case "Paste Dump":
-              brain.bridgeImport = true
-              brain.sheet = .bridge
-            case "Switch Vault": brain.choose("open")
-            default: settings()
-            }
+          if !commands.isEmpty {
+            Text("Commands").editrFont(.headline).foregroundStyle(.secondary).padding(.top, 4)
           }
-        }.buttonStyle(.link)
-      }
-    }.padding(16).frame(width: 480).onAppear { focused = true }.task(id: query) {
+          ForEach(commands, id: \.self) { cmd in
+            Button(cmd) { perform(cmd) }.buttonStyle(.link).padding(.vertical, 2)
+          }
+        }
+      }.frame(height: 230)
+    }.padding(16).frame(width: 500).onAppear { focused = true }.task(id: query) {
+      failure = ""
       let term = query
       let token = search.begin(term)
       guard !term.isEmpty else { return }
@@ -279,7 +282,27 @@ struct SearchPalette: View {
           ["search", "--query", term, "--limit", "12"] + brain.guardArgs,
           as: [EditrEngineClient.Hit].self)
         if !Task.isCancelled { search.finish(token, value: result) }
-      } catch { if !Task.isCancelled { brain.error = error.localizedDescription } }
+      } catch {
+        if !Task.isCancelled && search.accepts(token) { failure = error.localizedDescription }
+      }
+    }
+  }
+
+  private func perform(_ command: String) {
+    brain.sheet = nil
+    Task { @MainActor in
+      await Task.yield()
+      switch command {
+      case "New Note": brain.sheet = .newNote
+      case "Import AI Memories":
+        brain.bridgeImport = true
+        brain.sheet = .bridge
+      case "Open Memory Folder…": brain.choose("open")
+      case "Open Settings": settings()
+      case "Require approval for AI changes": brain.setting("write_mode", "approval")
+      case "Apply AI changes without approval": brain.setting("write_mode", "direct")
+      default: break
+      }
     }
   }
 }

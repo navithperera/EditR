@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A request to AIs in the WavR room to compare what they know about the owner with the whole
-/// Memory Atlas, and send what's new or changed through `reconcile_memory_dump`.
+/// Atlas, and send what's new or changed through `reconcile_memory_dump`.
 struct MemoryAsk: Equatable {
   let date: Date
   let names: [String]
@@ -10,7 +10,7 @@ struct MemoryAsk: Equatable {
   static func message(names: [String], focus: String) -> String {
     let focus = focus.trimmingCharacters(in: .whitespacesAndNewlines)
     return """
-      \(names.map { "@" + $0 }.joined(separator: " ")) Please compare what you know about me with my whole EditR Memory Atlas, \
+      \(names.map { "@" + $0 }.joined(separator: " ")) Please compare what you know about me with my whole EditR Atlas, \
       then add what's missing and correct what's out of date.
       1. Call get_brain_overview to see what's saved. Use search_memory or read_note to check anything you're unsure of.
       2. Gather what you know about me: your saved memories, custom instructions and our conversations. \
@@ -39,7 +39,7 @@ struct AskForMemories: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Ask the AIs connected to EditR to compare what they know about you with your whole Memory Atlas. They add what's missing and correct what's out of date, using EditR's tools.")
+      Text("Ask the AIs connected to EditR to compare what they know about you with your whole Atlas. They add what's missing and correct what's out of date, using EditR's tools.")
         .editrFont(.callout)
       if !room.onAir {
         offAir

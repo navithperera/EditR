@@ -5,6 +5,7 @@ import SwiftUI
 /// categories, which open in place to their branches and memories.
 struct AtlasList: View {
   @EnvironmentObject private var brain: Brain
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.theme) private var theme
   @AppStorage("atlasListKind") private var kind = ""
   @State private var map: [MapNode] = []
@@ -19,6 +20,7 @@ struct AtlasList: View {
   }
 
   var body: some View {
+    let shown = self.shown
     VStack(alignment: .leading, spacing: 0) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
@@ -51,10 +53,10 @@ struct AtlasList: View {
 
   private func chip(_ label: String, key: String) -> some View {
     Button {
-      withAnimation(theme.animation) { kind = key }
+      withAnimation(reduced ? nil : theme.animation) { kind = key }
     } label: {
       Text(label).editrFont(.callout, weight: kind == key ? .semibold : nil)
-        .editrChip(tint: kind == key ? (key.isEmpty ? theme.primary : MemoryKind.color(key)) : nil)
+        .editrChip(tint: kind == key ? (key.isEmpty ? theme.primary : theme.kind(key)) : nil)
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(kind == key ? .isSelected : [])
@@ -71,7 +73,7 @@ struct AtlasList: View {
       select(note.path)
     } label: {
       HStack(spacing: 12) {
-        Circle().fill(MemoryKind.color(note.type)).frame(width: 10, height: 10)
+        Circle().fill(theme.kind(note.type)).frame(width: 10, height: 10)
         VStack(alignment: .leading, spacing: 2) {
           Text(note.title).editrFont(.headline).lineLimit(1)
           if !note.summary.trimmingCharacters(in: .whitespaces).isEmpty && !compact {
@@ -96,12 +98,13 @@ private struct AtlasCategoryCard: View {
   let select: (String) -> Void
   let openSection: (String, String?) -> Void
   @State private var expanded = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.theme) private var theme
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
-        withAnimation(theme.animation) { expanded.toggle() }
+        withAnimation(reduced ? nil : theme.animation) { expanded.toggle() }
       } label: {
         HStack {
           VStack(alignment: .leading, spacing: 2) {
@@ -136,6 +139,7 @@ private struct AtlasCategoryCard: View {
 }
 
 private struct AtlasBranch: View {
+  @Environment(\.theme) private var theme
   let node: MapNode
   let depth: Int
   let select: (String) -> Void
@@ -146,7 +150,7 @@ private struct AtlasBranch: View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(node.statements, id: \.self) { group in
         Divider()
-        line(indent: indent, color: MemoryKind.color(group.path.hasPrefix("profile") ? "profile" : "knowledge")) {
+        line(indent: indent, color: theme.kind(group.path.hasPrefix("profile") ? "profile" : "knowledge")) {
           openSection(group.path, group.section)
         } content: {
           VStack(alignment: .leading, spacing: 1) {
@@ -158,7 +162,7 @@ private struct AtlasBranch: View {
       }
       ForEach(node.notes) { note in
         Divider()
-        line(indent: indent, color: MemoryKind.color(note.kind)) { select(note.path) } content: {
+        line(indent: indent, color: theme.kind(note.kind)) { select(note.path) } content: {
           Text(note.title).editrFont(.body).lineLimit(1)
         }
       }

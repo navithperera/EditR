@@ -1,11 +1,16 @@
 import SwiftUI
 
+// Route menu shortcuts through the same selection reset as clicks, only in the vault window.
+extension FocusedValues {
+  @Entry var workspaceSelection: Binding<Area>?
+}
+
 struct VaultHome: View {
   @EnvironmentObject var brain: Brain
   @State private var selected: String?
-  @AppStorage("appearance") private var appearance = "System"
   @State private var filter = ""
   @State private var inspector = true
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var confirmApproveAll = false
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
   /// Whether a chat shows its AIs beside it; shared with ChatDetail.
@@ -17,19 +22,15 @@ struct VaultHome: View {
       && brain.notes.contains { $0.path == brain.selection }
   }
   @State private var approvedSummary: String?
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.theme) private var theme
   /// Go to an area, clearing what was selected in the last one.
   private func go(_ area: Area) {
-    guard brain.area != area else { return }
+    guard brain.area != area || (area == .home && brain.selection != nil) else { return }
     brain.area = area
     selected = nil
     brain.selection = nil
   }
-  /// Home, Atlas and Chat, at the top centre of the window.
-  private var placeSwitch: some View {
-    PlaceSwitch(selection: brain.area.place, choose: go)
-  }
+  private var workspace: Binding<Area> { Binding(get: { brain.area.place }, set: go) }
   var body: some View {
     Group {
       if let vault = brain.vault {
@@ -48,13 +49,12 @@ struct VaultHome: View {
                 }
                 Button("Choose Folder…", systemImage: "folder.badge.plus") { brain.choose("open") }
               } label: {
-                Label(vault.name, systemImage: "externaldrive")
+                Label(vault.name, systemImage: vault.is_cloud_synced ? "icloud" : "folder").lineLimit(1)
               }
-              .menuStyle(.borderlessButton).fixedSize()
-              Text(vault.is_cloud_synced ? "Cloud folder" : "Local folder").editrFont(.caption)
-                .foregroundStyle(.secondary)
+              .menuStyle(.borderlessButton).help(vault.path)
+              .accessibilityHint(vault.is_cloud_synced ? "Cloud folder" : "Local folder")
             }.padding(.horizontal, 12).padding(.vertical, 8)
-            if brain.area.place == .home && brain.area != .home {
+            if brain.area.place == .home && (brain.area != .home || editingNote) {
               Button {
                 go(.home)
               } label: {
@@ -69,13 +69,8 @@ struct VaultHome: View {
                 .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
                 .help("Approve every change in the Review Queue")
             }
-            areaList.frame(maxHeight: .infinity)
-          }
-          .scrollContentBackground(theme.isNative ? .automatic : .hidden)
-          .background(theme.isNative ? .clear : theme.surface)
-          .navigationSplitViewColumnWidth(
-            min: 210, ideal: [.timeline, .review, .conflicts].contains(brain.area) ? 320 : 250, max: 420)
-          .safeAreaInset(edge: .bottom) {
+            areaList.frame(maxHeight: .infinity).clipped()
+            Divider()
             VStack(alignment: .leading, spacing: 6) {
               // How AI changes are applied, in words; the setting itself lives in Settings.
               Button {
@@ -100,8 +95,12 @@ struct VaultHome: View {
                   Image(systemName: "gearshape")
                 }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
               }
-            }.padding(10)
+            }.padding(10).fixedSize(horizontal: false, vertical: true)
           }
+          .scrollContentBackground(theme.isNative ? .automatic : .hidden)
+          .background(theme.isNative ? .clear : theme.surface)
+          .navigationSplitViewColumnWidth(
+            min: 210, ideal: [.timeline, .review, .conflicts].contains(brain.area) ? 320 : 250, max: 420)
         } detail: {
           Group {
           if brain.area == .chat {
@@ -125,28 +124,26 @@ struct VaultHome: View {
               $0.path == n.path && $0.scope == brain.guardArgs
             } ?? NoteDocument()).id(vault.id + n.path)
           } else if brain.area == .home {
-            Overview()
+            Overview(go: go)
           } else {
             placeholder
           }
           }.editrCanvas()
         }
+        .focusedSceneValue(\.workspaceSelection, workspace)
         .navigationTitle(brain.area == .home ? vault.name : brain.area.rawValue)
         // The title still names the window (Window menu, Mission Control) but stays out of the
         // toolbar: its changing length pushed the Home, Atlas and Chat switch around.
         .toolbar(removing: .title)
         // AI apps' permission requests, on every screen.
         .safeAreaInset(edge: .top, spacing: 0) {
-          PermissionCards(center: brain.permissions).padding(.horizontal, 16).padding(.vertical, 10)
+          PermissionCards(center: brain.permissions)
             .frame(maxWidth: 820)
         }
-        // The toolbar holds the same items in every place. Anything that belongs to one place goes
-        // in the sidebar or shares the panel button. The place switch sits in the title bar instead.
         .toolbar {
-          // An empty centre keeps the buttons at the trailing edge now the switch isn't in the
-          // toolbar; the switch itself is drawn over this spot by TitlebarCentre.
-          ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            .sharedBackgroundVisibility(.hidden)
+          ToolbarItem(placement: .principal) {
+            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+          }.sharedBackgroundVisibility(.hidden)
           ToolbarItemGroup {
             Button {
               brain.sheet = .newNote
@@ -163,21 +160,19 @@ struct VaultHome: View {
             } label: {
               Label("Share with Other AIs", systemImage: "arrow.left.arrow.right")
             }.help("Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (⇧⌘B)")
-            // One panel button in every place: a chat's AIs in Chat, an open note's details
-            // elsewhere, and disabled where there is no panel.
             if brain.area == .chat {
               Button {
-                withAnimation { chatShowsAIs.toggle() }
+                withAnimation(reduced ? nil : .default) { chatShowsAIs.toggle() }
               } label: {
                 Label(chatShowsAIs ? "Hide AIs" : "Show AIs", systemImage: "sidebar.right")
               }.help(chatShowsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite")
-            } else {
+            } else if editingNote {
               Button {
                 inspector.toggle()
               } label: {
                 Label("Note Details", systemImage: "sidebar.right")
-              }.disabled(!editingNote)
-                .help(!editingNote ? "Open a note to see its details" : inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
+              }
+                .help(inspector ? "Hide this note's details" : "Show this note's details: tags, links and earlier versions")
             }
           }
         }
@@ -201,13 +196,17 @@ struct VaultHome: View {
           .accessibilityLabel("Loading your memories")
       } else {
         VStack(alignment: .leading, spacing: 18) {
-          Image(systemName: "books.vertical").editrFont(.largeTitle)
-          Text("Your second brain").editrFont(.largeTitle)
-          Text("Choose a folder for your Markdown notes.")
-          Button("Create New Second Brain", systemImage: "brain") { brain.choose("init") }.editrButton(.primary)
-          Button("Open Existing Folder / Obsidian Vault", systemImage: "folder") { brain.choose("open") }
-          Button("Open Folder in Google Drive", systemImage: "externaldrive.badge.icloud") { brain.choose("open", cloud: true) }
-        }.padding(40)
+          if theme.style == .retro {
+            PixelReader(unit: 5)
+          } else {
+            Image(systemName: "books.vertical").editrFont(.largeTitle)
+          }
+          Text("Where do you keep your notes?").editrFont(.largeTitle)
+          Text("Create a folder or open your existing Markdown notes.")
+          Button("Create a Folder…", systemImage: "brain") { brain.choose("init") }.editrButton(.primary)
+          Button("Open Folder or Obsidian Vault…", systemImage: "folder") { brain.choose("open") }
+          Button("Open Google Drive Folder…", systemImage: "externaldrive.badge.icloud") { brain.choose("open", cloud: true) }
+        }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity).editrCanvas()
       }
     }
     .onChange(of: brain.selection) { _, value in selected = value }
@@ -219,11 +218,13 @@ struct VaultHome: View {
       brain.visible(true)
       Task { await brain.refresh() }
     }
-    .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
-    // In the title bar rather than the toolbar: a toolbar centres it within the main pane, so it
-    // moved with the sidebar and the inspector. This keeps it on the window's centre.
-    .background(TitlebarCentre(content: placeSwitch, key: brain.area.place, shown: brain.vault != nil))
+    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     .background(theme.isNative ? Color.clear : theme.canvas)
+    .background(TitlebarCentre(
+      content: PlaceSwitch(selection: brain.area.place, choose: go)
+        .environment(\.colorScheme, theme.dark ? .dark : .light),
+      key: SwitchKey(place: brain.area.place, dark: theme.dark),
+      shown: brain.vault != nil))
     .disabled(brain.changingVault)
     .onDisappear { brain.visible(false) }
     .sheet(item: $brain.sheet) { sheet in
@@ -239,11 +240,13 @@ struct VaultHome: View {
       }
       }.editrCanvas()
     }
-    // Once: offer to set up Holo (Fast and Medium), unless they already have models.
-    .task {
+    // Let people choose a vault before offering optional model setup.
+    .task(id: brain.vault?.id) {
+      guard brain.vault != nil else { return }
       guard !UserDefaults.standard.bool(forKey: ModelSetup.seenKey) else { return }
       let models = LocalModels.shared
       await models.refresh()
+      guard !Task.isCancelled else { return }
       let keys = models.models.map(\.key)
       if UsRDriver.Local.allCases.allSatisfy({ $0.pick(from: keys) != nil }) {
         UserDefaults.standard.set(true, forKey: ModelSetup.seenKey)
@@ -269,14 +272,14 @@ struct VaultHome: View {
         TextField("Find a memory", text: $filter).textFieldStyle(.roundedBorder).padding(.horizontal, 10)
           .accessibilityLabel("Filter memories")
         List(selection: $selected) {
-          ForEach(
-            brain.notes.filter {
-              filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
-                || $0.path.localizedCaseInsensitiveContains(filter)
-            }
-          ) { note in
+          let matches = brain.notes.filter {
+            filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
+              || $0.path.localizedCaseInsensitiveContains(filter)
+          }
+          if matches.isEmpty && !filter.isEmpty { Text("No matches").foregroundStyle(.secondary) }
+          ForEach(matches) { note in
             HStack(spacing: 8) {
-              Circle().fill(MemoryKind.color(note.type)).frame(width: 8, height: 8)
+              kindIcon(note)
               item(note.title, note.path, note.path)
             }.tag(note.path)
           }
@@ -287,23 +290,16 @@ struct VaultHome: View {
     case .home:
       // Quick access to recent memories; Home itself uses the wide pane.
       List(selection: $selected) {
-        Section("Recently updated") {
+        Section("Recent") {
+          if brain.notes.isEmpty { Text("No recent notes").foregroundStyle(.secondary) }
           ForEach(brain.notes.prefix(30)) { n in
             HStack(spacing: 8) {
-              Circle().fill(MemoryKind.color(n.type)).frame(width: 8, height: 8)
-              item(n.title, n.path, n.path)
+              kindIcon(n)
+              Text(n.title).lineLimit(1).help(n.path).accessibilityHint(n.path)
             }.tag(n.path)
           }
         }
       }
-    case .review where brain.proposals.isEmpty:
-      ContentUnavailableView(
-        "All caught up", systemImage: "checkmark.circle",
-        description: Text("Changes that AIs propose appear here for your approval."))
-    case .conflicts where brain.conflicts.isEmpty:
-      ContentUnavailableView(
-        "No conflicts", systemImage: "checkmark.circle",
-        description: Text("Contradictions EditR cannot settle on its own appear here."))
     default:
       List(selection: $selected) {
         Section(brain.area.rawValue) {
@@ -327,6 +323,11 @@ struct VaultHome: View {
       }
     }
   }
+  private func kindIcon(_ note: NoteRow) -> some View {
+    Image(systemName: Area.allCases.first { $0.kind == note.type }?.symbol ?? "doc")
+      .frame(width: 18, height: 24).foregroundStyle(theme.secondaryText)
+      .accessibilityLabel(MemoryKind.name(note.type))
+  }
   /// "Today 14:05" style dates for history entries.
   static func when(_ iso: String) -> String {
     guard let date = try? Date(iso, strategy: .iso8601) else { return iso }
@@ -343,16 +344,32 @@ struct VaultHome: View {
         description: Text("See exactly what an AI wants to change before you approve it."))
     case .conflicts:
       ContentUnavailableView(
-        "Select a conflict", systemImage: "arrow.triangle.branch",
-        description: Text("Keep the existing memory, use the new one, or write your own."))
+        brain.conflicts.isEmpty ? "No conflicts" : "Select a conflict", systemImage: "arrow.triangle.branch",
+        description: Text(brain.conflicts.isEmpty ? "Conflicting memories will appear here." : "Keep the existing memory, use the new one, or write your own."))
     case .timeline:
       ContentUnavailableView(
-        "Select a change", systemImage: "clock.arrow.circlepath",
+        brain.revisions.isEmpty ? "No history yet" : "Select a change", systemImage: "clock.arrow.circlepath",
         description: Text("See what changed and restore an earlier version."))
     default:
-      ContentUnavailableView(
-        "Select a memory", systemImage: brain.area.symbol,
-        description: Text("Choose a memory in the list to read and edit it."))
+      if brain.area == .profile && !brain.notes.contains(where: { $0.type == "profile" }) {
+        ContentUnavailableView {
+          Label("No profile yet", systemImage: "person")
+        } description: {
+          Text("Use Add Memory in Atlas to add a fact about yourself.")
+        } actions: {
+          Button("Open Atlas") { go(.atlas) }.editrButton(.primary)
+        }
+      } else if !brain.notes.contains(where: { $0.type == brain.area.kind }) {
+        ContentUnavailableView {
+          Label("No memories here yet", systemImage: brain.area.symbol)
+        } actions: {
+          Button("New Note") { brain.sheet = .newNote }.editrButton(.primary)
+        }
+      } else {
+        ContentUnavailableView(
+          "Select a memory", systemImage: brain.area.symbol,
+          description: Text("Choose a memory in the list to read and edit it."))
+      }
     }
   }
   func item(_ title: String, _ subtitle: String, _ id: String) -> some View {
@@ -362,49 +379,41 @@ struct VaultHome: View {
     }.tag(id)
   }
 }
-/// Home: your memories at a glance, and the door to every other screen. Each card opens its
-/// screen; the sidebar and toolbar bring you back.
+/// Work awaiting a decision precedes browsing. Maintenance stays in the library menu.
 struct Overview: View {
+  @AppStorage("homeTiles") private var tiles = false
   @EnvironmentObject var brain: Brain
-  private func stat(_ value: Int, _ label: String, _ symbol: String, _ area: Area?) -> some View {
-    Button {
-      if let area {
-        brain.selection = nil
-        brain.area = area
-      }
-    } label: {
-      VStack(alignment: .leading, spacing: 6) {
-        Image(systemName: symbol).editrFont(.title3).foregroundStyle(.tint)
-        Text("\(value)").editrFont(.largeTitle, weight: .semibold).monospacedDigit()
-        Text(label).editrFont(.callout).foregroundStyle(.secondary)
-      }.frame(maxWidth: .infinity, alignment: .leading).editrCard(padding: 16)
-    }.buttonStyle(.plain).disabled(area == nil)
-  }
+  @Environment(\.theme) private var theme
+  let go: (Area) -> Void
+
   var body: some View {
+    let counts = brain.notes.reduce(into: [String: Int]()) { $0[$1.type, default: 0] += 1 }
     ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(brain.vault?.name ?? "Home").editrFont(.largeTitle, weight: .bold)
-          if let vault = brain.vault {
-            Button {
-              NSWorkspace.shared.open(URL(fileURLWithPath: vault.path))
-            } label: {
-              Label(vault.path, systemImage: "folder")
-            }.buttonStyle(.link).editrFont(.callout).help("Open your memory folder in Finder")
+      VStack(alignment: .leading, spacing: 20) {
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(brain.vault?.name ?? "Home").editrFont(.title, weight: .semibold).accessibilityAddTraits(.isHeader)
+            Button { go(.atlas) } label: {
+              Text(brain.notes.count == 1 ? "1 memory" : "\(brain.notes.count) memories")
+            }.buttonStyle(.link).help("Browse all memories in Atlas")
           }
+          Spacer()
+          if theme.style == .retro { PixelReader() }
+          Menu("Organize") {
+            Button("Check Memories", systemImage: "checklist") { brain.audit() }
+            Button("Reorganize with AI…", systemImage: "wand.and.sparkles") { brain.reorganize([]) }
+            Button("Tidy Up Notes", systemImage: "sparkles.rectangle.stack") { Task { await brain.tidyUp() } }
+            Divider()
+            Button("Add Memories from an AI…", systemImage: "square.and.arrow.down") {
+              brain.bridgeImport = true
+              brain.sheet = .bridge
+            }
+            Button("Copy AI Briefing", systemImage: "doc.on.doc") { brain.copyBrief() }
+          }.fixedSize()
         }
-        GoLiveCard()
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-          stat(brain.proposals.count, "Review Queue", Area.review.symbol, .review)
-          stat(brain.conflicts.count, "Conflicts", Area.conflicts.symbol, .conflicts)
-          ForEach([Area.profile, .projects, .knowledge, .journal], id: \.self) { area in
-            stat(brain.notes.filter { $0.type == area.kind }.count, area.rawValue, area.symbol, area)
-          }
-          stat(brain.revisions.count, "Timeline", Area.timeline.symbol, .timeline)
-          stat(brain.notes.count, "All memories", "brain.head.profile", .atlas)
-          if !brain.dumps.isEmpty {
-            stat(brain.dumps.count, "Exports in the Inbox", "tray.and.arrow.down", nil)
-          }
+        if brain.notes.isEmpty {
+          Button("Create your first note", systemImage: "square.and.pencil") { brain.sheet = .newNote }
+            .editrButton(.primary)
         }
         if !brain.dumps.isEmpty {
           HStack(spacing: 12) {
@@ -418,31 +427,102 @@ struct Overview: View {
           }.editrCard(padding: 14, accented: true)
         }
         DreamReady(dreamr: brain.dreamr)
-        VStack(alignment: .leading, spacing: 10) {
-          Text("Do more").editrFont(.headline)
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], alignment: .leading, spacing: 10) {
-            Button("Explore Memory Atlas", systemImage: "globe.americas") { brain.area = .atlas }
-            Button("Add Memories from an AI", systemImage: "square.and.arrow.down") {
-              brain.bridgeImport = true
-              brain.sheet = .bridge
-            }
-            Button("Copy AI Briefing", systemImage: "doc.on.doc") { brain.copyBrief() }
-            Button("New Note", systemImage: "square.and.pencil") { brain.sheet = .newNote }
-            Button("Start a Chat", systemImage: "bubble.left.and.bubble.right") { brain.area = .chat }
-            Button("Check Memories", systemImage: "checklist") { brain.audit() }
-            Button("Reorganize with AI", systemImage: "wand.and.sparkles") { brain.reorganize([]) }
-            Button("Tidy Up Notes", systemImage: "sparkles.rectangle.stack") { Task { await brain.tidyUp() } }
-              .help("File loose facts under categories and re-file anything filed under a date. You review every change.")
-          }.editrButton().labelStyle(.titleAndIcon)
+        destinations([.review, .conflicts, .timeline], counts: counts)
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: 8) {
+            if theme.style == .retro { PixelSpectrum().frame(width: 24, height: 10) }
+            Text("Collections").editrFont(.title3, weight: .semibold).accessibilityAddTraits(.isHeader)
+          }.padding(.bottom, 6)
+          if !tiles { Divider() }
+          destinations([.profile, .projects, .knowledge, .journal], counts: counts)
         }
+        Divider()
+        GoLiveCard()
         if !brain.status.isEmpty {
           Label(brain.status, systemImage: "info.circle").editrFont(.callout).foregroundStyle(.secondary)
             .textSelection(.enabled)
         }
-      }.padding(28).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+      }.padding(28).frame(maxWidth: 720).frame(maxWidth: .infinity)
     }
   }
+
+  @ViewBuilder private func destinations(_ areas: [Area], counts: [String: Int]) -> some View {
+    let items = ForEach(areas) { area in
+      destination(area, count: count(for: area, counts: counts))
+    }
+    if tiles {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 10) { items }
+          .frame(minWidth: CGFloat(areas.count * 150 - 10))
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) { items }
+      }
+    } else {
+      VStack(spacing: 0) { items }
+    }
+  }
+
+  private func count(for area: Area, counts: [String: Int]) -> Int {
+    switch area {
+    case .review: brain.proposals.count
+    case .conflicts: brain.conflicts.count
+    case .timeline: brain.revisions.count
+    default: counts[area.kind, default: 0]
+    }
+  }
+
+  private func destination(_ area: Area, count: Int) -> some View {
+    let pending = (area == .review || area == .conflicts) && count > 0
+    return Button { go(area) } label: {
+      if tiles {
+        VStack(alignment: .leading, spacing: 6) {
+          Image(systemName: area.symbol).editrFont(.title3)
+            .foregroundStyle(pending ? theme.onPrimaryContainer : theme.primary)
+          Text("\(count)").editrFont(.title, weight: .semibold).monospacedDigit()
+          Text(area.rawValue).editrFont(.callout).lineLimit(1).minimumScaleFactor(0.85)
+        }
+        .foregroundStyle(pending ? theme.onPrimaryContainer : theme.text)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .editrCard(padding: 14, accented: pending, border: theme.isNative ? theme.hairline : nil)
+      } else {
+        HStack(spacing: 12) {
+          Image(systemName: area.symbol).frame(width: 30, height: 28)
+            .background(theme.style == .bloom && !pending ? theme.secondaryContainer : .clear,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .foregroundStyle(pending ? theme.onPrimaryContainer : theme.primary)
+          Text(area.rawValue).editrFont(.body, weight: pending ? .semibold : .medium)
+            .foregroundStyle(pending ? theme.onPrimaryContainer : theme.text)
+          Spacer()
+          if theme.style == .retro {
+            Text("[\(count)]").editrMono(.callout).foregroundStyle(theme.secondaryText)
+          } else {
+            Text("\(count)").monospacedDigit().foregroundStyle(pending ? theme.onPrimaryContainer : theme.secondaryText)
+          }
+          Image(systemName: "chevron.right").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        }.padding(.horizontal, 10).frame(minHeight: 40).contentShape(Rectangle())
+      }
+    }.buttonStyle(LibraryRowStyle(pending: pending, tiles: tiles))
+      .accessibilityLabel(area.rawValue).accessibilityValue(String(count))
+  }
 }
+
+private struct LibraryRowStyle: ButtonStyle {
+  let pending: Bool
+  let tiles: Bool
+  @Environment(\.theme) private var theme
+  @State private var hovered = false
+  func makeBody(configuration: Configuration) -> some View {
+    let shape = RoundedRectangle(cornerRadius: tiles ? theme.cardRadius : theme.controlRadius, style: .continuous)
+    configuration.label
+      .background(pending && !tiles ? theme.primaryContainer : .clear, in: shape)
+      .overlay(alignment: .bottom) {
+        if !tiles && (theme.style == .folio || theme.style == .retro) { Rectangle().fill(theme.hairline).frame(height: 0.5) }
+      }
+      .background(theme.text.opacity(hovered ? 0.055 : 0), in: shape)
+      .overlay(shape.fill(theme.text.opacity(configuration.isPressed ? 0.10 : hovered && (pending || tiles) ? 0.05 : 0)))
+      .onHover { hovered = $0 }
+  }
+}
+
 struct AuditView: View {
   @EnvironmentObject var brain: Brain
   var body: some View {
@@ -500,12 +580,59 @@ private struct DreamReady: View {
     } else if dreamr.running {
       HStack(spacing: 12) {
         DreamMoon(active: true).frame(width: 30, height: 30)
-        Text("DreamR is reorganizing your memories…").editrFont(.callout)
+        Text("Dream is reorganizing your memories…").editrFont(.callout)
         Spacer()
         ProgressView().controlSize(.small)
       }.editrCard(padding: 14)
     }
   }
+}
+
+/// On Home: hands-free Computer Use in one press. An AI uses the Mac while the owner talks, and the
+/// bubble at the top of the screen shows what it does and asks.
+private struct GoLiveCard: View {
+  @ObservedObject private var handsFree = HandsFree.shared
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @AppStorage(HandsFree.modeKey) private var modeName = UsRMode.direct.rawValue
+  @AppStorage(HandsFree.backgroundKey) private var background = false
+  var body: some View {
+    HStack(alignment: .center, spacing: 14) {
+      Image(systemName: handsFree.on ? "waveform.circle.fill" : "waveform.circle")
+        .font(.title2).foregroundStyle(.tint)
+        .symbolEffect(.variableColor.iterative, isActive: handsFree.on && !reduced)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(handsFree.on ? "Live with Computer Use" : "Hands-free Computer Use").editrFont(.headline)
+        Text(detail).editrFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !handsFree.issue.isEmpty {
+          Label(handsFree.issue, systemImage: "exclamationmark.triangle").editrFont(.caption).foregroundStyle(.orange)
+        }
+      }
+      Spacer(minLength: 8)
+      Button(handsFree.on ? "End" : "Go Live", systemImage: handsFree.on ? "stop.fill" : "mic.fill") { handsFree.toggle() }
+        .editrButton().fixedSize()
+        .help(handsFree.on ? "End hands-free Computer Use and Live voice" : "Start Computer Use with Live voice; EditR steps aside so you can watch")
+    }
+    .padding(.horizontal, 10)
+  }
+  private var detail: String {
+    if handsFree.on { return "Talk to tell it what to do. The bubble at the top of the screen shows what it's doing and asks you there." }
+    let choice = HandsFree.choice
+    _ = modeName  // Read, so the card follows Settings.
+    let mode = choice.mode
+    let who: String
+    switch choice {
+    case .local: who = "\(choice.name) uses your Mac"
+    case .command where mode != .hybrid: who = "\(choice.name) uses your Mac in \(mode.title)"
+    default: who = "\(choice.name) plans and \(UsRDriver.local.title), on this Mac, clicks"
+    }
+    return who + (background ? ", in the background," : ", on the full screen,") + " while you talk. "
+      + "Say “allow” or “deny” when asked."
+  }
+}
+
+private struct SwitchKey: Equatable {
+  let place: Area
+  let dark: Bool
 }
 
 /// A hosting view in the title bar that keeps presses and drags for itself: by default a drag on
@@ -541,6 +668,9 @@ private struct TitlebarCentre<Content: View, Key: Equatable>: NSViewRepresentabl
     var key: Key?
     let host = TitlebarHost(rootView: AnyView(EmptyView()))
     func install(in window: NSWindow?) {
+      if let window, window.titlebarSeparatorStyle != .none {
+        window.titlebarSeparatorStyle = .none
+      }
       // The traffic lights sit in the title bar view; AppKit adds the toolbar to that view later,
       // on top of anything there. The switch goes in the container above it so it gets clicks,
       // and is put back on top if AppKit ever adds something after it.
@@ -568,10 +698,12 @@ private struct PlaceSwitch: View {
   let choose: (Area) -> Void
   /// The place under the pointer while it is pressed on the switch.
   @State private var pressed: Area?
-  /// When the pill last started moving, so a place opens only once it has arrived.
+  @State private var hovered: Area?
   @State private var movedAt = Date.distantPast
+  @State private var pending: Task<Void, Never>?
+  @Environment(\.accessibilityReduceMotion) private var reduced
   /// A quick, settled slide, like the system's segmented controls.
-  private static let slide = Animation.snappy(duration: 0.2)
+  private var slide: Animation? { reduced ? nil : .snappy(duration: 0.2) }
   private static let segment: CGFloat = 57
   private static let inset: CGFloat = 2
   var body: some View {
@@ -584,6 +716,15 @@ private struct PlaceSwitch: View {
         ForEach(Area.places) { place in
           Text(place.placeName).font(.system(size: 13)).foregroundStyle(.primary)
             .frame(width: Self.segment, height: 35)
+            .contentShape(Rectangle())
+            .background {
+              if hovered == place && place != shown {
+                Capsule().fill(Color.primary.opacity(0.055)).frame(width: 52, height: 25)
+              }
+            }
+            .onHover { over in
+              if over { hovered = place } else if hovered == place { hovered = nil }
+            }
             .accessibilityElement().accessibilityLabel(place.placeName)
             .accessibilityAddTraits(place == selection ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { choose(place) }
@@ -592,27 +733,31 @@ private struct PlaceSwitch: View {
     }
     .padding(.horizontal, Self.inset).frame(height: 35)
     .contentShape(Capsule())
-    // A place chosen elsewhere, such as from Home's cards, slides the pill too.
-    .animation(Self.slide, value: selection)
+    // A place chosen elsewhere, such as from Home, slides the pill too.
+    .animation(slide, value: selection)
     .gesture(
       DragGesture(minimumDistance: 0)
         .onChanged {
           let place = place(at: $0.location.x)
-          guard place != shown else { return }
-          withAnimation(Self.slide) { pressed = place }
+          pending?.cancel()
+          guard place != (pressed ?? selection) else { return }
+          withAnimation(slide) { pressed = place }
           movedAt = .now
         }
         .onEnded {
           let place = place(at: $0.location.x)
-          // Opening a place rebuilds the window on the main thread, which would stall the
-          // pill mid-slide, so the place opens just after the pill arrives.
-          let wait = max(0, 0.2 - Date.now.timeIntervalSince(movedAt))
-          Task { @MainActor in
+          // Building a new destination can block the main thread. Let the pill finish first.
+          let wait = reduced ? 0 : max(0, 0.2 - Date.now.timeIntervalSince(movedAt))
+          pending?.cancel()
+          pending = Task { @MainActor in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            if place != selection { choose(place) }
+            guard !Task.isCancelled else { return }
+            if place != selection || place == .home { choose(place) }
             pressed = nil
           }
         })
+    .onChange(of: selection) { pending?.cancel(); pressed = nil }
+    .onDisappear { pending?.cancel() }
     .glassEffect(.regular, in: .capsule)
     .accessibilityElement(children: .contain).accessibilityLabel("Place")
     .help("Home: your memories and everything you can do with them. Atlas: the map of your memories. Chat: work with your AIs. Click one, or press and slide across.")
@@ -621,47 +766,5 @@ private struct PlaceSwitch: View {
   private func place(at x: CGFloat) -> Area {
     let index = Int(((x - Self.inset) / Self.segment).rounded(.down))
     return Area.places[min(max(index, 0), Area.places.count - 1)]
-  }
-}
-
-/// On Home: hands-free Computer Use in one press. An AI uses the Mac while the owner talks, and the
-/// bubble at the top of the screen shows what it does and asks.
-private struct GoLiveCard: View {
-  @ObservedObject private var handsFree = HandsFree.shared
-  @ObservedObject private var voice = LiveVoice.shared
-  @AppStorage(HandsFree.modeKey) private var modeName = UsRMode.direct.rawValue
-  @AppStorage(HandsFree.backgroundKey) private var background = false
-  var body: some View {
-    HStack(alignment: .center, spacing: 14) {
-      Image(systemName: handsFree.on ? "waveform.circle.fill" : "waveform.circle")
-        .font(.system(size: 34)).foregroundStyle(.orange)
-        .symbolEffect(.variableColor.iterative, isActive: handsFree.on)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(handsFree.on ? "Live with Computer Use" : "Go Live, hands-free").editrFont(.headline)
-        Text(detail).editrFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        if !handsFree.issue.isEmpty {
-          Label(handsFree.issue, systemImage: "exclamationmark.triangle").editrFont(.caption).foregroundStyle(.orange)
-        }
-      }
-      Spacer(minLength: 8)
-      Button(handsFree.on ? "End" : "Go Live", systemImage: handsFree.on ? "stop.fill" : "mic.fill") { handsFree.toggle() }
-        .editrButton(handsFree.on ? .secondary : .primary).controlSize(.large)
-        .help(handsFree.on ? "End hands-free Computer Use and Live voice" : "Start Computer Use with Live voice; EditR steps aside so you can watch")
-    }
-    .editrCard(padding: 16, accented: true)
-  }
-  private var detail: String {
-    if handsFree.on { return "Talk to tell it what to do. The bubble at the top of the screen shows what it's doing and asks you there." }
-    let choice = HandsFree.choice
-    _ = modeName  // Read, so the card follows Settings.
-    let mode = choice.mode
-    let who: String
-    switch choice {
-    case .local: who = "\(choice.name) uses your Mac"
-    case .command where mode != .hybrid: who = "\(choice.name) uses your Mac in \(mode.title)"
-    default: who = "\(choice.name) plans and \(UsRDriver.local.title), on this Mac, clicks"
-    }
-    return who + (background ? ", in the background," : ", on the full screen,") + " while you talk. "
-      + "Approvals and choices show at the top of the screen; say “allow” or “deny”. Change it in Settings › Computer Use."
   }
 }

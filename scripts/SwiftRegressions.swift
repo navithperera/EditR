@@ -8,6 +8,11 @@ import SwiftUI
 
 @main struct SwiftRegressions {
   @MainActor static func main() async throws {
+    if let raw = ProcessInfo.processInfo.environment["EDITR_VISUAL_CASES"], let count = Int(raw), count > 0 {
+      do { try await visualCases(count) }
+      catch { print("Visual benchmark failed. \(error.localizedDescription)"); exit(1) }
+      return
+    }
     // Phones: the Mac shows the same pairing number as EditR for Android, and an answer from a
     // phone counts only when its answer key signed exactly that answer.
     precondition(CompanionServer.pairingNumber(mac: String(repeating: "aa", count: 32), phone: String(repeating: "bb", count: 32)) == "134459")
@@ -250,7 +255,7 @@ import SwiftUI
     precondition(abs(parchment.0 - 0xFA / 255.0) < 0.003 && abs(parchment.2 - 0xF5 / 255.0) < 0.003)
     precondition(abs(OKLCH.hue(r: 1, g: 0, b: 0) - 29.2) < 1)
     for dark in [false, true] {
-      for style in [EditRStyle.folio, .bloom] {
+      for style in [EditRStyle.folio, .bloom, .retro] {
         let theme = Theme(style: style, dark: dark, accentRGB: 0x288680)
         for c in [theme.canvas, theme.surface, theme.text, theme.primary, theme.onPrimary] {
           let (r, g, b) = rgb(c)
@@ -261,7 +266,7 @@ import SwiftUI
     // Bloom's primary follows the seed's hue.
     let seeded = rgb(Theme(style: .bloom, accentRGB: 0x2060D0).primary)
     precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
-    precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom"])
+    precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom", "Retro"])
 
     // Orbit momentum: a flick coasts about speed × fade, then stops; a heavier setting goes further,
     // a hard throw is capped, and letting go of a still pointer doesn't spin at all.
@@ -692,6 +697,7 @@ import SwiftUI
     precondition(sent.last?.pictures == [picture(9)] && sent.first?.role == "system")
     precondition(UsRDriver.messages(task: "T", steps: [], now: picture(1)).count == 2)
     // Quick: EditR reads each step's action from the words; Holo only says where.
+    try await computerUseRegressions()
     typealias QStep = UsRDriver.Step
     precondition(UsRDriver.steps(in: "Click the Send button") == [QStep(kind: .click, target: "Click the Send button")])
     precondition(
@@ -1333,4 +1339,159 @@ struct FakeSeat: MixRSeat {
   let name: String
   let script: @Sendable (String) throws -> String
   func reply(_ prompt: String) async throws -> String { try script(prompt) }
+}
+
+
+extension SwiftRegressions {
+  @MainActor static func computerUseRegressions() async throws {
+    typealias Step = UsRDriver.Step
+    typealias Inventory = LocalModels.Inventory
+    let ample: UInt64 = 8 << 30
+    let fast = Inventory.Entry(key: "fast", size_bytes: 645_000_000, loaded_instances: [])
+    let active = Inventory.Entry(key: "fast", size_bytes: fast.size_bytes, loaded_instances: [.init(id: "fast:1")])
+    let second = Inventory.Entry(key: "medium", size_bytes: 3_000_000_000, loaded_instances: [.init(id: "medium")])
+    let cold = Inventory(models: [fast])
+    precondition((try? cold.needsLoad("fast", available: ample)) == true)
+    precondition((try? cold.needsLoad("fast", available: 3 << 30)) == nil)
+    precondition((try? cold.needsLoad("unknown", available: ample)) == nil)
+    let warm = Inventory(models: [active])
+    precondition((try? warm.needsLoad("fast", available: ample)) == false)
+    precondition((try? warm.needsLoad("fast:1", available: ample)) == false)
+    precondition((try? warm.needsLoad("fast", available: 0)) == nil)
+    precondition((try? warm.needsLoad("medium", available: ample)) == nil)
+    precondition((try? Inventory(models: [active, second]).needsLoad("fast", available: ample)) == nil)
+    precondition(UsRExecution.captureLimit(4096, conserving: true, available: ample) == 1600)
+    precondition(UsRExecution.captureLimit(1280, conserving: true, available: 0) == 768)
+    precondition(UsRExecution.captureLimit(320, conserving: true, available: 0) == 320)
+    precondition(UsRExecution.captureLimit(4096, conserving: false, available: ample) == 4096)
+    let label = UsRTree.Candidate(names: ["Uninstall"], role: "OCR", frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+    precondition(UsRTree.contradicts("Install", at: CGPoint(x: 25, y: 20), labels: [label]))
+    precondition(!UsRTree.contradicts("Uninstall", at: CGPoint(x: 25, y: 20), labels: [label]))
+    precondition(!UsRTree.acceptsLabel("Reply", role: "AXButton", ownName: "Reply", control: "Reply All"))
+    precondition(UsRTree.acceptsLabel("Downloads", role: "AXStaticText", ownName: "Downloads", control: nil))
+    precondition(!UsRTree.acceptsLabel("Downloads", role: "AXGroup", ownName: nil, control: nil))
+    precondition(UsRDriver.steps(in: "Type “save then click Cancel”") == [Step(kind: .type, text: "save then click Cancel")])
+    precondition(UsRDriver.steps(in: "Type “don’t panic”") == [Step(kind: .type, text: "don’t panic")])
+    precondition(UsRDriver.steps(in: "Click Name then do not click Send") == [Step(kind: .click, target: "Click Name")])
+    precondition(UsRDriver.steps(in: "Wait for Downloads").first?.kind == .waitFor)
+    precondition(UsRDriver.steps(in: "Scroll down until Help").first?.kind == .scrollUntil)
+    precondition(UsRDriver.steps(in: "Find the report").first?.kind == .unsupported)
+    precondition(!UsRTree.agrees(name: "Uninstall", with: "Install"))
+    precondition(!UsRTree.agrees(name: "Reply All", with: "Reply"))
+    precondition(UsRDriver.holoPoint(#"{"y":800,"x":100}"#) == [100, 800])
+    precondition(UsRDriver.steps(in: "Press Mystery").first?.kind == .unsupported)
+    precondition(UsRDriver.steps(in: "Click Save unless offline").first?.kind == .unsupported)
+    precondition(UsRDriver.steps(in: "Type “missing").first?.kind == .unsupported)
+    precondition(UsRDriver.holoPoint(#"{"x":true,"y":300}"#) == nil)
+    precondition(UsRDriver.parse(#"<tool_call>{"name":"computer_use","arguments":{"action":"click","coordinate":[true,3]}}</tool_call>"#).actions.isEmpty)
+    precondition(UsRDriver.lines(999 / 25) == 1 && UsRDriver.lines(.infinity) == 0)
+    for index in 0..<1000 {
+      precondition(UsRDriver.holoPoint("example \(index), 0") == nil)
+      let malformed = "<tool_call>{\"name\":\"computer_use\",\"arguments\":{\"action\":\"click\",\"coordinate\":[\(index)]}}</tool_call>"
+      precondition(UsRDriver.parse(malformed).actions.isEmpty)
+    }
+    precondition(UsRDriver.parse(#"<tool_call>{"name":"computer_use","arguments":{"action":"click","coordinate":[]}}</tool_call>"#).actions.isEmpty)
+    var budget = UsRExecution()
+    for _ in 0..<50 { try budget.advance(.init(kind: .scroll)) }
+    precondition((try? budget.advance(.init(kind: .scroll))) == nil)
+    let session = UsRSession.shared
+    for _ in 0..<500 {
+      let run = session.enqueue({ "late" }) { precondition($0 == nil) }
+      precondition(session.keepsAppOpen)
+      session.stop("")
+      await run.value
+      precondition(!session.keepsAppOpen)
+    }
+    var finished = 0
+    var last: Task<Void, Never>?
+    for _ in 0..<200 {
+      last = session.enqueue({ "ok" }) { if $0 == "ok" { finished += 1 } }
+    }
+    await last?.value
+    precondition(finished == 1)
+    for _ in 0..<100 {
+      let run = session.enqueue({
+        _ = await session.ask(.init(kind: .screen, step: "test", picture: nil))
+        return "cancelled"
+      }) { precondition($0 == nil) }
+      while session.pending == nil { await Task.yield() }
+      let waiter = Task { await session.ask(.init(kind: .screen, step: "wait", picture: nil)) }
+      await Task.yield()
+      waiter.cancel()
+      let denied = await waiter.value
+      precondition(denied == .deny && session.pending != nil)
+      run.cancel()
+      await run.value
+      precondition(session.pending == nil && !session.keepsAppOpen)
+    }
+  }
+}
+
+
+extension SwiftRegressions {
+  /// Synthetic local UI only. No screen capture or input events.
+  @MainActor static func visualCases(_ count: Int) async throws {
+    let labels = ["Downloads", "Settings", "Cancel", "Continue", "Search", "Documents", "Images", "History", "General"]
+    let useFast = ProcessInfo.processInfo.environment["EDITR_TEST_LOADED_FAST"] == "1"
+    var model: String?
+    if useFast {
+      await LocalModels.shared.refresh()
+      model = LocalModels.shared.models.first { $0.isLoaded && UsRDriver.Local.holo.matches($0.key) }?.key
+      guard model != nil else { throw UsRScreen.Failure(message: "No loaded local Holo Fast instance.") }
+    }
+    var hits = 0
+    let observer = UsRObserver()
+    let start = ContinuousClock.now
+    for i in 0..<count {
+      let scale = 1 + (i / 18) % 2
+      let dark = (i / 9) % 2 == 1
+      let index = i % labels.count
+      let label = labels[index]
+      let size = NSSize(width: 640, height: 360)
+      let (shot, target) = autoreleasepool { () -> (UsRScreen.Shot, CGRect) in
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640 * scale, pixelsHigh: 360 * scale,
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)!
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        (dark ? NSColor.black : NSColor.white).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        var target = CGRect.zero
+        for (j, title) in labels.enumerated() {
+          let position = (j + i / 36) % labels.count
+          let rect = CGRect(x: 17 + position % 3 * 202 + i % 19, y: 25 + position / 3 * 105 + i % 13, width: 175, height: 48)
+          if j == index { target = CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height) }
+          NSColor(white: dark ? 0.2 : 0.9, alpha: 1).setFill()
+          NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+          let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: CGFloat(14 + i % 7)),
+            .foregroundColor: dark ? NSColor.white : NSColor.black]
+          let extent = title.size(withAttributes: attrs)
+          title.draw(at: CGPoint(x: rect.midX - extent.width / 2, y: rect.midY - extent.height / 2), withAttributes: attrs)
+        }
+        let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85])!
+        return (.init(jpeg: data, width: rep.pixelsWide, height: rep.pixelsHigh, bounds: CGRect(origin: .zero, size: size)), target)
+      }
+      let point: CGPoint?
+      if let model {
+        let reply = try await UsRDriver.ask(model: model,
+          messages: [.init(role: "user", text: UsRDriver.holoWhere("Click " + label), pictures: [shot.jpeg])],
+          maxTokens: 40, temperature: 0, timeout: 15, loadedOnly: true)
+        point = UsRDriver.holoPoint(reply).map { shot.point(normalized: $0[0], $0[1]) }
+      } else {
+        let labels = await observer.read(shot)
+        let cached = await observer.read(shot)
+        precondition(labels == cached)
+        point = UsRTree.pick(labels, key: label)
+        if let point {
+          precondition(!UsRTree.contradicts(label, at: point, labels: labels))
+          precondition(UsRTree.acceptsLabel(label, role: "AXStaticText", ownName: label, control: nil))
+        }
+      }
+      if let point, target.contains(point) { hits += 1 }
+      if (i + 1).isMultiple(of: 50) { UsRDiagnostics.event(.step) }
+    }
+    print("\(model ?? "Vision OCR") synthetic targets: \(hits)/\(count) in \(start.duration(to: .now))")
+    guard hits > 0 else { throw UsRScreen.Failure(message: "No targets recognised.") }
+  }
 }

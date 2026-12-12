@@ -10,11 +10,10 @@ struct OtherMacsSection: View {
     Section {
       ForEach(links.links) { link in
         HStack(spacing: 10) {
-          Circle().fill(links.online.contains(link.id) ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
           Image(systemName: "laptopcomputer").foregroundStyle(.secondary)
           VStack(alignment: .leading, spacing: 1) {
             Text(link.name)
-            Text("Linked \(link.paired.formatted(date: .abbreviated, time: .omitted))").editrFont(.caption).foregroundStyle(.secondary)
+            Text("\(links.online.contains(link.id) ? "Connected" : "Offline") · Linked \(link.paired.formatted(date: .abbreviated, time: .omitted))").editrFont(.caption).foregroundStyle(.secondary)
           }
           Spacer()
           Button("Open", systemImage: "macwindow") { openWindow(id: "otherMac", value: link.id) }
@@ -99,7 +98,7 @@ private struct ConnectMacSheet: View {
         .disabled(working || code.filter(\.isNumber).count != 8 || (chosen == nil && address.isEmpty))
       }
     }
-    .padding(24).frame(width: 440)
+    .padding(24).frame(width: 440).editrCanvas()
     .onAppear { links.browse() }
     .onDisappear { links.stopBrowsing() }
   }
@@ -107,6 +106,8 @@ private struct ConnectMacSheet: View {
 
 /// Another Mac's memories, read live into memory and never written here, with Add and Replace.
 struct OtherMacView: View {
+  @Environment(\.theme) private var theme
+  @State private var reading = false
   let linkID: String
   @ObservedObject var links = Brain.shared.macLinks
   @State private var notes: [NoteRow] = []
@@ -135,15 +136,28 @@ struct OtherMacView: View {
       }
       .searchable(text: $query, prompt: "Search \(link?.name ?? "the other Mac")")
       .overlay {
-        if loading { ProgressView() } else if notes.isEmpty { ContentUnavailableView("No memories shared", systemImage: "tray") }
+        if loading {
+          ProgressView("Loading memories…")
+        } else if problem.isEmpty && shown.isEmpty {
+          ContentUnavailableView(notes.isEmpty ? "No memories shared" : "No matches", systemImage: "tray")
+        }
       }
-      .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+      .scrollContentBackground(theme.isNative ? .automatic : .hidden)
+      .background(theme.isNative ? .clear : theme.surface)
+      .navigationSplitViewColumnWidth(min: 210, ideal: 250, max: 420)
     } detail: {
-      ScrollView {
-        Text(text.isEmpty ? (selection == nil ? "Choose a memory" : "Loading…") : text)
-          .font(.system(.body, design: .monospaced)).textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-      }
+      Group {
+        if reading {
+          ProgressView("Opening memory…")
+        } else if selection == nil {
+          ContentUnavailableView("Select a memory", systemImage: "doc.text")
+        } else {
+          ScrollView {
+            Text(text.isEmpty ? "No text to show" : text).editrMono(.body).textSelection(.enabled)
+              .frame(maxWidth: 720, alignment: .leading).padding(20)
+          }
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity).editrCanvas()
     }
     .navigationTitle(link.map { "\($0.name)'s memories" } ?? "Other Mac")
     .navigationSubtitle(subtitle)
@@ -159,8 +173,12 @@ struct OtherMacView: View {
     }
     .overlay(alignment: .bottom) {
       if !problem.isEmpty {
-        Label(problem, systemImage: "exclamationmark.triangle").padding(10)
-          .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10)).padding()
+        HStack {
+          Label(problem, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+          Button("Try Again") {
+            Task { await load(); if problem.isEmpty { await read() } }
+          }.disabled(loading || reading || link == nil)
+        }.padding(10).controlSurface().padding()
       }
     }
     .task(id: linkID) { await load() }
@@ -186,7 +204,7 @@ struct OtherMacView: View {
   }
 
   private func load() async {
-    guard let link else { return }
+    guard let link else { loading = false; problem = "This Mac is no longer linked."; return }
     loading = true
     do {
       let hello = try await links.call(link, "hello", ["name": JSON(Host.current().localizedName ?? "Mac")])
@@ -204,12 +222,17 @@ struct OtherMacView: View {
   }
   private func read() async {
     text = ""
+    reading = false
     guard let link, let path = selection else { return }
+    reading = true
+    defer { if !Task.isCancelled && selection == path { reading = false } }
     do {
       let note = try await links.call(link, "notes.read", ["path": .string(path)])
+      guard !Task.isCancelled, selection == path else { return }
+      problem = ""
       text = note["raw"]?.string ?? note["text"]?.string ?? ""
     } catch {
-      problem = error.localizedDescription
+      if !Task.isCancelled && selection == path { problem = error.localizedDescription }
     }
   }
   private func search() async {
@@ -218,6 +241,7 @@ struct OtherMacView: View {
     try? await Task.sleep(for: .milliseconds(300))
     guard !Task.isCancelled else { return }
     let found = try? await links.call(link, "search", ["query": .string(q)])
+    guard !Task.isCancelled else { return }
     hits = (found?.array ?? []).compactMap { $0["path"]?.string }
   }
 }
@@ -296,7 +320,7 @@ private struct TransferSheet: View {
         }
       }
     }
-    .padding(24).frame(width: 520)
+    .padding(24).frame(width: 520).editrCanvas()
     .onChange(of: review) { understood = false }
     .task { if !(replace && level != "private") { await load() } }
   }

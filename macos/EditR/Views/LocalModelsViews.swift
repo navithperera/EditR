@@ -4,12 +4,18 @@ import SwiftUI
 /// which load when EditR opens, deleting one, and the models the Fast and Medium executors use.
 struct ModelsSettings: View {
   @ObservedObject private var models = LocalModels.shared
+  @AppStorage(LocalModels.conserveKey) private var conserving = true
   @State private var atStartup = Set(LocalModels.atStartup)
   @State private var deleting: LocalModels.Model?
   @State private var settingUp = false
   var body: some View {
     Form {
       Section {
+        Toggle("Conserve memory with one model at a time", isOn: $conserving)
+        if conserving {
+          Text("EditR skips startup loads, checks available memory and runs one LM Studio request at a time. Unload the current model before switching. Other apps can still load models.")
+            .font(.callout).foregroundStyle(.secondary)
+        }
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
       } footer: {
         Text("The Fast and Medium executors on this Mac use models from LM Studio: Holo 3.1 is recommended for both. Choose which in Settings › Computer Use.")
@@ -65,6 +71,7 @@ struct ModelsSettings: View {
 private struct ModelRow: View {
   let model: LocalModels.Model
   @Binding var atStartup: Bool
+  @AppStorage(LocalModels.conserveKey) private var conserving = true
   let delete: () -> Void
   @ObservedObject private var models = LocalModels.shared
   var body: some View {
@@ -92,7 +99,7 @@ private struct ModelRow: View {
         Button("Load") { Task { await models.load(model.key) } }
       }
       Menu {
-        Toggle("Load When EditR Opens", isOn: $atStartup)
+        Toggle("Load When EditR Opens", isOn: $atStartup).disabled(conserving)
         Divider()
         Button("Move to Trash…", systemImage: "trash", role: .destructive, action: delete)
       } label: {
@@ -100,7 +107,7 @@ private struct ModelRow: View {
       }
       .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
-    .help(atStartup ? "Loads when EditR opens" : "")
+    .help(atStartup && !conserving ? "Loads when EditR opens" : "")
   }
 }
 
@@ -179,7 +186,7 @@ struct ModelSetup: View {
     let _ = chosen
     return VStack(alignment: .leading, spacing: 16) {
       Text("Set up Computer Use on this Mac").editrFont(.title2, weight: .semibold)
-      Text("EditR can use your Mac with models that run on it, in LM Studio, so nothing leaves your Mac. Get one or both, or skip this and set them up later in Settings › Models.")
+      Text("Choose a local model in LM Studio for Computer Use. You can also set this up later in Settings › Models.")
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if !models.running {
         Label("LM Studio isn't running. Install and open it, turn on its local server, then check again.", systemImage: "exclamationmark.triangle")
@@ -199,7 +206,7 @@ struct ModelSetup: View {
         Button("Done") { finish() }.keyboardShortcut(.defaultAction).editrButton(.primary)
       }
     }
-    .padding(24).frame(width: 520)
+    .padding(24).frame(width: 520).editrCanvas()
     .task { await models.refresh() }
   }
 
@@ -230,8 +237,7 @@ struct ModelSetup: View {
         }
       }
     }
-    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    .frame(maxWidth: .infinity, alignment: .leading).editrCard()
   }
 
   private func finish() {

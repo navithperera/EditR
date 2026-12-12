@@ -281,7 +281,7 @@ struct MemoryOutline: View {
           }
         }
       }
-    }.padding(20).frame(minWidth: 600, idealWidth: 700, minHeight: 420, idealHeight: 530)
+    }.padding(20).frame(minWidth: 600, idealWidth: 700, minHeight: 420, idealHeight: 530).editrCanvas()
       .interactiveDismissDisabled(busy)
       .task {
         chosen = initialSection ?? ""
@@ -377,7 +377,7 @@ struct ProvenanceLine: View {
                 }
               }
             }.padding()
-          }.frame(width: 360).frame(maxHeight: 320)
+          }.frame(width: 360).frame(maxHeight: 320).editrCanvas()
         }
       }
     }

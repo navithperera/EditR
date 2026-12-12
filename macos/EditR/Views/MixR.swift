@@ -66,10 +66,11 @@ struct MixREventRow: View {
 
 /// The council at work on the current question.
 struct MixRWorking: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @ObservedObject var conversation: MixRConversation
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
-      MixRMark(active: true, reduced: false).frame(width: 28, height: 28)
+      MixRMark(active: true, reduced: reduced).frame(width: 28, height: 28)
       VStack(alignment: .leading, spacing: 8) {
         TimelineView(.periodic(from: .now, by: 1)) { context in
           let seconds = Int(context.date.timeIntervalSince(conversation.started ?? context.date))
@@ -84,206 +85,32 @@ struct MixRWorking: View {
   }
 }
 
-/// The effort budget: one slider from Quick to Thorough. Each band clicks into place with a
-/// detent you can feel on a trackpad, and reaching Thorough sets off a small burst of sparks
-/// and a light that keeps sweeping the bar while it stays at full effort.
+/// Keep the continuous budget and band feedback, with native keyboard and VoiceOver controls.
 struct EffortSlider: View {
   @Binding var budget: MixRBudget
-  let reduced: Bool
-  @Environment(\.theme) private var theme
-  @State private var dragging = false
-  /// The detent that just clicked, for its pop.
-  @State private var popped: Int?
-  /// When the slider last reached Thorough, for the spark burst.
-  @State private var burst: Date?
-  static let detents: [Double] = [0.2, 0.45, 0.7, 0.9]
-  static func band(_ level: Double) -> Int { detents.filter { level >= $0 }.count }
-  private var maxed: Bool { budget.mode == .simple && budget.level >= 0.9 }
-  private var symbol: String {
-    switch budget.level {
-    case ..<0.2: "hare.fill"
-    case ..<0.45: "bolt.fill"
-    case ..<0.7: "scalemass.fill"
-    case ..<0.9: "brain.head.profile"
-    default: "sparkles"
-    }
-  }
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 6) {
-        Image(systemName: budget.mode == .simple ? symbol : "slider.horizontal.3")
-          .contentTransition(.symbolEffect(.replace))
-          .symbolEffect(.bounce, value: reduced || theme.style == .folio ? 0 : Self.band(budget.level))
-          .foregroundStyle(theme.primary)
-        Text(budget.mode == .simple ? budget.levelName : "Custom: \(budget.mode.title)")
-          .fontWeight(.medium).contentTransition(.interpolate)
-        if maxed {
-          Text("Full effort").editrEyebrow()
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-        }
+    VStack(alignment: .leading, spacing: 3) {
+      HStack {
+        Text(budget.mode == .simple ? budget.levelName : "Custom · \(budget.mode.title)")
+          .editrFont(.callout, weight: .medium)
         Spacer()
         Text(budget.summary).editrFont(.caption).foregroundStyle(.secondary).monospacedDigit()
-          .contentTransition(.numericText())
       }
-      GeometryReader { geo in
-        let width = geo.size.width
-        let x = width * budget.level
-        ZStack(alignment: .leading) {
-          Capsule().fill(theme.isNative ? AnyShapeStyle(.quaternary) : AnyShapeStyle(theme.secondaryContainer))
-            .frame(height: theme.style == .bloom ? 12 : 6)
-          Capsule().fill(theme.primary)
-            .frame(width: max(theme.style == .bloom ? 12 : 6, x), height: theme.style == .bloom ? 12 : 6)
-            .overlay { if maxed && !reduced && theme.style != .folio { Sheen() } }
-            .clipShape(Capsule())
-          ForEach(Array(Self.detents.enumerated()), id: \.offset) { index, detent in
-            Circle()
-              .fill(budget.level >= detent ? theme.onPrimary.opacity(0.85) : theme.secondaryText.opacity(0.45))
-              .frame(width: 4, height: 4)
-              .scaleEffect(popped == index ? 2.2 : 1)
-              .offset(x: width * detent - 2)
-          }
-          thumb
-            .offset(x: x - thumbWidth / 2)
-          if let burst, !reduced {
-            Sparks(start: burst, colors: theme.isNative ? [theme.primary, .yellow, .orange] : [theme.primary, theme.tertiary, theme.positive])
-              .frame(width: 120, height: 120)
-              .offset(x: x - 60)
-              .allowsHitTesting(false)
-          }
-        }
-        .frame(height: 26)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0)
-            .onChanged { value in
-              dragging = true
-              budget.mode = .simple
-              budget.level = min(1, max(0, value.location.x / max(width, 1)))
-            }
-            .onEnded { _ in dragging = false })
+      Slider(value: Binding(get: { budget.level }, set: {
+        budget.mode = .simple
+        budget.level = $0
+      }), in: 0...1) {
+        Text("Council effort")
+      } minimumValueLabel: {
+        Text("Quick").editrFont(.caption)
+      } maximumValueLabel: {
+        Text("Thorough").editrFont(.caption)
       }
-      .frame(height: 26)
-      .opacity(budget.mode == .simple ? 1 : 0.45)
-      HStack {
-        Text("Quick")
-        Spacer()
-        Text("Balanced")
-        Spacer()
-        Text("Thorough").foregroundStyle(maxed ? theme.primary : theme.secondaryText)
-      }.editrFont(.caption2).foregroundStyle(.secondary)
-    }
-    .onChange(of: Self.band(budget.level)) { old, new in
-      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-      let index = max(old, new) - 1
-      guard index >= 0, !reduced else { return }
-      withAnimation(theme.style == .folio ? .easeOut(duration: 0.16) : .spring(response: 0.18, dampingFraction: 0.45)) { popped = index }
-      Task {
-        try? await Task.sleep(for: .milliseconds(180))
-        withAnimation(.easeOut(duration: 0.2)) { if popped == index { popped = nil } }
-      }
-      if new == Self.detents.count, old < new { burst = .now }
-    }
-    .animation(reduced ? nil : theme.style == .folio ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.68), value: budget.level)
-    .animation(reduced ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: dragging)
-    .animation(reduced ? nil : .spring(response: 0.35, dampingFraction: 0.6), value: maxed)
-    .help("How much effort the council may spend: more rounds, time and usage give better answers")
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Effort")
-    .accessibilityValue("\(budget.levelName), \(budget.summary)")
-    .accessibilityAdjustableAction { direction in
-      budget.mode = .simple
-      budget.level = min(1, max(0, budget.level + (direction == .increment ? 0.1 : -0.1)))
-    }
-  }
-
-  private var thumbWidth: CGFloat {
-    switch theme.style {
-    case .native: dragging ? 24 : 20
-    case .folio: 14
-    case .bloom: dragging ? 3 : 5
-    }
-  }
-  /// Native: Apple's white knob. Folio: an ink dot. Bloom: Material's slim handle, which
-  /// narrows while held.
-  @ViewBuilder private var thumb: some View {
-    switch theme.style {
-    case .native:
-      Circle().fill(.white)
-        .frame(width: thumbWidth, height: thumbWidth)
-        .shadow(color: .black.opacity(0.22), radius: dragging ? 4 : 2, y: 1)
-        .overlay {
-          if maxed && !reduced {
-            Circle().strokeBorder(theme.primary, lineWidth: 2)
-              .phaseAnimator([false, true]) { ring, on in ring.scaleEffect(on ? 1.5 : 1).opacity(on ? 0 : 0.8) }
-                animation: { _ in .easeOut(duration: 1.4) }
-          }
-        }
-    case .folio:
-      Circle().fill(theme.text)
-        .frame(width: 14, height: 14)
-        .overlay(Circle().strokeBorder(theme.canvas, lineWidth: 2))
-        .scaleEffect(dragging ? 1.15 : 1)
-    case .bloom:
-      Capsule().fill(theme.primary)
-        .frame(width: thumbWidth, height: 26)
-        .overlay {
-          if maxed && !reduced {
-            Capsule().fill(theme.primary.opacity(0.25))
-              .frame(width: 22, height: 34)
-              .phaseAnimator([false, true]) { glow, on in glow.scaleEffect(on ? 1.25 : 0.9).opacity(on ? 0.2 : 0.5) }
-                animation: { _ in .spring(response: 0.9, dampingFraction: 0.5) }
-          }
-        }
-    }
-  }
-}
-
-/// A soft light that sweeps along the filled bar while effort is at its highest.
-private struct Sheen: View {
-  var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-      let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.2) / 2.2
-      GeometryReader { geo in
-        Rectangle()
-          .fill(.white.opacity(0.45))
-          .frame(width: 18)
-          .blur(radius: 6)
-          .offset(x: -24 + (geo.size.width + 48) * t)
-      }
-    }
-    .allowsHitTesting(false)
-  }
-}
-
-/// Twelve sparks that fly out from the thumb once, when the slider reaches Thorough.
-private struct Sparks: View {
-  let start: Date
-  let colors: [Color]
-  var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 60)) { context in
-      let elapsed = context.date.timeIntervalSince(start)
-      Canvas { ctx, size in
-        guard elapsed < 0.9 else { return }
-        let progress = elapsed / 0.9
-        let ease = 1 - pow(1 - progress, 3)
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        for i in 0..<12 {
-          let angle = Double(i) / 12 * 2 * .pi + Double(i % 3) * 0.21
-          let distance = (22 + Double(i % 4) * 7) * ease
-          let p = CGPoint(x: center.x + cos(angle) * distance, y: center.y + sin(angle) * distance)
-          let r = (i % 2 == 0 ? 3.2 : 2.2) * (1 - progress * 0.6)
-          var star = Path()
-          // A four-pointed spark.
-          for k in 0..<8 {
-            let a = Double(k) * .pi / 4
-            let len = k % 2 == 0 ? r * 1.8 : r * 0.55
-            let q = CGPoint(x: p.x + cos(a) * len, y: p.y + sin(a) * len)
-            if k == 0 { star.move(to: q) } else { star.addLine(to: q) }
-          }
-          star.closeSubpath()
-          ctx.opacity = 1 - progress
-          ctx.fill(star, with: .color(colors[i % colors.count]))
-        }
+      .labelsHidden()
+      .accessibilityValue("\(budget.levelName), \(budget.summary)")
+      .help("More effort allows more rounds, time and usage")
+      .onChange(of: budget.levelName) {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       }
     }
   }
@@ -360,7 +187,7 @@ struct MixRMembers: View {
         Text("Your AIs")
       } footer: {
         Text(
-          "New chats start with the AIs that are on, in this order: in Council mode the first leads. DreamR and Reorganize's council use this list too. Drag to reorder, strongest first; EditR starts from a general ranking. Seats sets how many copies of an AI take part, each with its own model and effort. EditR runs each AI itself, with no access to your files"
+          "New chats start with the AIs that are on, in this order: in Council mode the first leads. Dream and Reorganize's council use this list too. Drag to reorder, strongest first; EditR starts from a general ranking. Seats sets how many copies of an AI take part, each with its own model and effort. EditR runs each AI itself, with no access to your files"
             + (session.tools.isEmpty ? ". Install Claude Code, Codex or Antigravity to add them." : ".")
         ).editrFont(.caption)
       }

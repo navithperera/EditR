@@ -120,7 +120,6 @@ private struct PhoneRow: View {
       }
     } header: {
       HStack(spacing: 8) {
-        Circle().fill(online ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
         Image(systemName: device.isMac ? "laptopcomputer" : "smartphone").foregroundStyle(.secondary)
         Text(device.name)
         if !device.model.isEmpty && device.model != device.name {
@@ -220,7 +219,7 @@ private struct PairingSheet: View {
         ProgressView("Preparing…")
       }
     }
-    .padding(28).frame(width: 380)
+    .padding(28).frame(width: 380).editrCanvas()
   }
   static func qr(_ text: String) -> NSImage? {
     let filter = CIFilter.qrCodeGenerator()

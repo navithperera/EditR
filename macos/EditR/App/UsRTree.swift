@@ -7,7 +7,7 @@ import Foundation
 /// if the control there is named something else, the spot is wrong.
 enum UsRTree {
   /// What a step's words say about the kind of thing, not its name: “the Send button” is “send”.
-  private static let leading: Set<String> = ["the", "a", "an", "click", "press", "tap", "select", "choose", "open", "double", "right"]
+  private static let leading: Set<String> = ["the", "a", "an", "click", "press", "tap", "select", "choose", "open", "double", "right", "double-click", "right-click", "check"]
   private static let trailing: Set<String> = ["button", "field", "icon", "tab", "checkbox", "link", "menu", "folder", "shortcut", "toggle", "option", "bar"]
   /// Where a step points: “Wi-Fi in the sidebar” is “Wi-Fi”.
   private static let places = [" in the ", " in ", " on the ", " on ", " under ", " next to ", " at the ", " inside ", " from the ", " of the "]
@@ -36,11 +36,7 @@ enum UsRTree {
     guard let name, !normalized(name).isEmpty else { return true }
     let have = normalized(name), want = normalized(key)
     guard !want.isEmpty else { return true }
-    if have.contains(want) || want.contains(have) { return true }
-    func words(_ text: String) -> [String] {
-      text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count >= 3 }
-    }
-    return words(key).contains { have.contains(normalized($0)) } || words(name).contains { want.contains(normalized($0)) }
+    return have == want || (want == "send" && have == "sendmessage")
   }
 
   /// One control in the tree: the names it goes by, its kind, and where it is on the screen.
@@ -64,6 +60,13 @@ enum UsRTree {
     }
     guard controls.count == 1, let frame = controls.first else { return nil }
     return CGPoint(x: frame.midX, y: frame.midY)
+  }
+
+  static func ambiguous(_ candidates: [Candidate], key: String) -> Bool {
+    let want = normalized(key)
+    guard want.count >= 2 else { return false }
+    return candidates.contains { candidate in candidate.names.contains { normalized($0) == want } }
+      && pick(candidates, key: key) == nil
   }
 
   /// The kinds of control a step can name.
@@ -92,7 +95,7 @@ enum UsRTree {
       let element = queue[index]
       index += 1
       seen += 1
-      if let children: [AXUIElement] = read(element, kAXChildrenAttribute) { queue.append(contentsOf: children) }
+      if let children: [AXUIElement] = read(element, kAXChildrenAttribute) { queue.append(contentsOf: children.prefix(max(0, limit - queue.count))) }
       guard let role: String = read(element, kAXRoleAttribute), roles.contains(role) else { continue }
       if let enabled: Bool = read(element, kAXEnabledAttribute), !enabled { continue }
       if let subrole: String = read(element, kAXSubroleAttribute), subrole == "AXSecureTextField" { continue }
@@ -113,9 +116,18 @@ enum UsRTree {
     return found
   }
 
-  /// Where to click for a step's name in an app, or nil when the tree doesn't show it plainly.
-  static func find(_ key: String, in pid: pid_t, within: CGRect) -> CGPoint? {
-    guard !key.isEmpty else { return nil }
-    return pick(candidates(in: pid, within: within), key: key)
+  /// An OCR label may be a child of a button. An explicit conflicting title always wins.
+  @MainActor static func acceptsLabel(_ key: String, role: String, ownName: String?, control: String?) -> Bool {
+    guard !normalized(key).isEmpty, agrees(name: control, with: key) else { return false }
+    if let control, !normalized(control).isEmpty { return true }
+    if let ownName, !normalized(ownName).isEmpty { return agrees(name: ownName, with: key) }
+    return UsRScreen.namedRoles.contains(role)
+  }
+
+  static func contradicts(_ key: String, at point: CGPoint, labels: [Candidate]) -> Bool {
+    guard !normalized(key).isEmpty else { return false }
+    return labels.contains { label in
+      label.frame.contains(point) && !label.names.isEmpty && !label.names.contains { agrees(name: $0, with: key) }
+    }
   }
 }

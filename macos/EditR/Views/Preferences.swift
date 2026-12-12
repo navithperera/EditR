@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, chats, computerUse, models, voice, phones, dreamr, atlas
+  case general, editor, folder, changes, search, ais, chats, computerUse, models, voice, phones, dreamr
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -11,15 +11,14 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .editor: "Editor"
     case .folder: "Memory Folder"
     case .changes: "AI Changes"
-    case .search: "Search"
+    case .search: "Search & Atlas"
     case .ais: "Connected AIs"
     case .chats: "Chats"
     case .computerUse: "Computer Use"
     case .models: "Models"
     case .voice: "Voice"
     case .phones: "Devices"
-    case .dreamr: "DreamR"
-    case .atlas: "Atlas"
+    case .dreamr: "Dream"
     }
   }
   var symbol: String {
@@ -36,9 +35,25 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .voice: "waveform"
     case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
-    case .atlas: "globe"
     }
   }
+}
+
+// The Settings scene defaults to a preferences toolbar, which reserves a second row
+// even with a SwiftUI windowToolbarStyle. Apply the unified style after attachment.
+private struct SettingsTitlebar: NSViewRepresentable {
+  final class Attachment: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      Task { @MainActor [weak self] in
+        guard let window = self?.window else { return }
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+      }
+    }
+  }
+  func makeNSView(context: Context) -> Attachment { Attachment() }
+  func updateNSView(_ view: Attachment, context: Context) {}
 }
 
 /// Every setting in one place, each with a plain explanation of what it does.
@@ -47,16 +62,24 @@ struct Preferences: View {
   @Environment(\.theme) private var theme
   @AppStorage("settingsPane") private var pane = SettingsPane.general.rawValue
   @State private var notice = ""
+  private var currentPane: SettingsPane {
+    pane == "atlas" ? .search : SettingsPane(rawValue: pane) ?? .general
+  }
+  private func entries(_ panes: [SettingsPane]) -> some View {
+    ForEach(panes) { p in Label(p.title, systemImage: p.symbol).tag(p) }
+  }
   var body: some View {
     NavigationSplitView {
-      List(SettingsPane.allCases, selection: Binding(get: { SettingsPane(rawValue: pane) ?? .general }, set: { pane = $0.rawValue })) { p in
-        Label(p.title, systemImage: p.symbol).tag(p)
+      List(selection: Binding(get: { currentPane }, set: { pane = $0.rawValue })) {
+        entries([.general, .editor, .search])
+        Section("Memories") { entries([.folder, .changes, .dreamr]) }
+        Section("Connections") { entries([.ais, .chats, .computerUse, .models, .voice, .phones]) }
       }.navigationSplitViewColumnWidth(190)
         .scrollContentBackground(theme.isNative ? .automatic : .hidden)
         .background(theme.isNative ? Color.clear : theme.surface)
     } detail: {
       Group {
-        switch SettingsPane(rawValue: pane) ?? .general {
+        switch currentPane {
         case .general: GeneralSettings()
         case .editor: EditorSettings()
         case .folder: FolderSettings(notice: $notice)
@@ -69,12 +92,11 @@ struct Preferences: View {
         case .voice: VoiceSettings()
         case .phones: PhoneSettings(server: brain.companion)
         case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
-        case .atlas: AtlasSettings()
         }
       }
       .formStyle(.grouped)
       .editrCanvas()
-      .navigationTitle((SettingsPane(rawValue: pane) ?? .general).title)
+      .navigationTitle(currentPane.title)
       .safeAreaInset(edge: .bottom) {
         if !notice.isEmpty {
           Label(notice, systemImage: "info.circle").editrFont(.callout).foregroundStyle(.secondary)
@@ -83,6 +105,7 @@ struct Preferences: View {
       }
     }
     .frame(width: 780, height: 560)
+    .background(SettingsTitlebar())
     .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
     .background(theme.isNative ? Color.clear : theme.canvas)
     .onChange(of: pane) { notice = "" }
@@ -99,16 +122,24 @@ struct Preferences: View {
 }
 
 private struct GeneralSettings: View {
+  @AppStorage("homeTiles") private var tiles = false
   @EnvironmentObject var brain: Brain
   var body: some View {
     Form {
       Section {
         AppearanceControls()
       } header: {
-        Text("Look")
+        Text("Style")
       } footer: {
         Text("System follows your Mac's light or dark setting. Daylight is always light and Midnight always dark.")
       }
+      Section {
+        Picker("Home layout", selection: $tiles) {
+          Label("List", systemImage: "list.bullet").tag(false)
+          Label("Tiles", systemImage: "square.grid.2x2").tag(true)
+        }.pickerStyle(.segmented)
+      }
+      FontSettings()
       Section("Menu bar") {
         Toggle(
           isOn: Binding(
@@ -275,6 +306,7 @@ private struct SearchSettings: View {
       } footer: {
         Text("Without it, search matches the words you type. Both kinds of search are used by connected AIs too.")
       }
+      AtlasSettings()
     }
   }
 }
@@ -375,6 +407,8 @@ private struct ChatsSettings: View {
 private struct ComputerUseSettings: View {
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
+  @AppStorage(LocalModels.conserveKey) private var conserveMemory = true
+  @AppStorage("usrAutoGrounding") private var autoGrounding = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   /// The executor's mode for new chats, kept while new chats are off.
   @AppStorage("usrExecutorMode") private var executorMode = UsRMode.direct.rawValue
@@ -522,6 +556,16 @@ private struct ComputerUseSettings: View {
       Section {
         ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
           LookerRow(local: local)
+        }
+        Toggle(isOn: Binding(get: { !conserveMemory && autoGrounding }, set: { autoGrounding = $0 })) {
+          titled("Auto retry with Holo Medium", "If Fast finds a conflicting control twice, try an already loaded local Holo 4B. Leave off for Fast only.")
+        }
+        .disabled(conserveMemory)
+        if conserveMemory {
+          Text("Medium retries are off while Settings › Models limits EditR to one model.").font(.callout).foregroundStyle(.secondary)
+        }
+        Button("Show Computer Use diagnostics") {
+          NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.file])
         }
       } header: {
         Text("Executors on this Mac")
@@ -786,39 +830,36 @@ private struct AtlasSettings: View {
   @AppStorage("atlasMomentumOn") private var momentumOn = true
   @AppStorage("atlasMomentum") private var momentum = 0.5
   var body: some View {
-    Form {
-      Section {
-        AtlasLayoutPicker(layout: $layout, title: "View")
-        Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary)
-      } footer: {
-        Text("The Memory Atlas draws your memories as a map, grouped by category.")
+    Section("Atlas") {
+      AtlasLayoutPicker(layout: $layout, title: "Open Atlas in")
+      Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary)
+    }
+    Section {
+      Text("Sets the starting view each time you open Atlas. Switching views there won’t change this setting.").editrFont(.caption).foregroundStyle(.secondary)
+      Toggle(isOn: $showsLayoutPicker) {
+        titled("Show view buttons above the atlas", "Switch layouts without opening Settings.")
       }
-      Section {
-        Toggle(isOn: $showsLayoutPicker) {
-          titled("Show view buttons above the atlas", "Switch between Orbit, Canopy, Clusters and Map with one click.")
-        }
-        Toggle(isOn: $folderGuides) {
-          titled("Show folder lines", "Dotted lines join memories saved in the same folder, in Orbit and Clusters.")
-        }
+      Toggle(isOn: $folderGuides) {
+        titled("Show folder lines", "Dotted lines join memories saved in the same folder, in Orbit and Clusters.")
       }
-      Section {
-        Toggle(isOn: $momentumOn) {
-          titled("Keep Orbit spinning after a drag", "Let go mid-drag and the globe carries on turning, slowing to a stop. Grab it or click a memory to stop it.")
-        }
-        LabeledContent("Momentum") {
-          Slider(value: $momentum, in: 0.1...1) {
-            Text("Momentum")
-          } minimumValueLabel: {
-            Text("Light")
-          } maximumValueLabel: {
-            Text("Heavy")
-          }.labelsHidden()
-        }
-        .disabled(!momentumOn)
-        .help("Light stops soon after you let go; Heavy glides on for longer.")
-      } footer: {
-        Text("Orbit never spins on its own when Reduce Motion is on in System Settings › Accessibility › Display.")
+    }
+    Section {
+      Toggle(isOn: $momentumOn) {
+        titled("Keep Orbit spinning after a drag", "Let go mid-drag and the globe carries on turning, slowing to a stop. Grab it or click a memory to stop it.")
       }
+      LabeledContent("Momentum") {
+        Slider(value: $momentum, in: 0.1...1) {
+          Text("Momentum")
+        } minimumValueLabel: {
+          Text("Light")
+        } maximumValueLabel: {
+          Text("Heavy")
+        }.labelsHidden()
+      }
+      .disabled(!momentumOn)
+      .help("Light stops soon after you let go; Heavy glides on for longer.")
+    } footer: {
+      Text("Orbit never spins on its own when Reduce Motion is on in System Settings › Accessibility › Display.")
     }
   }
 }
@@ -844,7 +885,7 @@ struct ModePicker: View {
     }
   }
 }
-/// The menu bar panel: WavR status, a small Memory Atlas, changes waiting for review, a quick
+/// The menu bar panel: WavR status, a small Atlas, changes waiting for review, a quick
 /// way to add a memory, and search.
 struct MenuUtility: View {
   @EnvironmentObject var brain: Brain
@@ -1011,7 +1052,7 @@ struct MenuUtility: View {
   }
 }
 
-/// A small Memory Atlas for the menu bar panel, in any of its five views.
+/// A small Atlas for the menu bar panel, in any of its five views.
 struct MiniAtlas: View {
   @EnvironmentObject var brain: Brain
   @AppStorage("menuAtlasLayout") private var layout = AtlasLayout.orbit

@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
+    UsRDiagnostics.event(.launch)
     // AI apps can hand EditR their permission requests whenever it runs.
     Brain.shared.permissions.open()
     // Paired phones can connect whenever EditR runs, if the owner turned that on.
@@ -14,6 +15,7 @@ import SwiftUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Computer Use hides EditR's windows while an AI works; that isn't the owner closing them.
+    UsRDiagnostics.event(.lastWindow)
     if UsRSession.shared.keepsAppOpen { return false }
     let brain = Brain.shared
     brain.visible(false)
@@ -26,6 +28,7 @@ import SwiftUI
     return true
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    UsRDiagnostics.event(.quitRequested)
     guard !Brain.shared.drafts.isEmpty else { return .terminateNow }
     Task {
       let done = await Brain.shared.flushDrafts()
@@ -34,7 +37,10 @@ import SwiftUI
     }
     return .terminateLater
   }
-  func applicationWillTerminate(_ notification: Notification) { Brain.shared.visible(false) }
+  func applicationWillTerminate(_ notification: Notification) {
+    UsRDiagnostics.event(.terminated)
+    Brain.shared.visible(false)
+  }
 }
 #if !EDITR_REGRESSION
 @main
@@ -57,6 +63,7 @@ struct EditRApp: App {
       // Declared with SwiftUI so the menu survives SwiftUI rebuilding the menu bar.
       .commands { MemoryCommands() }
     Settings { AnyView(Preferences().environmentObject(Brain.shared).modifier(WindowTheme())) }
+      .windowToolbarStyle(.unified(showsTitle: false))
     // Another Mac's memories, read live and never saved here.
     WindowGroup("Other Mac", id: "otherMac", for: String.self) { $link in
       if let link {
@@ -93,8 +100,16 @@ private struct MenuIcon: View {
 
 /// The Memory menu: note, search and AI bridge commands with their keyboard shortcuts.
 private struct MemoryCommands: Commands {
+  @FocusedBinding(\.workspaceSelection) private var workspace
   @ObservedObject var brain = Brain.shared
   var body: some Commands {
+    CommandGroup(after: .sidebar) {
+      ForEach(Array(Area.places.enumerated()), id: \.element) { index, area in
+        Button(area.placeName) { workspace = area }
+          .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+          .disabled(workspace == nil || brain.changingVault || brain.sheet != nil)
+      }
+    }
     CommandMenu("Memory") {
       Button("New Note", systemImage: "square.and.pencil") { if Brain.shared.vault != nil { Brain.shared.sheet = .newNote } }
         .keyboardShortcut("n")

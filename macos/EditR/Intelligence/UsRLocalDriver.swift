@@ -87,7 +87,7 @@ import FoundationModels
       request.timeoutInterval = 180
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
-      let (data, response) = try await URLSession.shared.data(for: request)
+      let (data, response) = try await LocalModels.shared.completion(request, model: model)
       guard (response as? HTTPURLResponse)?.statusCode == 200,
         let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any],
         let message = ((answer["choices"] as? [[String: Any]])?.first)?["message"] as? [String: Any]

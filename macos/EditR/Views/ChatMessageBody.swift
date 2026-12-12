@@ -5,16 +5,13 @@ import SwiftUI
 /// as typed, apart from fenced code. Links open in the browser and [[wikilinks]] open the note.
 struct ChatMessageBody: View {
   let blocks: [ChatMarkdown.Block]
-  /// On the accent colour, as the owner's bubble is: text and code blocks are drawn for it.
-  let onAccent: Bool
 
-  init(text: String, markdown: Bool, onAccent: Bool) {
+  init(text: String, markdown: Bool) {
     blocks = markdown ? ChatMarkdown.blocks(text) : ChatMarkdown.plainBlocks(text)
-    self.onAccent = onAccent
   }
 
   var body: some View {
-    ChatBlocks(blocks: blocks, onAccent: onAccent)
+    ChatBlocks(blocks: blocks)
       .environment(
         \.openURL,
         OpenURLAction { url in
@@ -40,11 +37,10 @@ struct ChatMessageBody: View {
 
 private struct ChatBlocks: View {
   let blocks: [ChatMarkdown.Block]
-  let onAccent: Bool
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        ChatBlockView(block: block, onAccent: onAccent)
+        ChatBlockView(block: block)
       }
     }
   }
@@ -52,7 +48,6 @@ private struct ChatBlocks: View {
 
 private struct ChatBlockView: View {
   let block: ChatMarkdown.Block
-  let onAccent: Bool
   @Environment(\.theme) private var theme
 
   var body: some View {
@@ -67,11 +62,11 @@ private struct ChatBlockView: View {
         .textSelection(.enabled)
         .padding(.top, level <= 2 ? 4 : 2)
     case .code(let language, let text):
-      ChatCodeBlock(language: language, code: text, onAccent: onAccent)
+      ChatCodeBlock(language: language, code: text)
     case .quote(let inner):
       HStack(alignment: .top, spacing: 10) {
         RoundedRectangle(cornerRadius: 1.5).fill(.secondary.opacity(0.5)).frame(width: 3)
-        ChatBlocks(blocks: inner, onAccent: onAccent).foregroundStyle(.secondary)
+        ChatBlocks(blocks: inner).foregroundStyle(.secondary)
       }.fixedSize(horizontal: false, vertical: true)
     case .list(let ordered, let start, let items):
       VStack(alignment: .leading, spacing: 4) {
@@ -84,7 +79,7 @@ private struct ChatBlockView: View {
                 Text(verbatim: ordered ? "\(start + n)." : "•").monospacedDigit()
               }
             }.frame(minWidth: ordered ? 18 : 10, alignment: .trailing)
-            ChatBlocks(blocks: item.blocks, onAccent: onAccent)
+            ChatBlocks(blocks: item.blocks)
           }
         }
       }
@@ -128,12 +123,12 @@ private struct ChatBlockView: View {
     for run in value.runs {
       if run.inlinePresentationIntent?.contains(.code) == true {
         value[run.range].font = mono
-        value[run.range].backgroundColor = onAccent ? Color.black.opacity(0.18) : Color.secondary.opacity(0.14)
+        value[run.range].backgroundColor = Color.secondary.opacity(0.14)
       }
       if let link = run.link {
         if ["http", "https", "mailto", "editr"].contains(link.scheme?.lowercased() ?? "") {
-          if !onAccent { value[run.range].foregroundColor = theme.primary }
-          value[run.range].underlineStyle = onAccent ? .single : nil
+          value[run.range].foregroundColor = theme.primary
+          value[run.range].underlineStyle = .single
         } else {
           value[run.range].link = nil
         }
@@ -165,7 +160,6 @@ private struct ChatBlockView: View {
 private struct ChatCodeBlock: View {
   let language: String
   let code: String
-  let onAccent: Bool
   @Environment(\.theme) private var theme
   @State private var copied = false
 
@@ -189,7 +183,7 @@ private struct ChatCodeBlock: View {
         .help("Copy the code")
       }
       .padding(.horizontal, 10).padding(.vertical, 5)
-      Rectangle().fill(onAccent ? Color.white.opacity(0.2) : theme.hairline).frame(height: 1)
+      Rectangle().fill(theme.hairline).frame(height: 1)
       ScrollView(.horizontal) {
         Text(colored)
           .editrMono(.callout)
@@ -198,13 +192,13 @@ private struct ChatCodeBlock: View {
           .padding(10)
       }
     }
-    .foregroundStyle(onAccent ? Color.white : Color.primary)
+    .foregroundStyle(theme.text)
     .background(
-      onAccent ? AnyShapeStyle(Color.black.opacity(0.2)) : AnyShapeStyle(Color(nsColor: .textBackgroundColor).opacity(0.7)),
+      theme.surface,
       in: RoundedRectangle(cornerRadius: 8, style: .continuous)
     )
     .overlay {
-      RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(onAccent ? Color.white.opacity(0.2) : theme.hairline)
+      RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.hairline)
     }
   }
 
@@ -212,16 +206,12 @@ private struct ChatCodeBlock: View {
     var value = AttributedString()
     for (token, range) in ChatMarkdown.tokens(code, language: language) {
       var piece = AttributedString(code[range])
-      if !onAccent {
-        switch token {
-        case .plain: break
-        case .keyword: piece.foregroundColor = Color(nsColor: .systemPink)
-        case .string: piece.foregroundColor = Color(nsColor: .systemRed)
-        case .number: piece.foregroundColor = Color(nsColor: .systemBlue)
-        case .comment: piece.foregroundColor = Color(nsColor: .secondaryLabelColor)
-        }
-      } else if token == .comment {
-        piece.foregroundColor = Color.white.opacity(0.7)
+      switch token {
+      case .plain: break
+      case .keyword: piece.foregroundColor = Color(nsColor: .systemPink)
+      case .string: piece.foregroundColor = Color(nsColor: .systemRed)
+      case .number: piece.foregroundColor = Color(nsColor: .systemBlue)
+      case .comment: piece.foregroundColor = Color(nsColor: .secondaryLabelColor)
       }
       value += piece
     }

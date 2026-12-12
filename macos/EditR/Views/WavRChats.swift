@@ -174,7 +174,7 @@ struct SaveChatSheet: View {
             || (project == Self.newTag && newProject.trimmingCharacters(in: .whitespaces).isEmpty))
       }.padding([.horizontal, .bottom], 20)
     }
-    .frame(width: 460)
+    .frame(width: 460).editrCanvas()
     .onAppear {
       title = room.chatTitle.isEmpty ? Self.suggestedTitle(room) : room.chatTitle
       project = room.chatProject

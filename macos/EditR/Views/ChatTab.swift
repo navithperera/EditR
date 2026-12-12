@@ -24,13 +24,14 @@ struct ChatList: View {
 
 /// An open chat in the list, with its mode, whether it is on air or working, and a close button.
 private struct OpenChatRow: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   let item: ChatHub.Item
   let close: () -> Void
   var body: some View {
     HStack(spacing: 8) {
       Image(systemName: item.council.on ? "circle.hexagongrid" : "bubble.left.and.bubble.right")
         .foregroundStyle(item.room.onAir ? Color.teal : Color.secondary)
-        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: item.busy)
+        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: item.busy && !reduced)
         .help(item.council.on ? "Council mode" : "Group mode")
       VStack(alignment: .leading, spacing: 1) {
         Text(item.title).lineLimit(1)
@@ -41,6 +42,7 @@ private struct OpenChatRow: View {
         Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
       }
       .buttonStyle(.borderless)
+      .accessibilityLabel("Close \(item.title)")
       .help(item.room.autosave ? "Close this chat. Its history is saved." : "Close this chat")
     }
   }
@@ -56,6 +58,7 @@ private struct OpenChatRow: View {
 /// The selected chat, with its AIs in the window's inspector, like a note's details. The chat list
 /// is the window's sidebar, hidden with its own button.
 struct ChatDetail: View {
+  @Environment(\.theme) private var theme
   @ObservedObject var chat: ChatHub
   @AppStorage("chatShowsAIs") private var showsAIs = true
   var body: some View {
@@ -72,6 +75,8 @@ struct ChatDetail: View {
     ) {
       if let item = chat.shown {
         ChatMembers(room: item.room, council: item.council).id(item.id)
+          .scrollContentBackground(.hidden)
+          .background(theme.isNative ? Color.clear : theme.canvas)
           .inspectorColumnWidth(min: 260, ideal: 290, max: 420)
       }
     }

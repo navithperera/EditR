@@ -14,11 +14,11 @@ Choose **Create New Second Brain** and pick a folder, or **Open Existing Folder 
 
 Every statement can carry a tag saying which AI it came from, when it was learned, when it took effect and how sensitive it is. The full passage behind it is kept beside the note. History keeps every version of every note, and you can restore any of them.
 
-**⌘N** creates a note, **⌘K** searches, **⌘S** saves the current draft, **⇧⌘B** opens Share with Other AIs and **⇧⌘R** opens Reorganize with AI. Settings is one window covering General, Editor, Memory Folder, AI Changes, Search, Connected AIs and Atlas. Every option is explained in plain words. Settings › General chooses a style: **Native** (like Apple's own apps, with your Mac's accent colour), **Folio** (warm editorial: parchment, serif or sans headings and earthy accents) or **Bloom** (Material You: tonal colours from your accent colour and rounded pills). Turn on **Keep EditR in the menu bar** in Settings › General for a menu bar panel. It shows a small Memory Atlas, changes waiting for review, a quick way to add a memory, search, and whether the chat is on air.
+**⌘N** creates a note, **⌘K** searches, **⌘S** saves the current draft, **⇧⌘B** opens Share with Other AIs and **⇧⌘R** opens Reorganize with AI. In Settings › General, choose **Native** for system controls, **Folio** for warm paper and serif or sans headings, **Bloom** for tonal surfaces based on your accent, or **[Retro](Design/RETRO.md)** for crisp geometry and pixel illustrations. Choose a list or tiles for Home and set fonts separately for each style. You can change style while editing. System, Daylight and Midnight control appearance separately. Turn on **Keep EditR in the menu bar** in Settings › General for a menu bar panel. It shows a small Atlas, changes waiting for review, a quick way to add a memory, search, and whether the chat is on air.
 
 ## Explore your memories
 
-**Memory Atlas** draws your memories in Orbit, Canopy, Clusters or Map. Select a note and choose **Contents** to see its statements under each heading, with their sources. There you can add sections, move statements between them, reorder headings, or remove a heading but keep its statements. The window has three places, switched at the top: **Home**, **Atlas** and **Chat**. The sidebar holds the list for where you are: recent notes on Home, every memory in Atlas, your chats in Chat. Home's cards open the Review Queue, Conflicts, Profile, Projects, Knowledge, Journal and Timeline, each with its own list in the sidebar; **‹ Home** goes back. Home also has common actions. **Check Memories** finds near-duplicates, statements that combine several facts, statements outside any heading, a status the note contradicts (such as an active project that says it ended) and missing Related links, and can suggest fixes.
+**Atlas** draws your memories in Orbit, Canopy, Clusters, Map or List. Select a note and choose **Contents** to see its statements under each heading, with their sources. There you can add sections, move statements between them, reorder headings, or remove a heading but keep its statements. Use the toolbar or press **⌘1** for Home, **⌘2** for Atlas and **⌘3** for Chat. The sidebar holds the list for where you are: recent notes on Home, every memory in Atlas, your chats in Chat. Home highlights pending reviews and conflicts above your collections. Select a row to browse it, then choose **‹ Home** to return. **Organize** groups checks, reorganization, tidying, imports and briefing export. **Check Memories** finds near-duplicates, statements that combine several facts, statements outside any heading, a status the note contradicts (such as an active project that says it ended) and missing Related links, and can suggest fixes.
 
 Search finds exact words. With Settings › Search › **Search by meaning** on, it also finds related wording. This uses Apple's on-device language model.
 
@@ -81,6 +81,24 @@ The sidebar button hides or shows the chat list, and the toolbar button at the r
 **Web search:** Claude Code, Codex and Gemini start with **Web search** on, so they can search the web and link their sources; turn it off for one AI beside the chat, or for new AIs in Settings › Connected AIs › **Web search on for new AIs**. Your searches go to that AI's provider. Gemini can search on its own, so with search off EditR asks it not to.
 
 **Chat memory:** Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
+
+### Computer Use
+
+Choose an executor in Settings › Computer Use. Fast uses the configured local finder, macOS Accessibility and local text recognition. **Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and sends one LM Studio request at a time. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
+
+**Auto retry with Holo Medium** defaults to off. It is disabled while conserving memory. With that limit off, you can opt in to retry a conflicting label with a loaded local Holo 4B.
+
+Give the finder explicit steps, one per line. In a test document with a Search field, try the following sequence.
+
+    Click the Search field
+    Type “save then click Cancel”
+    Press Return
+    Wait for Results
+    Scroll down until Downloads
+
+Wait and scroll look for a visible text label for up to ten observations. Keep quoted text on one line. The finder limits a sequence to 50 steps with a five-minute budget checked between steps. Check any **Unverified** result before repeating actions. Use Control–Option–Escape to stop.
+
+**Show Computer Use diagnostics** reveals the local file `ComputerUse.log` in EditR’s Application Support folder. It records timestamps, process and run IDs, event types, resident memory and inference timings. It resets at about 256 KiB. It excludes prompts, pictures and control labels.
 
 ## On Air: invite AI chats you already have
 

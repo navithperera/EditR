@@ -16,7 +16,7 @@ target=aarch64-apple-darwin
 cd "$root/rust"
 env -i HOME="$HOME" PATH="$build_path" TMPDIR="${TMPDIR:-/tmp}" CARGO_HOME="$cargo_home" \
   ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} ${RUSTUP_TOOLCHAIN:+RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN"} \
-  DEVELOPER_DIR="$developer_dir" MACOSX_DEPLOYMENT_TARGET=26.0 \
+  ${CARGO_NET_OFFLINE:+CARGO_NET_OFFLINE="$CARGO_NET_OFFLINE"} DEVELOPER_DIR="$developer_dir" MACOSX_DEPLOYMENT_TARGET=26.0 \
   "$cargo_bin" build --locked --release -p editr-engine --target "$target"
 # Hardened Runtime: other processes can't inject code into the helper, which AI apps run directly.
 # Signing the build output keeps the smoke-tested copy and the embedded copy byte-identical.

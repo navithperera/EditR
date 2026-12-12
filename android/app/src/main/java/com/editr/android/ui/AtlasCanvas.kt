@@ -145,7 +145,7 @@ fun AtlasCanvas(
 
     Canvas(
         modifier.fillMaxSize()
-            .semantics { contentDescription = "Memory Atlas, ${graph.layout.title}, ${graph.notes.size} memories, ${graph.links.size} links" }
+            .semantics { contentDescription = "Atlas, ${graph.layout.title}, ${graph.notes.size} memories, ${graph.links.size} links" }
             .atlasGestures(view, density, orbit, scope) { point ->
                 val cam = camera()
                 val hit = graph.points.indices.mapNotNull { i ->

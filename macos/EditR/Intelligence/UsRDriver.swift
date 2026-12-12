@@ -240,9 +240,16 @@ enum UsRDriver {
       }
       let a = call["arguments"] as? [String: Any] ?? [:]
       let numbers = { (key: String) -> [Double]? in
-        (a[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }.prefix(2).map { $0 }
+        guard let values = a[key] as? [NSNumber],
+          values.allSatisfy({ CFGetTypeID($0) != CFBooleanGetTypeID() }) else { return nil }
+        return values.map(\.doubleValue)
       }
       let number = { (key: String) -> Double? in (a[key] as? NSNumber)?.doubleValue }
+      if ["coordinate", "start", "end"].contains(where: { a[$0] != nil && !(numbers($0).map(validPoint) ?? false) }) {
+        turn.actions = []
+        turn.refused = "invalid coordinates"
+        return turn
+      }
       turn.actions.append(
         Action(
           name: a["action"] as? String ?? "", coordinate: numbers("coordinate"), start: numbers("start"), end: numbers("end"),
@@ -283,7 +290,7 @@ enum UsRDriver {
 
   /// One answer from LM Studio. `effort` is sent as reasoning effort when set; models that don't
   /// think ignore it.
-  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7, effort: String = "") async throws -> String {
+  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7, effort: String = "", timeout: TimeInterval = 90, loadedOnly: Bool = false) async throws -> String {
     struct Body: Encodable {
       let model: String
       let messages: [Message]
@@ -298,14 +305,14 @@ enum UsRDriver {
     }
     var request = URLRequest(url: LMStudio.base.appendingPathComponent("chat/completions"))
     request.httpMethod = "POST"
-    request.timeoutInterval = 90
+    request.timeoutInterval = timeout
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(Body(
         model: model, messages: messages, max_tokens: maxTokens, temperature: temperature, top_p: 0.8,
         reasoning_effort: effort.isEmpty ? nil : effort))
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await LocalModels.shared.completion(request, model: model, loadedOnly: loadedOnly)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-      throw UsRScreen.Failure(message: "LM Studio didn't answer for \(model). Check that its server is running and the model is loaded.")
+      throw UsRScreen.Failure(message: "LM Studio failed for \(model) (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Check the server and loaded models.")
     }
     return try JSONDecoder().decode(Answer.self, from: data).choices.first?.message.content ?? ""
   }
@@ -350,15 +357,34 @@ enum UsRDriver {
   }
   /// The point in Holo's answer, in 0–1000 coordinates.
   static func holoPoint(_ reply: String) -> [Double]? {
-    let numbers = (reply.components(separatedBy: "</think>").last ?? reply).matches(of: /-?\d+(?:\.\d+)?/).compactMap { Double($0.output) }
-    guard numbers.count >= 2, (0...1000).contains(numbers[0]), (0...1000).contains(numbers[1]) else { return nil }
-    return [numbers[0], numbers[1]]
+    struct Point: Decodable { let x, y: Double }
+    let text = (reply.components(separatedBy: "</think>").last ?? reply).trimmingCharacters(in: .whitespacesAndNewlines)
+    let pair: [Double]
+    if let point = try? JSONDecoder().decode(Point.self, from: Data(text.utf8)) {
+      pair = [point.x, point.y]
+    } else if let match = text.wholeMatch(of: /\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/),
+      let x = Double(match.1), let y = Double(match.2) {
+      pair = [x, y]
+    } else {
+      guard let values = try? JSONDecoder().decode([Double].self, from: Data(text.utf8)) else { return nil }
+      pair = values
+    }
+    return validPoint(pair) ? pair : nil
+  }
+
+  static func validPoint(_ pair: [Double]) -> Bool {
+    pair.count == 2 && pair.allSatisfy { (0...1000).contains($0) }
+  }
+
+  static func lines(_ normalized: Double) -> Int {
+    guard normalized.isFinite else { return 0 }
+    return Int((min(999, max(-999, normalized)) / 999 * 25).rounded())
   }
 
   /// One step said in words, as Quick does it: an action EditR reads from the words, and what to
   /// find on the screen for it.
   struct Step: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, wait }
+    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, wait, waitFor, scrollUntil, unsupported }
     var kind: Kind
     /// What to find on the screen: the step's own words, for Holo.
     var target: String?
@@ -390,11 +416,37 @@ enum UsRDriver {
   /// The steps in what the owner or a planner said: "Click Wi-Fi, then type hello and press return",
   /// or numbered lines. Lines that aren't actions ("Done when: …", "Goal: …") are left out.
   static func steps(in task: String) -> [Step] {
-    lines(task).filter { !$0.contains(notActions) }.flatMap { line in
-      line.replacing(/\s*(?:,\s*and then|,\s*then|\band then\b|\bthen\b|;)\s*/.ignoresCase(), with: "\u{1}")
-        .replacing(/\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap|wait)\b)/.ignoresCase(), with: "\u{1}")
-        .split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,"))) }
-    }.filter { !$0.isEmpty }.flatMap(step)
+    var result: [Step] = []
+    for line in lines(task) where !line.contains(notActions) {
+      // Split only outside paired quotes. Keep contractions and literal punctuation.
+      var quote: Character?
+      var part = ""
+      let quotes: [Character: Character] = ["\"": "\"", "“": "”", "‘": "’", "'": "'"]
+      func flush() {
+        let text = part.trimmingCharacters(in: .whitespaces)
+        if !text.isEmpty, !text.contains(notActions) { result += step(text) }
+        part = ""
+      }
+      var rest = line[...]
+      while let c = rest.first {
+        if let end = quote {
+          if c == end && !(c == "'" && rest.dropFirst().first?.isLetter == true) { quote = nil }
+        } else if let end = quotes[c], part.last?.isLetter != true {
+          quote = end
+        } else if c == ";" || c == "," || c.isWhitespace {
+          if let split = rest.prefixMatch(of: /^(?:;|[,\s]+\s*(?:and\s+then\b|then\b|and\s+(?=(?:click|double[- ]click|right[- ]click|type|press|hit|scroll|open|select|choose|tap|wait)\b)))\s*/.ignoresCase()) {
+            flush()
+            rest = rest[split.range.upperBound...]
+            continue
+          }
+        }
+        part.append(c)
+        rest.removeFirst()
+      }
+      guard quote == nil else { return [Step(kind: .unsupported, target: line)] }
+      flush()
+    }
+    return result
   }
 
   /// One step: typing into a named field clicks it first.
@@ -406,21 +458,31 @@ enum UsRDriver {
       }
       return nil
     }
+    if !lower.contains(/^(?:type|write|enter)\s/), lower.contains(/\b(?:don['’]t|do not|never|unless|except)\b/) {
+      return [Step(kind: .unsupported, target: said)]
+    }
     if after(["double-click ", "double click ", "double-click on ", "double click on "]) != nil { return [Step(kind: .doubleClick, target: said)] }
     if after(["right-click ", "right click "]) != nil { return [Step(kind: .rightClick, target: said)] }
     if let rest = after(["wait "]) ?? (lower == "wait" ? "" : nil) {
-      let seconds = rest.firstMatch(of: /(\d+(?:\.\d+)?)/).flatMap { Double($0.1) } ?? 1
-      return [Step(kind: .wait, text: String(min(max(seconds, 0.2), 5)))]
+      if let match = rest.firstMatch(of: /^(?:until|for)\s+(.+)$/.ignoresCase()) {
+        return [Step(kind: .waitFor, target: String(match.1))]
+      }
+      if rest.isEmpty { return [Step(kind: .wait, text: "1.0")] }
+      guard let match = rest.wholeMatch(of: /(\d+(?:\.\d+)?)\s*(?:s|seconds?)?\.?/.ignoresCase()),
+        let seconds = Double(match.1), seconds <= 30 else { return [Step(kind: .unsupported, target: said)] }
+      return [Step(kind: .wait, text: String(max(seconds, 0.2)))]
     }
     // "Enter “hello” in the Name field" types; "Enter" alone is a key, below.
     let entersText = lower.hasPrefix("enter ") && said.dropFirst(6).first.map { "\"“'‘".contains($0) } == true
     if let rest = after(["type ", "write ", "enter text "] + (entersText ? ["enter "] : [])) {
       var text = rest
       var field: String?
-      if let quoted = rest.firstMatch(of: /["“'‘](.+?)["”'’]/) {
-        text = String(quoted.1)
-        let tail = rest[quoted.range.upperBound...].trimmingCharacters(in: .whitespaces)
+      if let first = rest.first, let end = ["\"": "\"", "“": "”", "‘": "’", "'": "'"][String(first)],
+        let close = rest.dropFirst().lastIndex(of: Character(end)) {
+        text = String(rest[rest.index(after: rest.startIndex)..<close])
+        let tail = rest[rest.index(after: close)...].trimmingCharacters(in: .whitespaces)
         if let into = tail.firstMatch(of: /^(?:into|in)\s+(.+)$/.ignoresCase()) { field = String(into.1) }
+        else if !tail.isEmpty && tail != "." { return [Step(kind: .unsupported, target: said)] }
       } else if let into = rest.firstMatch(of: /^(.+?)\s+(?:into|in)\s+(the\s+.+)$/.ignoresCase()) {
         text = String(into.1)
         field = String(into.2)
@@ -438,14 +500,24 @@ enum UsRDriver {
       ]
       let keys = names.compactMap { known[$0] ?? ($0.count == 1 ? $0 : nil) }
       if !keys.isEmpty, keys.count == names.count { return [Step(kind: .keys, keys: keys)] }
-      return [Step(kind: .click, target: said)]
+      if rest.lowercased().hasSuffix(" button") { return [Step(kind: .click, target: said)] }
+      return [Step(kind: .unsupported, target: said)]
+    }
+    if let match = said.firstMatch(of: /^scroll(?: (up|down))? until (.+)$/.ignoresCase()) {
+      return [Step(kind: .scrollUntil, target: String(match.2), up: match.1?.lowercased() == "up")]
     }
     if let rest = after(["scroll "]) {
+      guard rest.lowercased().contains(/^(?:up|down)(?:\s+(?:in|on|over)\s+.+)?\.?$/) else {
+        return [Step(kind: .unsupported, target: said)]
+      }
       let up = rest.lowercased().hasPrefix("up")
       let place = rest.firstMatch(of: /^(?:up|down)\s+(?:in|on|over)\s+(.+)$/.ignoresCase()).map { "scroll in " + $0.1 }
       return [Step(kind: .scroll, target: place, up: up)]
     }
     if let app = after(["open ", "launch ", "start "]), !app.isEmpty { return [Step(kind: .open, target: app)] }
-    return [Step(kind: .click, target: said)]
+    if after(["click ", "select ", "choose ", "check ", "tap "]) != nil {
+      return [Step(kind: .click, target: said)]
+    }
+    return [Step(kind: .unsupported, target: said)]
   }
 }

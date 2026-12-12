@@ -170,11 +170,13 @@ import FoundationModels
     }
     LiveBubble.shared.watch()
     // EditR steps aside: the screen is the owner's to watch, with the bubble on top.
+    UsRDiagnostics.event(.hide)
     NSApp.hide(nil)
   }
 
   func stop() {
     guard on else { return }
+    if NSApp.isHidden { UsRSession.shared.restoreWindows() }
     on = false
     UsRSession.shared.stop("")
     UsRSession.shared.backgroundOverride = nil

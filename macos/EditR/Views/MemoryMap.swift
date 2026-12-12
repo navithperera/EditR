@@ -94,6 +94,7 @@ private struct MapLayout {
 }
 
 struct MemoryMapView: View {
+  @Environment(\.theme) private var theme
   @EnvironmentObject private var brain: Brain
   let accent: Color
   @Binding var zoom: Double
@@ -249,7 +250,7 @@ struct MemoryMapView: View {
       case .branch:
         ctx.fill(Path(ellipseIn: disc), with: .color(tint.opacity(item.depth == 1 ? 1 : 0.8)))
       case .note(let note, _):
-        ctx.fill(Path(ellipseIn: disc), with: .color(MemoryKind.color(note.kind)))
+        ctx.fill(Path(ellipseIn: disc), with: .color(theme.kind(note.kind)))
       case .statements:
         // A small stack of cards: these are statements inside a profile or preferences note.
         let card = CGRect(x: p.x - r, y: p.y - r * 0.7, width: 2 * r, height: 1.4 * r)
@@ -365,7 +366,7 @@ struct MemoryMapView: View {
     .editrButton()
     .padding(.horizontal, 14).padding(.vertical, 10)
     .frame(maxWidth: 620)
-    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    .controlSurface()
   }
 
   private func moveSheet(_ note: MapNode.Note) -> some View {

@@ -234,6 +234,7 @@ import SwiftUI
 struct PermissionCards: View {
   @ObservedObject var center: PermissionCenter
   var compact = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.theme) private var theme
   var body: some View {
     if !center.visible.isEmpty {
@@ -243,7 +244,8 @@ struct PermissionCards: View {
             .transition(.move(edge: .top).combined(with: .opacity))
         }
       }
-      .animation(theme.animation, value: center.visible.map(\.id))
+      .padding(.horizontal, compact ? 0 : 16).padding(.vertical, compact ? 0 : 10)
+      .animation(reduced ? nil : theme.animation, value: center.visible.map(\.id))
     }
   }
 }
@@ -296,6 +298,7 @@ private struct PermissionCard: View {
   let compact: Bool
   /// Shown from a badge, where Dismiss hands the request back to the app.
   var setAside = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.theme) private var theme
   @State private var note = ""
   @State private var noting = false
@@ -359,7 +362,7 @@ private struct PermissionCard: View {
         .padding(.horizontal, 10).padding(.vertical, 8)
         .editrField()
       if request.detail.count > 120 || request.detail.split(separator: "\n").count > 3 {
-        Button(expanded ? "Show Less" : "Show All") { withAnimation(theme.animation) { expanded.toggle() } }
+        Button(expanded ? "Show Less" : "Show All") { withAnimation(reduced ? nil : theme.animation) { expanded.toggle() } }
           .buttonStyle(.link).editrFont(.caption)
       }
     }
@@ -418,14 +421,8 @@ private struct PermissionCard: View {
 /// Native requests float like macOS notifications, in Liquid Glass; Folio and Bloom use their
 /// own raised cards.
 private struct NotificationSurface: ViewModifier {
-  @Environment(\.theme) private var theme
   func body(content: Content) -> some View {
-    if theme.isNative {
-      content.padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-    } else {
-      content.editrCard(padding: 16)
-    }
+    content.padding(14).controlSurface()
   }
 }
 

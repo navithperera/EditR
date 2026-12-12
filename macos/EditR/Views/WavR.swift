@@ -131,6 +131,7 @@ import SwiftUI
   }
   /// The sender of On-Device Computer Use's reports.
   static let computerName = "Computer Use"
+  private var computerID: UUID?
   private var computerRun: Task<Void, Never>?
   /// The member the owner chose to drive in Direct, Hybrid and Tandem.
   @Published var driverID: String?
@@ -620,16 +621,14 @@ import SwiftUI
   private func runOnDevice(_ task: String) {
     computerRun?.cancel()
     typing.insert(Self.computerName)
-    computerRun = Task {
-      defer { typing.remove(Self.computerName) }
-      let text: String
-      do {
-        text = try await UsRSession.shared.do(task)
-      } catch {
-        text = "Couldn't do that: \(error.localizedDescription)"
-      }
-      guard !Task.isCancelled, live else { return }
-      appendReply(sender: Self.computerName, message: text, kind: .onDevice, quiet: true)
+    let id = UUID()
+    computerID = id
+    computerRun = UsRSession.shared.submit(task) { [weak self] text in
+      guard let self, self.computerID == id else { return }
+      self.computerRun = nil
+      self.typing.remove(Self.computerName)
+      guard let text, self.live else { return }
+      self.appendReply(sender: Self.computerName, message: text, kind: .onDevice, quiet: true)
     }
   }
   /// The bytes of every file already in the chat, which is limited to `ChatFiles.maxPerChat`.
@@ -1101,7 +1100,7 @@ enum LMStudio {
           .init(role: "user", content: pictures.isEmpty ? .text(user) : .parts(user, pictures)),
         ],
         max_tokens: 300, temperature: 0.7))
-    let (data, response) = try await session.data(for: request)
+    let (data, response) = try await LocalModels.shared.completion(request, model: model)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw EngineFailure(message: "LM Studio did not answer. Check that its local server is running.")
     }
@@ -1132,6 +1131,8 @@ enum WavRColor {
 /// One chat: the owner, the AIs EditR runs and any AI chats invited in. In Group mode each AI
 /// answers in turn; in Council mode they work each question out together and answer as MixR.
 struct ChatView: View {
+  @Environment(\.theme) private var theme
+  @AppStorage("chatShowsAIs") private var showsAIs = true
   @ObservedObject var room: WavRRoom
   @ObservedObject var council: MixRConversation
   @ObservedObject var library = Brain.shared.chats
@@ -1153,7 +1154,7 @@ struct ChatView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      header.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+      header.padding(.horizontal, 20).padding(.vertical, 10)
       Divider()
       if !room.issue.isEmpty {
         HStack {
@@ -1193,17 +1194,10 @@ struct ChatView: View {
 
   private var header: some View {
     HStack(spacing: 14) {
-      Group {
-        if council.on {
-          MixRMark(active: council.running, reduced: reduced)
-        } else {
-          WavRSignal(live: room.onAir, burst: 0, reduced: reduced)
-        }
-      }.frame(width: 56, height: 56)
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 8) {
           Text(room.live && !room.transcript.isEmpty ? room.titleForSaving : "Chat")
-            .editrFont(.title, weight: .bold).lineLimit(1)
+            .editrFont(.title2, weight: .semibold).lineLimit(1)
           PermissionBadge(center: Brain.shared.permissions)
         }
         HStack(spacing: 6) {
@@ -1234,14 +1228,14 @@ struct ChatView: View {
                 saving = false
               }.disabled(room.transcript.isEmpty)
             } label: {
-              Label("Chat", systemImage: "ellipsis.circle")
+              Label("Chat options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Stay Tuned for invited AI chats, saving and the chat's name")
             Button {
               choosingFolders = true
             } label: {
-              Label("Folders", systemImage: "folder.badge.plus")
+              Label("Share a folder", systemImage: "folder.badge.plus").labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless).fixedSize()
             .help("Let the AIs in this chat read a folder. They can't change anything in it.")
@@ -1357,12 +1351,16 @@ struct ChatView: View {
         LazyVStack(alignment: .leading, spacing: 10) {
           if room.posts.isEmpty {
             VStack(spacing: 8) {
-              Image(systemName: council.on ? "circle.hexagongrid" : "waveform").editrFont(.title).foregroundStyle(.secondary)
-              Text(room.participants.isEmpty
-                ? "Add AIs EditR runs, or invite AI chats you already have, from the list beside the chat."
-                : council.on ? "Ask anything. The council works it out together and replies as one." : "Say hello. Each AI answers in turn; @Name one to hear only from it.")
-                .foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity).padding(.top, 60)
+              if room.participants.isEmpty {
+                if theme.style == .retro { PixelReader(unit: 3) }
+                Text("Who would you like to chat with?").editrFont(.title3)
+                Text("Add an AI or invite an existing chat.").foregroundStyle(.secondary)
+                if !showsAIs { Button("Show AIs") { showsAIs = true }.editrButton() }
+              } else {
+                Text(council.on ? "The council will reply together." : "Everyone can reply. Use @Name to ask one AI.")
+                  .foregroundStyle(.secondary)
+              }
+            }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 48)
           }
           ForEach(Array(room.posts.enumerated()), id: \.element.id) { index, post in
             let previous = index > 0 ? room.posts[index - 1] : nil
@@ -1379,15 +1377,15 @@ struct ChatView: View {
           if council.running {
             MixRWorking(conversation: council).id("working")
           }
-        }.padding(.horizontal, 22).padding(.vertical, 14)
+        }.padding(.horizontal, 22).padding(.vertical, 14).frame(maxWidth: 760).frame(maxWidth: .infinity)
       }
       .onChange(of: room.posts.last?.id) {
         guard let id = room.posts.last?.id else { return }
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
+        withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
       }
       .onChange(of: council.live.count) {
         guard council.running else { return }
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("working", anchor: .bottom) }
+        withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("working", anchor: .bottom) }
       }
     }
   }
@@ -1423,7 +1421,7 @@ struct ChatView: View {
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
           if case .success(let urls) = result { attach(urls) }
         }
-        TextField(council.on ? "Ask the council…" : "Message the chat · @Name to address an AI", text: $room.draft, axis: .vertical)
+        TextField(council.on ? "Ask the council…" : "Message or @mention", text: $room.draft, axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...20)
           .padding(.horizontal, 12).padding(.vertical, 8)
           .editrField()
@@ -1466,12 +1464,12 @@ struct ChatView: View {
             .disabled(room.draft.utf8.count > WavRRoom.messageLimit
               || (room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && room.pendingFiles.isEmpty))
             .keyboardShortcut(.return, modifiers: .command)
-            .help("Send (⌘↩)")
+            .accessibilityLabel("Send message").help("Send (⌘↩)")
         }
       }
       if council.on {
         HStack(alignment: .center, spacing: 14) {
-          EffortSlider(budget: $mixr.budget, reduced: reduced)
+          EffortSlider(budget: $mixr.budget)
           Button {
             showMore.toggle()
           } label: {
@@ -1479,13 +1477,13 @@ struct ChatView: View {
           }.editrButton()
             .help("Budget by rounds, time or usage, and how readily the council changes its lead")
             .popover(isPresented: $showMore, arrowEdge: .top) {
-              MixRMore(budget: $mixr.budget, leadership: $mixr.leadership).frame(width: 380)
+              MixRMore(budget: $mixr.budget, leadership: $mixr.leadership).frame(width: 380).editrCanvas()
             }
         }
       }
     }
     .padding(.horizontal, 18).padding(.vertical, 12)
-    .background(.bar)
+    .frame(maxWidth: 760).frame(maxWidth: .infinity)
     .onAppear {
       // ⌘V with copied files or a picture attaches them; text pastes as usual.
       pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -1541,13 +1539,14 @@ struct ChatView: View {
 }
 
 struct WavRBubble: View {
+  @Environment(\.theme) private var theme
   let post: WavRRoom.Post
   let showName: Bool
   @State private var hovering = false
   @State private var copied = false
   var body: some View {
     let mine = post.kind == .owner
-    let tint = mine ? Color.accentColor : WavRColor.of(post.sender)
+    let tint = theme.secondaryText
     HStack(alignment: .bottom, spacing: 8) {
       if mine { Spacer(minLength: 80) }
       if !mine {
@@ -1569,18 +1568,12 @@ struct WavRBubble: View {
         }
         if !post.message.isEmpty {
           // What the owner said in Live voice: in quotes and italics, as speech.
-          ChatMessageBody(text: post.isSpoken ? "“" + post.message + "”" : post.message, markdown: !mine, onAccent: mine)
+          ChatMessageBody(text: post.isSpoken ? "“" + post.message + "”" : post.message, markdown: !mine)
             .italic(post.isSpoken)
-            .foregroundStyle(mine ? Color.white : Color.primary)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(
-              mine ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.14)),
-              in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-              if !mine {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.3))
-              }
-            }
+            .foregroundStyle(mine ? theme.onPrimaryContainer : theme.text)
+            .padding(.horizontal, mine ? 12 : 0).padding(.vertical, mine ? 8 : 2)
+            .background(mine ? theme.primaryContainer : .clear,
+              in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         HStack(spacing: 6) {
           if post.isSpoken {
@@ -1619,42 +1612,21 @@ struct WavRBubble: View {
 }
 
 private struct WavRTyping: View {
+  @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceMotion) private var reduced
   let name: String
   var body: some View {
     HStack(spacing: 8) {
       WavRAvatar(name: name, onDevice: true, size: 28)
-        .phaseAnimator([false, true]) { view, up in view.offset(y: up ? -2 : 0) } animation: { _ in
-          .easeInOut(duration: 0.45)
-        }
-      Image(systemName: "ellipsis").editrFont(.title3).foregroundStyle(WavRColor.of(name))
-        .symbolEffect(.variableColor.iterative, options: .repeating)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(WavRColor.of(name).opacity(0.14), in: Capsule())
-      Text("\(name) is writing…").editrFont(.caption).foregroundStyle(.secondary)
-    }
-  }
-}
-
-/// Signal rings that broadcast continuously while the room is on air, with a burst when it starts.
-private struct WavRSignal: View {
-  let live: Bool, burst: Int, reduced: Bool
-  var body: some View {
-    TimelineView(.animation(paused: !live || reduced)) { context in
-      let t = context.date.timeIntervalSinceReferenceDate
-      ZStack {
-        ForEach(0..<3, id: \.self) { i in
-          // Each ring grows outward and fades, offset so a new wave leaves every 0.6 s.
-          let phase = live && !reduced ? (t / 1.8 + Double(i) / 3).truncatingRemainder(dividingBy: 1) : 0.4
-          Circle()
-            .stroke(Color.teal.opacity(live ? 0.65 * (1 - phase) : 0.15), lineWidth: 1.5)
-            .frame(width: 24 + 32 * phase, height: 24 + 32 * phase)
-        }
-        Circle().fill(Color.teal.opacity(live ? 0.18 : 0.06)).frame(width: 28, height: 28)
-        Image(systemName: "antenna.radiowaves.left.and.right")
-          .editrFont(.title3).foregroundStyle(live ? Color.teal : Color.secondary)
-          .symbolEffect(.variableColor.iterative, options: .repeating, isActive: live && !reduced)
-          .symbolEffect(.bounce, value: burst)
+      if theme.style == .retro {
+        PixelActivity(writing: true)
+      } else {
+        Image(systemName: "ellipsis").editrFont(.title3).foregroundStyle(WavRColor.of(name))
+          .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduced)
+          .padding(.horizontal, 12).padding(.vertical, 6)
+          .background(WavRColor.of(name).opacity(0.14), in: Capsule())
       }
+      Text("\(name) is writing…").editrFont(.caption).foregroundStyle(.secondary)
     }
   }
 }
@@ -1752,7 +1724,7 @@ struct ChatMembers: View {
         // A row rather than a footer, which macOS lists keep to one line.
         Text(
           (council.on ? "In Council mode the AIs EditR runs here answer as one. The first leads; right-click another to make it lead. " : "")
-            + "Set Up AIs sets the model and effort new AIs start with, and the AIs DreamR and Reorganize use."
+            + "Set Up AIs sets the model and effort new AIs start with, and the AIs Dream and Reorganize use."
         ).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
     }

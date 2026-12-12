@@ -24,6 +24,10 @@ import UniformTypeIdentifiers
         x: bounds.minX + min(max(x, 0), Double(width - 1)) * bounds.width / Double(width),
         y: bounds.minY + min(max(y, 0), Double(height - 1)) * bounds.height / Double(height))
     }
+    func validatedPoint(_ pair: [Double]) -> CGPoint? {
+      guard UsRDriver.validPoint(pair) else { return nil }
+      return point(normalized: pair[0], pair[1])
+    }
     /// A point on the screen for 0–999 coordinates, as Holo and reasoning models answer.
     func point(normalized x: Double, _ y: Double) -> CGPoint {
       point(x * Double(width) / 1000, y * Double(height) / 1000)
@@ -70,7 +74,7 @@ import UniformTypeIdentifiers
     let configuration = SCStreamConfiguration()
     configuration.width = max(1, Int((bounds.width * scale).rounded()))
     configuration.height = max(1, Int((bounds.height * scale).rounded()))
-    configuration.showsCursor = true
+    configuration.showsCursor = false
     let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     return Shot(jpeg: try jpeg(image), width: image.width, height: image.height, bounds: bounds)
   }
@@ -221,6 +225,12 @@ import UniformTypeIdentifiers
     return UsRGuard.Target(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "")
   }
 
+  static func inserted(_ text: String, before: UsRGuard.Target?, after: UsRGuard.Target?) -> Bool {
+    guard let before, let after, !text.isEmpty, ["AXTextField", "AXTextArea", "AXComboBox"].contains(before.role),
+      before.bundleID == after.bundleID, before.window == after.window, before.role == after.role else { return false }
+    return !before.title.contains(text) && after.title.contains(text)
+  }
+
   private static func describe(_ element: AXUIElement) -> UsRGuard.Target? {
     var pid: pid_t = 0
     guard AXUIElementGetPid(element, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid) else { return nil }
@@ -301,6 +311,7 @@ import UniformTypeIdentifiers
     let (down, up, which): (CGEventType, CGEventType, CGMouseButton) =
       button == "right" ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
     for n in 1...max(1, min(count, 3)) {
+      guard !Task.isCancelled else { return }
       for type in [down, up] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
@@ -317,9 +328,11 @@ import UniformTypeIdentifiers
       return
     }
     for line in text.components(separatedBy: "\n").enumerated() {
+      guard !Task.isCancelled else { return }
       if line.offset > 0 { _ = press(["return"], pid: pid) }
       let units = Array(line.element.utf16)
       for start in stride(from: 0, to: units.count, by: 16) {
+        guard !Task.isCancelled else { return }
         let chunk = Array(units[start..<min(start + 16, units.count)])
         for down in [true, false] {
           let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
@@ -345,6 +358,7 @@ import UniformTypeIdentifiers
     move(to: point)
     try? await Task.sleep(for: .milliseconds(60))
     for n in 1...max(1, min(count, 3)) {
+      guard !Task.isCancelled else { return }
       for type in [down, up] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
@@ -378,9 +392,11 @@ import UniformTypeIdentifiers
   /// Types text as it is, whatever the keyboard layout. A new line presses Return.
   static func type(_ text: String) async {
     for (index, line) in text.components(separatedBy: "\n").enumerated() {
+      guard !Task.isCancelled else { return }
       if index > 0 { _ = press(["return"]) }
       let units = Array(line.utf16)
       for start in stride(from: 0, to: units.count, by: 16) {
+        guard !Task.isCancelled else { return }
         let chunk = Array(units[start..<min(start + 16, units.count)])
         for down in [true, false] {
           let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)

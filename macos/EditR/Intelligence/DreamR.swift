@@ -5,7 +5,7 @@ import UserNotifications
 /// DreamR: a full audit and reorganization of every memory by an AI, on demand or on a
 /// schedule while the Mac is idle. A dream rewrites notes so AIs read them easily (one fact per
 /// bullet under clear headings, no duplicates, consistent tags) and places every note on the
-/// memory map with clear Related links, so the Memory Atlas reads cleanly. Nothing is written
+/// memory map with clear Related links, so the Atlas reads cleanly. Nothing is written
 /// until the owner reviews the dream and applies it; a backup reverts it for 7 days.
 @MainActor final class DreamR: ObservableObject {
   enum Frequency: String, CaseIterable, Identifiable {
@@ -195,7 +195,7 @@ import UserNotifications
       return await council.run(question: prompt, context: "").answer
     }
     guard let seat = brain.mixr.seat(for: choice.member) else {
-      throw Reorganizer.Failure("\(choice.name) isn't available on this Mac. Choose another AI in Settings › DreamR.")
+      throw Reorganizer.Failure("\(choice.name) isn't available on this Mac. Choose another AI in Settings › Dream.")
     }
     return try await seat.reply(prompt)
   }

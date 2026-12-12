@@ -56,6 +56,113 @@ import Foundation
     set { UserDefaults.standard.set(newValue, forKey: startupKey) }
   }
 
+  // MARK: Memory limits
+
+  static let conserveKey = "localConserveMemory"
+  static var conserving: Bool { UserDefaults.standard.object(forKey: conserveKey) as? Bool ?? true }
+  private var reserved = false
+  private let session = URLSession(configuration: .ephemeral)
+
+  /// Serialize the inventory check, optional load and actual inference. Otherwise
+  /// two simultaneous chat requests could both see an empty server and auto-load.
+  private func reserve() async throws {
+    while reserved { try await Task.sleep(for: .milliseconds(100)) }
+    try Task.checkCancellation()
+    reserved = true
+  }
+
+  struct Inventory: Decodable {
+    struct Entry: Decodable {
+      struct Instance: Decodable { let id: String }
+      let key: String
+      let size_bytes: UInt64?
+      let loaded_instances: [Instance]
+    }
+    let models: [Entry]
+
+    func needsLoad(_ key: String, available: UInt64) throws -> Bool {
+      let loaded = models.flatMap { item in item.loaded_instances.map { (item.key, $0.id) } }
+      if let only = loaded.first {
+        guard loaded.count == 1, only.0 == key || only.1 == key else {
+          throw EngineFailure(message: "One-model mode is on. Unload the other model in Settings › Models first.")
+        }
+        guard available >= 1 << 30 else {
+          throw EngineFailure(message: "Memory is low. Free some RAM before continuing.")
+        }
+        return false
+      }
+      guard let size = models.first(where: { $0.key == key })?.size_bytes, size > 0 else {
+        throw EngineFailure(message: "Couldn't confirm the installed size of \(key). Check LM Studio.")
+      }
+      // File size alone excludes vision activations, the KV cache and the model runtime.
+      let reserve: UInt64 = 2 << 30
+      guard available > reserve, available - reserve >= max(3 << 30, size) else {
+        throw EngineFailure(message: "Too little free and inactive memory to load \(key) with room for inference. Close unused apps first.")
+      }
+      return true
+    }
+  }
+
+  private func inventory() async throws -> Inventory {
+    var request = URLRequest(url: Self.api.appending(path: "models"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+    request.httpMethod = "GET"
+    let (data, response) = try await session.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      let list = try? JSONDecoder().decode(Inventory.self, from: data) else {
+      throw EngineFailure(message: "Couldn't check which models LM Studio has loaded. Check its local server.")
+    }
+    return list
+  }
+
+  private func prepare(_ key: String, loadedOnly: Bool = false) async throws {
+    let list = try await inventory()
+    let before = Self.memory()
+    guard try list.needsLoad(key, available: before.available) else { return }
+    guard !loadedOnly else { throw EngineFailure(message: "The selected model is no longer loaded.") }
+    try Task.checkCancellation()
+    let response = try await post("models/load", ["model": key], timeout: 300)
+    let updated = try await inventory()
+    let after = Self.memory()
+    // Only undo our own cold load, and only when the server confirms the exact instance.
+    if after.swapouts > before.swapouts || after.available < 1 << 30 {
+      struct Loaded: Decodable { let instance_id: String }
+      if let loaded = try? JSONDecoder().decode(Loaded.self, from: response),
+        updated.models.contains(where: { $0.key == key && $0.loaded_instances.contains { $0.id == loaded.instance_id } }) {
+        try await post("models/unload", ["instance_id": loaded.instance_id], timeout: 60)
+      }
+      throw EngineFailure(message: "Stopped before inference because memory ran low or macOS wrote to swap. Check Settings › Models before retrying.")
+    }
+    guard try !updated.needsLoad(key, available: after.available) else {
+      throw EngineFailure(message: "LM Studio did not keep \(key) loaded.")
+    }
+  }
+
+  /// Avoid counting purgeable and speculative pages twice.
+  static func headroom() -> UInt64 { memory().available }
+
+  private static func memory() -> (available: UInt64, swapouts: UInt64) {
+    var stats = vm_statistics64()
+    var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+    let status = withUnsafeMutablePointer(to: &stats) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) }
+    }
+    guard status == KERN_SUCCESS else { return (0, 0) }
+    return ((UInt64(stats.free_count) + UInt64(stats.inactive_count)) * UInt64(getpagesize()), stats.swapouts)
+  }
+
+  func completion(_ request: URLRequest, model key: String, loadedOnly: Bool = false) async throws -> (Data, URLResponse) {
+    if loadedOnly && !Self.conserving {
+      guard let entry = try await inventory().models.first(where: { $0.key == key }),
+        !entry.loaded_instances.isEmpty else { throw EngineFailure(message: "The fallback model isn't available.") }
+    }
+    guard Self.conserving else { return try await session.data(for: request) }
+    try await reserve()
+    defer { reserved = false }
+    try await prepare(key, loadedOnly: loadedOnly)
+    try Task.checkCancellation()
+    return try await session.data(for: request)
+  }
+
   // MARK: The list
 
   func refresh() async {
@@ -110,7 +217,13 @@ import Foundation
     busy.insert(key)
     defer { busy.remove(key) }
     do {
-      try await post("models/load", ["model": key], timeout: 300)
+      if Self.conserving {
+        try await reserve()
+        defer { reserved = false }
+        try await prepare(key)
+      } else {
+        try await post("models/load", ["model": key], timeout: 300)
+      }
       issue = ""
     } catch {
       issue = "Couldn't load \(model(key)?.name ?? key): \(error.localizedDescription)"
@@ -134,6 +247,7 @@ import Foundation
   /// Loads a model unless it already is: before Computer Use or a chat needs it, so the first
   /// step doesn't wait.
   func ensureLoaded(_ key: String) async {
+    guard !Self.conserving else { return }
     if models.isEmpty { await refresh() }
     guard let model = model(key), !model.isLoaded else { return }
     await load(key)
@@ -142,7 +256,7 @@ import Foundation
   /// Loads the models chosen for when EditR opens.
   func loadAtStartup() async {
     let keys = Self.atStartup
-    guard !keys.isEmpty else { return }
+    guard !keys.isEmpty, !Self.conserving else { return }
     await refresh()
     for key in keys where model(key)?.isLoaded == false { await load(key) }
   }
@@ -240,7 +354,7 @@ import Foundation
 
   // MARK: Talking to LM Studio
 
-  private func post(_ path: String, _ body: [String: String], timeout: TimeInterval) async throws {
+  @discardableResult private func post(_ path: String, _ body: [String: String], timeout: TimeInterval) async throws -> Data {
     var request = URLRequest(url: Self.api.appending(path: path))
     request.httpMethod = "POST"
     request.timeoutInterval = timeout
@@ -254,6 +368,7 @@ import Foundation
       }
       throw EngineFailure(message: (try? JSONDecoder().decode(Failure.self, from: data))?.error.message ?? "LM Studio didn't answer.")
     }
+    return data
   }
 
   nonisolated private static func run(_ arguments: [String]) async throws -> Data {

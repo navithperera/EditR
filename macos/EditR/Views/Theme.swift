@@ -2,23 +2,25 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// EditR's three looks. Native follows Apple's own apps and system settings; Folio is warm
+/// EditR's four looks. Native follows Apple's own apps and system settings; Folio is warm
 /// editorial minimalism; Bloom is Material You, with tones derived from one seed colour.
 enum EditRStyle: String, CaseIterable, Identifiable {
-  case native, folio, bloom
+  case native, folio, bloom, retro
   var id: Self { self }
   var title: String {
     switch self {
     case .native: "Native"
     case .folio: "Folio"
+    case .retro: "Retro"
     case .bloom: "Bloom"
     }
   }
   var summary: String {
     switch self {
-    case .native: "Looks like Apple's own apps: system fonts, Liquid Glass and your Mac's accent colour."
-    case .folio: "Warm editorial minimalism: parchment paper, serif headings, crisp hairlines and earthy accents."
-    case .bloom: "Material You: soft tonal colours from your accent colour, rounded pills and lively motion."
+    case .native: "System type and macOS controls with Liquid Glass navigation."
+    case .folio: "Warm paper, fine rules and a choice of serif or sans headings."
+    case .retro: "Graphic type, crisp edges and stepped pixel illustrations."
+    case .bloom: "Rounded controls and tonal surfaces derived from your chosen colour."
     }
   }
 }
@@ -26,9 +28,11 @@ enum EditRStyle: String, CaseIterable, Identifiable {
 /// The fonts bundled for Folio and Bloom, registered for this process when EditR starts.
 enum BundledFonts {
   static let serif = "Newsreader"
+  static let folioSans = "Helvetica Neue"
   static let sans = "Plus Jakarta Sans"
   static let mono = "JetBrains Mono"
   static func register() {
+    UserFonts.registerSaved()
     for url in Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [] {
       CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
@@ -43,6 +47,8 @@ struct Theme: Equatable {
   var sansHeadings = false
   /// The seed for Bloom's tones and Native's accent: an sRGB colour, or -1 for the Mac's accent.
   var accentRGB = -1
+  var increasedContrast = false
+  var customFont = ""
 
   var isNative: Bool { style == .native }
 
@@ -53,6 +59,7 @@ struct Theme: Equatable {
     switch style {
     case .native: Color(nsColor: .windowBackgroundColor)
     case .folio: dark ? hex(0x1C1B18) : hex(0xFAF9F5)
+    case .retro: dark ? hex(0x15151B) : hex(0xF7F6F2)
     case .bloom: tone(neutral: true, dark ? 6 : 98)
     }
   }
@@ -61,7 +68,8 @@ struct Theme: Equatable {
     switch style {
     case .native: Color(nsColor: .controlBackgroundColor)
     case .folio: dark ? hex(0x252420) : hex(0xF5F4ED)
-    case .bloom: tone(neutral: true, dark ? 12 : 94)
+    case .retro: dark ? hex(0x1D1D24) : hex(0xFCFBF8)
+    case .bloom: tone(neutral: true, dark ? 13 : 94, chroma: 0.022)
     }
   }
   /// A step above `surface`: fields and nested panels.
@@ -69,30 +77,36 @@ struct Theme: Equatable {
     switch style {
     case .native: Color(nsColor: .textBackgroundColor)
     case .folio: dark ? hex(0x2E2D28) : hex(0xEFEEE6)
+    case .retro: dark ? hex(0x272730) : hex(0xEFEEE9)
     case .bloom: tone(neutral: true, dark ? 17 : 92)
     }
   }
   /// Where notes are read and written.
-  var paper: Color { isNative ? Color(nsColor: .textBackgroundColor) : surfaceHigh }
+  var paper: Color { isNative ? Color(nsColor: .textBackgroundColor) : canvas }
   var text: Color {
     switch style {
     case .native: .primary
     case .folio: dark ? hex(0xF0EEE6) : hex(0x141413)
+    case .retro: dark ? hex(0xF2F0E9) : hex(0x191919)
     case .bloom: tone(neutral: true, dark ? 90 : 10)
     }
   }
   var secondaryText: Color {
-    switch style {
+    if increasedContrast { return text }
+    return switch style {
     case .native: .secondary
     case .folio: dark ? hex(0xA8A59C) : hex(0x5E5D59)
+    case .retro: dark ? hex(0xB7B5AD) : hex(0x605E58)
     case .bloom: tone(neutral: true, variant: true, dark ? 80 : 30)
     }
   }
   /// 1px borders.
   var hairline: Color {
-    switch style {
+    if increasedContrast { return text.opacity(0.65) }
+    return switch style {
     case .native: Color(nsColor: .separatorColor)
     case .folio: dark ? hex(0x3A3934) : hex(0xE5E4DF)
+    case .retro: dark ? hex(0x42424B) : hex(0xDCD9D0)
     case .bloom: tone(neutral: true, variant: true, dark ? 30 : 80)
     }
   }
@@ -100,29 +114,39 @@ struct Theme: Equatable {
   var primary: Color {
     switch style {
     case .native: accentRGB < 0 ? .accentColor : readableAccent(accentRGB, dark: dark)
-    case .folio: hex(0xD97757)
+    case .folio: dark ? hex(0xF1AD70) : hex(0x9B432B)
+    case .retro: dark ? hex(0xFFB642) : hex(0xAD3016)
     case .bloom: tone(dark ? 80 : 40)
     }
   }
   var onPrimary: Color {
     switch style {
     case .native: .white
-    case .folio: hex(0xFAF9F5)
+    case .folio: dark ? hex(0x311C14) : hex(0xFFFCF8)
+    case .retro: dark ? hex(0x19191D) : hex(0xFFFCF4)
     case .bloom: tone(dark ? 20 : 99, chroma: 0.02)
     }
   }
+  /// Decorative swatches can carry more colour than foreground text.
+  var swatch: Color {
+    if style == .retro { return hex(0xFF7900) }
+    return style == .folio ? hex(dark ? 0xDF8648 : 0xD97757) : primary
+  }
+
   /// Soft fills for prominent but calm actions (Bloom), and the selected item.
   var primaryContainer: Color {
     switch style {
-    case .native: Color.accentColor.opacity(0.15)
-    case .folio: dark ? hex(0x3D2A22) : hex(0xF6E3DA)
+    case .native: primary.opacity(0.13)
+    case .folio: dark ? hex(0x3D2D21) : hex(0xF6E3DA)
+    case .retro: dark ? hex(0x413319) : hex(0xFFE9AF)
     case .bloom: tone(dark ? 30 : 90, chroma: 0.07)
     }
   }
   var onPrimaryContainer: Color {
     switch style {
     case .native: .primary
-    case .folio: dark ? hex(0xF3C9B7) : hex(0x6B2F1B)
+    case .folio: dark ? hex(0xF3D0A9) : hex(0x6B2F1B)
+    case .retro: dark ? hex(0xFFE3A5) : hex(0x452B0D)
     case .bloom: tone(dark ? 90 : 10, chroma: 0.06)
     }
   }
@@ -131,6 +155,7 @@ struct Theme: Equatable {
     switch style {
     case .native: Color.primary.opacity(0.06)
     case .folio: dark ? hex(0x2E2D28) : hex(0xEFEEE6)
+    case .retro: dark ? hex(0x293049) : hex(0xE3EBFC)
     case .bloom: tone(dark ? 30 : 90, chroma: 0.03, hueShift: 15)
     }
   }
@@ -138,14 +163,16 @@ struct Theme: Equatable {
   var tertiary: Color {
     switch style {
     case .native: .purple
-    case .folio: hex(0x6A9BCC)
+    case .folio: dark ? hex(0x98C3DD) : hex(0x355F79)
+    case .retro: dark ? hex(0x96B9FF) : hex(0x244B99)
     case .bloom: tone(dark ? 80 : 40, hueShift: 60)
     }
   }
   var positive: Color {
     switch style {
     case .native: .green
-    case .folio: hex(0x788C5D)
+    case .folio: dark ? hex(0xB4CCA2) : hex(0x496437)
+    case .retro: dark ? hex(0x81D6B0) : hex(0x156449)
     case .bloom: tone(dark ? 80 : 40, hueShift: 140 - seedHue)
     }
   }
@@ -155,11 +182,19 @@ struct Theme: Equatable {
     case .native: MemoryKind.systemColor(type)
     case .folio:
       switch type {
-      case "profile": hex(0xD97757)
+      case "profile": hex(dark ? 0xDF8648 : 0xD97757)
       case "project": hex(0xC4963F)
       case "knowledge": hex(0x6A9BCC)
       case "journal": hex(0x788C5D)
       default: hex(0x8A877E)
+      }
+    case .retro:
+      switch type {
+      case "profile": hex(0xE6532D)
+      case "project": hex(0xE99A09)
+      case "knowledge": tertiary
+      case "journal": positive
+      default: secondaryText
       }
     case .bloom:
       switch type {
@@ -174,13 +209,14 @@ struct Theme: Equatable {
 
   // MARK: Shape and motion
 
-  var controlRadius: CGFloat { style == .folio ? 8 : style == .bloom ? 20 : 8 }
-  var cardRadius: CGFloat { style == .folio ? 12 : style == .bloom ? 20 : 12 }
+  var controlRadius: CGFloat { style == .retro ? 3 : style == .folio ? 6 : style == .bloom ? 14 : 8 }
+  var cardRadius: CGFloat { style == .retro ? 3 : style == .folio ? 8 : style == .bloom ? 16 : 12 }
   var animation: Animation {
     switch style {
     case .native: .default
     case .folio: .easeOut(duration: 0.16)
-    case .bloom: .spring(response: 0.35, dampingFraction: 0.72)
+    case .retro: .easeOut(duration: 0.14)
+    case .bloom: .spring(response: 0.24, dampingFraction: 0.86)
     }
   }
 
@@ -190,6 +226,11 @@ struct Theme: Equatable {
   func font(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> Font {
     let size = Self.size(style)
     let font: Font
+    if !customFont.isEmpty && !(self.style == .folio && !sansHeadings && [.largeTitle, .title, .title2, .title3].contains(style)) {
+      let heading = [.largeTitle, .title, .title2, .title3, .headline].contains(style)
+      return .custom(customFont, size: size, relativeTo: style)
+        .weight(weight ?? (heading ? .semibold : .regular))
+    }
     switch self.style {
     case .native:
       return weight.map { .system(style, weight: $0) } ?? .system(style)
@@ -197,14 +238,18 @@ struct Theme: Equatable {
       let heading = [.largeTitle, .title, .title2, .title3].contains(style)
       if heading {
         font = sansHeadings
-          ? .custom(BundledFonts.sans, size: size, relativeTo: style).weight(weight ?? .semibold)
+          ? .custom(BundledFonts.folioSans, size: size, relativeTo: style).weight(weight ?? .semibold)
           : .custom(BundledFonts.serif, size: size + 2, relativeTo: style).weight(weight ?? .medium)
       } else {
-        font = .custom(BundledFonts.sans, size: size, relativeTo: style).weight(weight ?? (style == .headline ? .semibold : .regular))
+        font = .custom(BundledFonts.folioSans, size: size, relativeTo: style).weight(weight ?? (style == .headline ? .semibold : .regular))
       }
+    case .retro:
+      let heading = [.largeTitle, .title, .title2, .title3, .headline].contains(style)
+      font = .custom("Avenir Next", size: size, relativeTo: style)
+        .weight(weight ?? (heading ? .bold : .medium))
     case .bloom:
       let heading = [.largeTitle, .title, .title2, .title3, .headline].contains(style)
-      font = .custom(BundledFonts.sans, size: style == .body ? 15 : size, relativeTo: style)
+      font = .custom(BundledFonts.sans, size: size, relativeTo: style)
         .weight(weight ?? (heading ? .bold : .regular))
     }
     return font
@@ -214,8 +259,8 @@ struct Theme: Equatable {
     style == .native ? .caption2.weight(.semibold) : .custom(BundledFonts.mono, size: 11, relativeTo: .caption2).weight(.medium)
   }
   var eyebrowTracking: CGFloat { style == .folio ? 1.2 : style == .bloom ? 0.6 : 0.3 }
-  /// Extra space between body lines: Folio reads at about 1.6.
-  var bodyLineSpacing: CGFloat { style == .folio ? 6 : style == .bloom ? 4 : 0 }
+  /// Keep reading rhythm stable when only the style changes.
+  var bodyLineSpacing: CGFloat { 2 }
   var headingTracking: CGFloat { style == .native ? 0 : -0.4 }
 
   static func size(_ style: Font.TextStyle) -> CGFloat {
@@ -230,7 +275,7 @@ struct Theme: Equatable {
     case .footnote: 11
     case .caption: 11
     case .caption2: 10
-    default: 14
+    default: 13
     }
   }
 
@@ -344,6 +389,7 @@ private struct FlatButtonStyle: ButtonStyle {
   let kind: EditRButtonKind
   let theme: Theme
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var hovering = false
   func makeBody(configuration: Configuration) -> some View {
     let primary = kind == .primary
@@ -356,17 +402,17 @@ private struct FlatButtonStyle: ButtonStyle {
     return configuration.label
       .font(theme.font(.callout, weight: bloom ? .semibold : .medium))
       .foregroundStyle(ink)
-      .padding(.horizontal, bloom ? 16 : 12)
-      .frame(minHeight: bloom ? 36 : 28)
+      .padding(.horizontal, 12)
+      .frame(minHeight: 28)
       .background(fill, in: shape)
       .overlay(shape.fill(ink.opacity(layer)))
       .overlay(primary || bloom ? nil : shape.strokeBorder(theme.hairline, lineWidth: 1))
       .contentShape(shape)
       .opacity(enabled ? 1 : 0.45)
-      .scaleEffect(bloom && configuration.isPressed ? 0.97 : 1)
+      .scaleEffect(!reduced && bloom && configuration.isPressed ? 0.97 : 1)
       .onHover { hovering = $0 }
-      .animation(theme.animation, value: configuration.isPressed)
-      .animation(theme.animation, value: hovering)
+      .animation(reduced ? nil : theme.animation, value: configuration.isPressed)
+      .animation(reduced ? nil : theme.animation, value: hovering)
   }
 }
 
@@ -423,28 +469,22 @@ private struct ThemedCard: ViewModifier {
   @Environment(\.theme) private var theme
   func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
-    let padded = content.padding(padding ?? (theme.isNative ? 12 : 16))
-    if theme.isNative {
-      // Like the grouped panels in Apple's apps: a quiet fill, no border or shadow.
-      padded.background(accented ? AnyShapeStyle(Color.accentColor.opacity(0.08)) : AnyShapeStyle(.background.secondary), in: shape)
-        .overlay(border.map { shape.strokeBorder($0.opacity(0.6), lineWidth: 1) })
-    } else {
-      padded.background(accented ? theme.primaryContainer : theme.surface, in: shape)
-        .overlay(shape.strokeBorder(border ?? theme.hairline, lineWidth: theme.style == .folio || border != nil ? 1 : 0))
-    }
+    let fill = accented ? theme.primaryContainer : theme.surface
+    content.padding(padding ?? 12)
+      .background(fill, in: shape)
+      .overlay(shape.strokeBorder(border ?? theme.hairline,
+        lineWidth: border != nil || theme.style == .folio || theme.style == .retro ? 1 : 0))
   }
 }
 private struct ThemedField: ViewModifier {
   @Environment(\.theme) private var theme
+  @Environment(\.isFocused) private var focused
+  @Environment(\.colorSchemeContrast) private var contrast
   func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: theme.style == .bloom ? 24 : theme.isNative ? 16 : theme.controlRadius, style: .continuous)
-    if theme.isNative {
-      content.background(.background.secondary, in: shape)
-        .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-    } else {
-      content.background(theme.style == .bloom ? theme.surfaceHigh : theme.canvas, in: shape)
-        .overlay(theme.style == .folio ? shape.strokeBorder(theme.hairline, lineWidth: 1) : nil)
-    }
+    let shape = RoundedRectangle(cornerRadius: theme.controlRadius, style: .continuous)
+    content.background(theme.isNative ? theme.paper : theme.surfaceHigh, in: shape)
+      .overlay(shape.strokeBorder(focused ? theme.primary : contrast == .increased ? theme.secondaryText : theme.hairline,
+        lineWidth: focused ? 2 : 1))
   }
 }
 private struct ThemedChip: ViewModifier {
@@ -452,20 +492,37 @@ private struct ThemedChip: ViewModifier {
   @Environment(\.theme) private var theme
   func body(content: Content) -> some View {
     let fill: Color = tint.map { $0.opacity(0.16) } ?? (theme.isNative ? Color.primary.opacity(0.08) : theme.secondaryContainer)
-    content.padding(.horizontal, theme.style == .bloom ? 10 : 6).padding(.vertical, 2)
-      .background(fill, in: RoundedRectangle(cornerRadius: theme.style == .folio ? 4 : 999, style: .continuous))
+    content.padding(.horizontal, 7).padding(.vertical, 2)
+      .background(fill, in: RoundedRectangle(cornerRadius: theme.style == .retro ? 2 : theme.style == .folio ? 4 : 999, style: .continuous))
   }
 }
 private struct ThemedCanvas: ViewModifier {
   @Environment(\.theme) private var theme
   func body(content: Content) -> some View {
-    if theme.isNative {
-      content
-    } else {
-      content.scrollContentBackground(.hidden).background(theme.canvas)
-        .foregroundStyle(theme.text)
+    // Keep one structural path for editors, sheets, split views and their tasks.
+    content.scrollContentBackground(theme.isNative ? .automatic : .hidden)
+      .background(theme.isNative ? Color.clear : theme.canvas)
+      .foregroundStyle(theme.text)
+  }
+}
+
+/// Only floating controls get material. The control itself stays mounted.
+private struct ControlSurface: ViewModifier {
+  @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  func body(content: Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+    content.background {
+      if theme.isNative && !opaque {
+        Color.clear.glassEffect(.regular, in: shape)
+      } else {
+        shape.fill(theme.surface).overlay(shape.strokeBorder(theme.hairline, lineWidth: 1))
+      }
     }
   }
+}
+extension View {
+  func controlSurface() -> some View { modifier(ControlSurface()) }
 }
 private struct ThemedEyebrow: ViewModifier {
   @Environment(\.theme) private var theme

@@ -15,7 +15,8 @@ struct MemoryAtlas: View {
   @Environment(\.theme) private var theme
   @Environment(\.openSettings) private var openSettings
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
-  @AppStorage("atlasLayout") private var layout = AtlasLayout.orbit
+  /// Local changes last for this visit. Settings owns the next visit's starting layout.
+  @State private var layout = AtlasLayout(rawValue: UserDefaults.standard.string(forKey: "atlasLayout") ?? "") ?? .orbit
   @AppStorage("atlasShowsLayoutPicker") private var showsLayoutPicker = true
   @AppStorage("atlasFolderGuides") private var folderGuides = true
   private var links: [[String]] { brain.atlasLinks }
@@ -35,16 +36,20 @@ struct MemoryAtlas: View {
     graph = AtlasGeometry(notes: graphNotes, links: links, layout: layout, sections: brain.atlasSections)
   }
   private func openAtlasSettings() {
-    settingsPane = SettingsPane.atlas.rawValue
+    settingsPane = SettingsPane.search.rawValue
     openSettings()
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      header
-      controls
+    VStack(alignment: .leading, spacing: 10) {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 16) { title; controls.fixedSize(); Spacer(minLength: 0); addButton }
+        VStack(alignment: .leading, spacing: 10) {
+          HStack { title; Spacer(); addButton }
+          controls
+        }
+      }
       canvas
-      Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
-        .padding(.horizontal, 4)
+        .help(layout.hint)
       if let n = current, let vault = brain.vault {
         inspector(n, vault: vault)
       }
@@ -59,7 +64,7 @@ struct MemoryAtlas: View {
             message = ""
           } label: {
             Image(systemName: "xmark")
-          }.buttonStyle(.borderless).help("Dismiss")
+          }.buttonStyle(.borderless).accessibilityLabel("Dismiss").help("Dismiss")
         }.editrFont(.caption).padding(.horizontal, 4)
       }
     }.padding(20).frame(minWidth: 360)
@@ -88,23 +93,19 @@ struct MemoryAtlas: View {
       }
   }
 
-  private var header: some View {
-    HStack(alignment: .center) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Memory Atlas").editrFont(.largeTitle, weight: .bold)
-        Text(
-          "\(brain.notes.count) \(brain.notes.count == 1 ? "memory" : "memories") · \(links.count) \(links.count == 1 ? "link" : "links")"
-        ).editrFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-      }
-      Spacer()
-      Button {
-        action = .create
-      } label: {
-        Label("Add Memory", systemImage: "plus")
-      }.editrButton(.primary).controlSize(.large)
-        .keyboardShortcut("n", modifiers: [.command, .option])
-        .help("Add a memory to the atlas (⌥⌘N)")
-    }
+  private var title: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text("Atlas").editrFont(.title, weight: .semibold)
+      Text("\(brain.notes.count) \(brain.notes.count == 1 ? "memory" : "memories") · \(links.count) \(links.count == 1 ? "link" : "links")")
+        .editrFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+    }.fixedSize()
+  }
+
+  private var addButton: some View {
+    Button("Add Memory", systemImage: "plus") { action = .create }
+      .editrButton(.primary).controlSize(.large).fixedSize()
+      .keyboardShortcut("n", modifiers: [.command, .option])
+      .help("Add a memory to Atlas (⌥⌘N)")
   }
 
   private var controls: some View {
@@ -114,7 +115,7 @@ struct MemoryAtlas: View {
       } else {
         Button(action: openAtlasSettings) {
           Label(layout.rawValue, systemImage: layout.symbol)
-        }.editrButton().help("Choose the atlas view in Settings › Atlas")
+        }.editrButton().help("Choose the starting view in Settings › Search & Atlas")
       }
       Spacer()
     }
@@ -123,7 +124,7 @@ struct MemoryAtlas: View {
   private var canvas: some View {
     ZStack {
       // A flat surface: no gradients in any style.
-      RoundedRectangle(cornerRadius: 18, style: .continuous).fill(
+      RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).fill(
         theme.isNative ? Color(nsColor: .controlBackgroundColor) : theme.surface)
       if layout == .list {
         AtlasList(select: { brain.selection = $0 }) { path, heading in
@@ -159,16 +160,16 @@ struct MemoryAtlas: View {
         Text("Select a memory, then choose Connect to link it to another.")
           .editrFont(.callout).foregroundStyle(.secondary)
           .padding(.horizontal, 14).padding(.vertical, 8)
-          .glassEffect(.regular, in: .capsule)
+          .controlSurface()
           .frame(maxHeight: .infinity, alignment: .top).padding(.top, 52)
           .allowsHitTesting(false)
       }
     }
     .overlay(alignment: .topLeading) { if layout != .list { legend.padding(12) } }
     .overlay(alignment: .bottomTrailing) { if layout != .list { zoomControls.padding(12) } }
-    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     .overlay(
-      RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(
+      RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).strokeBorder(
         Color.primary.opacity(0.08))
     )
     .frame(minHeight: 220)
@@ -185,7 +186,7 @@ struct MemoryAtlas: View {
       HStack(spacing: 12) {
         ForEach(kinds, id: \.self) { kind in
           HStack(spacing: 5) {
-            Circle().fill(MemoryKind.color(kind)).frame(width: 8, height: 8)
+            Circle().fill(theme.kind(kind)).frame(width: 8, height: 8)
             Text(MemoryKind.name(kind))
           }
         }
@@ -205,14 +206,14 @@ struct MemoryAtlas: View {
       }
       HStack(spacing: 6) {
         ForEach(kinds, id: \.self) { kind in
-          Circle().fill(MemoryKind.color(kind)).frame(width: 8, height: 8)
+          Circle().fill(theme.kind(kind)).frame(width: 8, height: 8)
             .help(MemoryKind.name(kind))
         }
         link
       }
     }
     .editrFont(.caption).padding(.horizontal, 12).padding(.vertical, 7)
-    .glassEffect(.regular, in: .capsule)
+    .controlSurface()
   }
 
   private var zoomControls: some View {
@@ -233,7 +234,7 @@ struct MemoryAtlas: View {
       } label: {
         Image(systemName: "plus.magnifyingglass").frame(width: 26, height: 22)
       }.help("Zoom in (⌘=)").keyboardShortcut("=", modifiers: .command)
-    }.buttonStyle(.borderless).padding(5).glassEffect(.regular, in: .capsule)
+    }.buttonStyle(.borderless).padding(5).controlSurface()
   }
 
   private func inspector(_ n: NoteRow, vault: EditrEngineClient.Vault) -> some View {
@@ -243,7 +244,7 @@ struct MemoryAtlas: View {
     let file = URL(fileURLWithPath: vault.path).appendingPathComponent(n.path)
     return VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .top, spacing: 10) {
-        Circle().fill(MemoryKind.color(n.type)).frame(width: 10, height: 10).padding(.top, 6)
+        Circle().fill(theme.kind(n.type)).frame(width: 10, height: 10).padding(.top, 6)
         VStack(alignment: .leading, spacing: 3) {
           Text(n.title).editrFont(.headline).lineLimit(1)
           Button {
@@ -305,7 +306,7 @@ struct MemoryAtlas: View {
               } label: {
                 HStack(spacing: 5) {
                   Image(systemName: symbol).foregroundStyle(tint)
-                  Circle().fill(MemoryKind.color(note?.type ?? "")).frame(width: 6, height: 6)
+                  Circle().fill(theme.kind(note?.type ?? "")).frame(width: 6, height: 6)
                   Text(note?.title ?? (path as NSString).lastPathComponent).lineLimit(1)
                 }
               }.editrButton().controlSize(.small).help(path)
@@ -318,6 +319,7 @@ struct MemoryAtlas: View {
 }
 
 private struct AtlasEditor: View {
+  @Environment(\.theme) private var theme
   let operation: AtlasAction, note: NoteRow?, notes: [NoteRow], links: [[String]], scope: [String]
   /// Reports whether the change was staged for review, and the new memory's path if any.
   let didSave: (Bool, String?) -> Void
@@ -393,7 +395,7 @@ private struct AtlasEditor: View {
             Picker("Folder", selection: $folder) {
               ForEach(MemoryKind.all, id: \.self) { kind in
                 Label(MemoryKind.name(kind), systemImage: "circle.fill")
-                  .foregroundStyle(MemoryKind.color(kind))
+                  .foregroundStyle(theme.kind(kind))
                   .tag(kind == "project" ? "projects" : kind)
               }
             }.onChange(of: folder) { path = "" }
@@ -433,7 +435,7 @@ private struct AtlasEditor: View {
             }
           ) { n in
             HStack(spacing: 8) {
-              Circle().fill(MemoryKind.color(n.type)).frame(width: 8, height: 8)
+              Circle().fill(theme.kind(n.type)).frame(width: 8, height: 8)
               VStack(alignment: .leading) {
                 Text(n.title)
                 Text(n.path).editrFont(.caption).foregroundStyle(.secondary)
@@ -473,7 +475,7 @@ private struct AtlasEditor: View {
           .editrButton(.primary)
           .tint(operation == .remove || (operation == .link && target == "") ? .red : nil)
       }
-    }.padding(22).frame(minWidth: 500, minHeight: 240)
+    }.padding(22).frame(minWidth: 500, minHeight: 240).editrCanvas()
       .interactiveDismissDisabled(busy)
       .task {
         guard operation == .edit || operation == .remove, let note else { return }

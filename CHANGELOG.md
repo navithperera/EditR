@@ -1,11 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
+
+- **Mac workspace.** Added Retro alongside Native, Folio and Bloom, a choice of Home tiles or lists, custom fonts and a combined Search & Atlas settings page.
+- **Lower memory use.** Settings › Models now defaults to one LM Studio model at a time. EditR skips startup loads in this mode, checks available memory before loading, runs requests sequentially and reduces screenshot size. Medium retries stay off while this limit is active.
+
+- **Computer Use stability.** EditR stays open during standalone tasks, approval and window restoration. Replacing a task waits for cancellation. Settings › Computer Use can reveal a bounded local event log with timings and memory usage.
+- **Safer Holo steps.** Quoted text stays together, unsupported steps stop the sequence, and coordinates are decoded by name. EditR rechecks targets after approval and distinguishes unverified actions from confirmed outcomes.
+- **Local text recognition.** Wait for a visible label or scroll until it appears. An optional retry can use an already loaded Holo 4B when Fast returns conflicting control names.
 
 - **Holo (Medium) replaces Mage.** The Medium executor is now Holo 3.1 4B (about 3 GB), the same finder as Fast but more reliable on small icons and crowded screens, at about ten seconds a step. In a test of 40 clicks on macOS 27 screenshots it found the right spot 38 times against 33 for Fast. Settings › Computer Use has **This model reasons** for the Medium slot: on, a model of your own that plans its own steps (in the computer_use format Mage-VL-Cowork used) runs there; off, it is told each step as Holo is. Models you chose for Mage's slot carry over, reasoning. Crew workers on this Mac use whichever model is chosen, and are called This Mac.
 - **Holo checks its clicks.** EditR first looks for the control by name in the app's own Accessibility tree, which needs no model call when the app labels it. When Holo picks the spot, EditR checks the control there; if it is named something else, Holo looks again at a closer, full-size crop, and a second wrong spot is reported, with what is there, instead of clicked. After an action the screen is compared with the one before, and a step that changed nothing says so.
-- **Hybrid works with Holo again.** Planners hand Holo one action per line; list numbers, "Goal:", "Don't …" and "Done when:" lines are no longer clicked, and "Done when:" comes back in the report for the planner to check. "Wait 2 seconds" and "Enter “text” in …" are steps. The click check looks only at a button's, tab's or menu item's title, never at a checkbox's value or a row's text, and clicks when Holo finds the same spot twice, noting the title. Only clicks are checked for changing nothing, around where they clicked, so typing is no longer reported as not working. Medium no longer picks Holo 0.8B for its "-4bit" name, and a Holo model in the Medium slot never gets the reasoning prompt carried over from Mage.
-- **Holo is quicker between steps.** EditR waits for the screen to stop changing instead of a fixed pause, and typing and keys reuse the last screenshot instead of taking another.
+- **Hybrid works with Holo again.** Planners hand Holo one action per line; list numbers, "Goal:", "Don't …" and "Done when:" lines are no longer clicked, and "Done when:" comes back in the report for the planner to check. "Wait 2 seconds" and "Enter “text” in …" are steps. The click check looks only at a button's, tab's or menu item's title, never at a checkbox's value or a row's text, and refuses a conflicting title even if Holo repeats the prediction. Medium no longer picks Holo 0.8B for its "-4bit" name, and a Holo model in the Medium slot never gets the reasoning prompt carried over from Mage.
+- **Holo is quicker between steps.** EditR waits for the screen to stop changing instead of a fixed pause, and checks the focused control before sending text or keys.
 - **Asking AIs to share memories** and the invitation AIs read call the feature the chat and On Air, not WavR; so do its messages and the AI tools' descriptions. Tool names are unchanged.
 
 ## 0.6.0

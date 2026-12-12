@@ -22,6 +22,8 @@ make fetch
 make verify
 ```
 
+For macOS interface changes, follow the [design constitution and verification checklist](docs/macos-design.md).
+
 ## Everyday loop
 
 | Task | Command |
@@ -81,3 +83,9 @@ git push --follow-tags
 ```
 
 Restart AI clients after installing so they load the new helper.
+
+## Computer Use regression tests
+
+Run `CARGO_NET_OFFLINE=true GRADLE_FLAGS=--offline make verify` with the required SDKs, toolchains, Gradle wrapper and dependencies already cached. For just the Mac regression tests, use `scripts/swift-regressions.sh` after building the engine. The tests exercise cancellation, pending approvals, rapid replacements, malformed replies, action limits and target matching.
+
+For a local visual benchmark, run `EDITR_VISUAL_CASES=500 scripts/swift-regressions.sh`. This selects the benchmark instead of the normal suite. Each image has nine synthetic controls with varying layout, appearance, font size and pixel scale. It scores the centre predicted by OCR against the requested rectangle. Set `EDITR_TEST_LOADED_FAST=1` as well to evaluate an already loaded Holo Fast on the same generated inputs through LM Studio on localhost. Neither benchmark posts events or captures the desktop. Report model and OCR scores separately. These measure targeting only. Application stability and complete workflows need separate testing.
