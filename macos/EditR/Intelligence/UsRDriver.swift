@@ -401,6 +401,15 @@ enum UsRDriver {
     return validPoint(pair) ? pair : nil
   }
 
+  /// Holo 3.1 0.8B's lean, taken out of its x: on 90 synthetic targets (13 December 2026) it
+  /// answered about 1.08 × the true x − 23 (in 0–1000), landing up to ten points left of controls
+  /// on the left of the screen. Only that side is corrected, fading to nothing by x = 300: too few
+  /// targets were further right to say which way it leans there. Its y showed no steady lean.
+  static func holoFastCorrected(_ pair: [Double]) -> [Double] {
+    guard pair.count == 2, pair[0] < 300 else { return pair }
+    return [min(300, max(0, (pair[0] + 23) / 1.08)), pair[1]]
+  }
+
   static func validPoint(_ pair: [Double]) -> Bool {
     pair.count == 2 && pair.allSatisfy { (0...1000).contains($0) }
   }

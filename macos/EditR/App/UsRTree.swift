@@ -121,6 +121,32 @@ enum UsRTree {
     return found
   }
 
+  /// The kinds of control a click can mean; labels and text areas are left out, and so are frames
+  /// bigger than a toolbar item or a row, whose centre is no better than the point itself.
+  static let clickable: Set<String> = [
+    "AXButton", "AXLink", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox",
+    "AXTab", "AXCell", "AXImage", "AXDisclosureTriangle", "AXDockItem", "AXComboBox", "AXTextField",
+  ]
+
+  /// Where to click for a point a model chose: the centre of the small control it's in, or of the
+  /// one control just beside it (within `reach` points, and clearly nearer than any other), else the
+  /// point itself. A model that lands a little off a button, as Holo Fast does on the left of the
+  /// screen, then still clicks the button, and never a neighbour it was about as close to.
+  static func snap(_ point: CGPoint, to candidates: [Candidate], reach: CGFloat = 24) -> CGPoint {
+    let controls = candidates.filter { clickable.contains($0.role) && $0.frame.width <= 240 && $0.frame.height <= 120 }
+    if let inside = controls.filter({ $0.frame.contains(point) }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
+      return CGPoint(x: inside.frame.midX, y: inside.frame.midY)
+    }
+    func gap(_ frame: CGRect) -> CGFloat {
+      hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
+    }
+    let near = controls.map { ($0.frame, gap($0.frame)) }.filter { $0.1 <= reach }.sorted { $0.1 < $1.1 }
+    guard let best = near.first else { return point }
+    // Two controls about as close: a guess between them could be the misclick, so keep the point.
+    if near.count > 1, near[1].1 < max(best.1 * 2, 6) { return point }
+    return CGPoint(x: best.0.midX, y: best.0.midY)
+  }
+
   /// The Dock's icons, named as the Dock names them. “Click Firefox” means the Dock icon when the
   /// app in front has no control called Firefox; Dock icons show no text, so OCR can't find them.
   static func dockItems(within: CGRect) -> [Candidate] {

@@ -1532,6 +1532,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     let key = UsRTree.key(for: target)
     let pid = worksInBackground ? lane.workApp : frontApp()
     let screenPid = worksInBackground ? lane.workApp : nil
+    /// The app's controls, for finding the target by name and for snapping a model's point.
+    var controls: [UsRTree.Candidate] = []
     if check, !key.isEmpty, let pid, !target.lowercased().contains(" in ") {
       let bounds = shot.bounds
       // The app's own menu (the bold one named after it) isn't what "Click Firefox" means.
@@ -1539,6 +1541,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let candidates = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
         .filter { !($0.role == "AXMenuBarItem" && $0.names.contains { UsRTree.normalized($0) == appName }) }
       try checkStopped()
+      controls = candidates
       let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
       if let point = UsRTree.pick(candidates, key: key, shortest: 1) {
         // In a web page the spot is often an unnamed image inside the named link: fine, as long
@@ -1578,6 +1581,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     // Nothing visible has the name, but an app on this Mac does: open it rather than ask a
     // small model to guess where an unlabelled icon is.
     if check, !worksInBackground, UsRScreen.appURL(named: key) != nil { return .app(key) }
+    if check, controls.isEmpty, let pid {
+      let bounds = shot.bounds
+      controls = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
+    }
     func agrees(_ name: String?, at point: CGPoint) -> Bool {
       UsRTree.agrees(name: name, with: key) && !UsRTree.contradicts(key, at: point, labels: labels)
     }
@@ -1589,7 +1596,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let reply = try await UsRDriver.ask(
         model: selected, messages: [.init(role: "user", text: UsRDriver.holoWhere(target), pictures: [view.jpeg])], maxTokens: 40, temperature: 0, timeout: warmFast ? 15 : 90, loadedOnly: selected != model)
       try checkStopped()
-      return UsRDriver.holoPoint(reply).map { view.point(normalized: $0[0], $0[1]) }
+      let fast = UsRDriver.Local.holo.matches(selected)
+      return UsRDriver.holoPoint(reply).map { fast ? UsRDriver.holoFastCorrected($0) : $0 }
+        .map { view.point(normalized: $0[0], $0[1]) }
+        .map { check ? UsRTree.snap($0, to: controls) : $0 }
     }
     try checkStopped()
     guard let first = try await ask(shot, using: model) else {

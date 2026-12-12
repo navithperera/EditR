@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5
+
+- **Clicks land on the control.** After Holo picks a spot, EditR clicks the centre of the small button or link it's in, or of the one just beside it (within about 24 points, and clearly nearer than any other). Between two controls, or with nothing nearby, it keeps Holo's spot rather than guess.
+- **Holo Fast's left lean is corrected.** On 90 synthetic targets it landed about ten points left of controls on the left of the screen; that side is now shifted back, fading to nothing by the middle. The right side is left alone until there's enough evidence about it.
+
 ## 0.6.4
 
 - **Close and quit.** “Close Firefox” or “Quit Notes” asks the app to quit as ⌘Q would, so it still offers to save; EditR never force-quits and never quits itself. “Close”, “close it” and “close the window” press ⌘W, and “close the dialog” presses Escape.
