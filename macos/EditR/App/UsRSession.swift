@@ -1447,7 +1447,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
               verified = false
               continue
             }
-            guard let field = focus(), field == target, ["AXTextField", "AXTextArea", "AXComboBox"].contains(field.role) else {
+            // In a web page the click lands on a wrapper and the input inside takes focus: any
+            // text field of the same app is the one the click meant.
+            guard let field = focus(), field.bundleID == target?.bundleID,
+              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(field.role) else {
               return ended("Blocked. Could not confirm the intended field has focus.")
             }
             expectedField = field
@@ -1509,13 +1512,17 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let candidates = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
         .filter { !($0.role == "AXMenuBarItem" && $0.names.contains { UsRTree.normalized($0) == appName }) }
       try checkStopped()
-      if let point = UsRTree.pick(candidates, key: key),
-        let name = UsRScreen.ownName(at: point, in: screenPid), UsRTree.agrees(name: name, with: key)
-      {
-        // What's actually at that spot still has the name, so a covered window's control isn't clicked.
-        return .found(point, nil)
+      let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+      if let point = UsRTree.pick(candidates, key: key, shortest: 1) {
+        // In a web page the spot is often an unnamed image inside the named link: fine, as long
+        // as it belongs to this app, so a window covering the control isn't clicked instead.
+        let name = UsRScreen.ownName(at: point, in: screenPid)
+        let owner = UsRScreen.target(at: point, in: screenPid)?.bundleID
+        if UsRTree.agrees(name: name, with: key), name != nil || (owner != nil && owner == bundle) {
+          return .found(point, nil)
+        }
       }
-      if UsRTree.ambiguous(candidates, key: key) {
+      if UsRTree.ambiguous(candidates, key: key, shortest: 1) {
         return .missed("Multiple controls named “\(key)”. Specify the location.")
       }
     }
@@ -1524,7 +1531,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let bounds = shot.bounds
       let dock = await Task.detached(priority: .userInitiated) { UsRTree.dockItems(within: bounds) }.value
       try checkStopped()
-      if let point = UsRTree.pick(dock, key: key) { return .found(point, nil) }
+      if let point = UsRTree.pick(dock, key: key, shortest: 1) { return .found(point, nil) }
     }
     var labels: [UsRTree.Candidate] = []
     if check, key.count > 1, !target.lowercased().contains(" in ") {
@@ -1563,24 +1570,18 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     }
     guard check, !key.isEmpty else { return .found(first, nil) }
     let named = UsRScreen.controlName(at: first, in: screenPid)
-    let confirmed = named.map { !UsRTree.normalized($0).isEmpty } ?? false
-    if confirmed, agrees(named, at: first) { return .found(first, nil) }
-    // A control titled something else, or one with no name to check: look again, closer, at full
-    // size. On a whole screen Holo Fast lands about one button-height high; a crop gives it the
-    // detail to correct that, and an unnamed spot is never clicked on one glance alone.
+    // An unnamed spot passes unless text read there says otherwise; a named one must match.
+    if agrees(named, at: first) { return .found(first, nil) }
+    // Holo pointed at a control named something else. Ask again on the whole screen at another
+    // size, never a close-up: on 45 synthetic targets (12 December 2026) Holo 3.1 0.8B hit 8–20
+    // from a crop against about 34 from the whole screen.
     UsRDiagnostics.event(.retry, currentID)
-    let full = try await look(maxSide: 4096)
-    guard full.bounds == shot.bounds,
-      let crop = UsRScreen.crop(full, around: first), let second = try await ask(crop, using: model) else {
-      if !confirmed, agrees(named, at: first) { return .found(first, nil) }
-      return .missed("Couldn't find “\(target)”: where it looked is “\(named ?? "")”. Say what it's called on the screen.")
+    let other = try await look(maxSide: 1600)
+    var secondName: String?
+    if other.bounds == shot.bounds, other.width != shot.width, let second = try await ask(other, using: model) {
+      secondName = UsRScreen.controlName(at: second, in: screenPid)
+      if agrees(secondName, at: second) { return .found(second, nil) }
     }
-    if !confirmed, hypot(second.x - first.x, second.y - first.y) > 200 {
-      // The two looks disagree about an unnamed spot: a guess either way could be a misclick.
-      return .missed("Couldn't find “\(target)” for sure. Say what it's called on the screen, or where it is.")
-    }
-    let secondName = UsRScreen.controlName(at: second, in: screenPid)
-    if let secondName, agrees(secondName, at: second) { return .found(second, nil) }
     if !LocalModels.conserving, UserDefaults.standard.bool(forKey: "usrAutoGrounding"), UsRDriver.Local.holo.matches(model),
       let medium = LocalModels.shared.models.first(where: { $0.isLoaded && UsRDriver.Local.medium.matches($0.key) }),
       let third = try await ask(shot, using: medium.key), let name = UsRScreen.controlName(at: third, in: screenPid),

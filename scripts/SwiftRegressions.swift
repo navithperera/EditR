@@ -1418,6 +1418,12 @@ extension SwiftRegressions {
     precondition(UsRDriver.steps(in: "Click Save unless offline").first?.kind == .unsupported)
     precondition(UsRDriver.steps(in: "Type “missing").first?.kind == .unsupported)
     precondition(UsRDriver.holoPoint(#"{"x":true,"y":300}"#) == nil)
+    precondition(UsRDriver.holoPoint(#"{"x":132, 207}"#) == [132, 207], "Holo Fast's usual shape")
+    precondition(UsRDriver.holoPoint(#"{"y":132, 207}"#) == nil && UsRDriver.holoPoint(#"{"x":1, 2, 3}"#) == nil)
+    precondition(UsRDriver.holoPoint("Polygon: [32, 517, 40, 568]") == nil && UsRDriver.holoPoint("[32, 517, 40, 568]") == nil)
+    precondition(UsRDriver.holoPoint(#"{"x":1200, 207}"#) == nil)
+    precondition(UsRTree.pick([.init(names: ["X"], role: "AXLink", frame: CGRect(x: 0, y: 0, width: 40, height: 40))], key: "x", shortest: 1) != nil)
+    precondition(UsRTree.pick([.init(names: ["X"], role: "AXStaticText", frame: CGRect(x: 0, y: 0, width: 40, height: 40))], key: "x") == nil, "OCR needs two letters")
     precondition(UsRDriver.parse(#"<tool_call>{"name":"computer_use","arguments":{"action":"click","coordinate":[true,3]}}</tool_call>"#).actions.isEmpty)
     precondition(UsRDriver.lines(999 / 25) == 1 && UsRDriver.lines(.infinity) == 0)
     for index in 0..<1000 {

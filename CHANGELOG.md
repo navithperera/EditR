@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3
+
+- **Holo Fast's answers are read.** Holo 3.1 0.8B usually answers {"x":132, 207}, naming x and leaving y bare; EditR now reads that exact shape and nothing looser. On 90 synthetic targets valid answers went from 16 to 90, and 69 landed on the target, so far fewer steps stop with “Couldn't find”.
+- **No more close-up retry.** When Holo points at a control named something else, it looks again at the whole screen at another size. On a cropped close-up it hit 8 to 20 of 45 targets against about 34 on the whole screen, so the close-up made it worse.
+- **Controls inside apps.** One-letter names such as a pinned “X” site match the app's own controls exactly, a link whose spot is an unnamed image inside it counts when it belongs to the same app, and typing after a click accepts any text field of that app, as web pages focus the input inside what was clicked.
+- **Permissions in Computer Use settings.** The Permissions section now comes first and shows Screen Recording and Accessibility, each with its state and a Grant button, beside Allow Computer Use without asking.
+
 ## 0.6.2
 
 - **Chained and everyday commands.** Holo (Fast) and Medium now follow instructions such as “Open Firefox, go to x.com and scroll down”: commas, full stops and “and” before an action start a new step. “Scroll” on its own scrolls down again, and a final “?”, “please” or “can you” no longer blocks a step. New steps: open a web address (“open x.com”, “visit apple.com/mac”), “search for …” in the browser in front, “scroll to the top/bottom”, “go back”, “refresh”, “new tab”, “close tab” and “switch to Notes”.

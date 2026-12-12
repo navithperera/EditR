@@ -366,6 +366,11 @@ enum UsRDriver {
     let pair: [Double]
     if let point = try? JSONDecoder().decode(Point.self, from: Data(text.utf8)) {
       pair = [point.x, point.y]
+    } else if let match = text.wholeMatch(of: /\{\s*"x"\s*:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\}/),
+      let x = Double(match.1), let y = Double(match.2) {
+      // Holo 3.1 0.8B's usual answer names x and leaves y bare: {"x":132, 207}. On 90 synthetic
+      // targets 74 answers had this exact shape; read only this shape, never a polygon or a list.
+      pair = [x, y]
     } else if let match = text.wholeMatch(of: /\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/),
       let x = Double(match.1), let y = Double(match.2) {
       pair = [x, y]

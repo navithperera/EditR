@@ -509,6 +509,19 @@ private struct ComputerUseSettings: View {
     let _ = changed
     return Form {
       Section {
+        ComputerUsePermissions()
+        Toggle(isOn: $allowsComputer) {
+          titled("Allow Computer Use without asking", "AIs see the screen and use apps as soon as Computer Use is on, without asking each time. EditR, password managers, Privacy and Security settings and password fields stay off limits, terminals stay look-only, and Stop still works.")
+        }
+        Toggle(isOn: $allowsCommitting) {
+          titled("Also allow Send, Pay and Delete", "Off, buttons such as Send, Submit, Pay, Buy, Delete, Post or Confirm ask every time, with the screenshot.")
+        }
+      } header: {
+        Text("Permissions")
+      } footer: {
+        Text("Grant both once and Computer Use is ready whenever you turn it on. macOS keeps them until you turn them off in System Settings › Privacy & Security.")
+      }
+      Section {
         Picker(selection: Binding(get: { chatDriver }, set: { setChat(driver: $0, executor: chatExecutor) })) {
           Text("Off: chats don't use your Mac until you turn it on").tag(ChatDriver.off)
           Text("The chat's AI").tag(ChatDriver.ai)
@@ -623,16 +636,6 @@ private struct ComputerUseSettings: View {
         UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
       } header: {
         Text("While it works")
-      }
-      Section {
-        Toggle(isOn: $allowsComputer) {
-          titled("Allow Computer Use without asking", "AIs see the screen and use apps as soon as Computer Use is on, without asking each time. EditR, password managers, Privacy and Security settings and password fields stay off limits, terminals stay look-only, and Stop still works.")
-        }
-        Toggle(isOn: $allowsCommitting) {
-          titled("Also allow Send, Pay and Delete", "Off, buttons such as Send, Submit, Pay, Buy, Delete, Post or Confirm ask every time, with the screenshot.")
-        }
-      } header: {
-        Text("Permissions")
       }
     }
     .task {
@@ -1215,5 +1218,44 @@ private struct UsRStopPreview: View {
     .padding(.horizontal, 12).frame(height: 36)
     .background(Color.orange.gradient, in: Capsule())
     .accessibilityHidden(true)
+  }
+}
+
+/// Screen Recording and Accessibility, the two macOS permissions Computer Use needs, with their
+/// state and a way to grant each. macOS sends no notice when they change, so the rows look again
+/// every second while Settings shows them.
+struct ComputerUsePermissions: View {
+  @State private var seesScreen = UsRScreen.canSeeScreen
+  @State private var controls = UsRScreen.canControl
+
+  var body: some View {
+    row("Screen Recording", "Lets Computer Use see the screen.", granted: seesScreen, pane: "Privacy_ScreenCapture")
+    row("Accessibility", "Lets Computer Use click, type and read the names of buttons.", granted: controls, pane: "Privacy_Accessibility")
+    .task {
+      while !Task.isCancelled {
+        seesScreen = UsRScreen.canSeeScreen
+        controls = UsRScreen.canControl
+        try? await Task.sleep(for: .seconds(1))
+      }
+    }
+  }
+
+  private func row(_ title: String, _ detail: String, granted: Bool, pane: String) -> some View {
+    LabeledContent {
+      if granted {
+        Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+      } else {
+        Button("Grant…") {
+          UsRScreen.requestPermissions()
+          // macOS asks only once; after that, the switch is in System Settings.
+          UsRScreen.openPrivacySettings(pane)
+        }
+      }
+    } label: {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+        Text(detail).editrFont(.caption).foregroundStyle(.secondary)
+      }
+    }
   }
 }

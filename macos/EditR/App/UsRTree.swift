@@ -49,9 +49,11 @@ enum UsRTree {
 
   /// The one control named exactly `key`, as a point to click, or nil when none is, or when
   /// more than one is and a guess would be a coin toss.
-  static func pick(_ candidates: [Candidate], key: String) -> CGPoint? {
+  /// `shortest` is 1 for names an app gives its own controls, where a pinned site called “X” is
+  /// exact; text read off the screen needs 2, since a lone letter could be anything.
+  static func pick(_ candidates: [Candidate], key: String, shortest: Int = 2) -> CGPoint? {
     let want = normalized(key)
-    guard want.count >= 2 else { return nil }
+    guard want.count >= shortest else { return nil }
     let hits = candidates.filter { candidate in candidate.names.contains { normalized($0) == want } }
     // A button and the label inside it are one control: a hit inside another hit's frame joins it.
     var controls: [CGRect] = []
@@ -63,11 +65,11 @@ enum UsRTree {
     return CGPoint(x: frame.midX, y: frame.midY)
   }
 
-  static func ambiguous(_ candidates: [Candidate], key: String) -> Bool {
+  static func ambiguous(_ candidates: [Candidate], key: String, shortest: Int = 2) -> Bool {
     let want = normalized(key)
-    guard want.count >= 2 else { return false }
+    guard want.count >= shortest else { return false }
     return candidates.contains { candidate in candidate.names.contains { normalized($0) == want } }
-      && pick(candidates, key: key) == nil
+      && pick(candidates, key: key, shortest: shortest) == nil
   }
 
   /// The kinds of control a step can name.
