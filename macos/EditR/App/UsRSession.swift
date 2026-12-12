@@ -471,6 +471,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// One standalone execution across all chat windows.
   private var standalone: Task<Void, Never>?
   private var currentID: UUID?
+  /// What found the next click's spot, for the diagnostics: tree, dock, text, holo, or the driver.
+  private var clickSource = "driver"
   private var correction: String?
 
   /// Serialise replacements even across chat windows. A cancelled predecessor owns
@@ -1063,7 +1065,13 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           if let end { pointers[lane.id] = (end, laneName) }
           await UsRScreen.drag(from: point, to: end ?? point)
         case "scroll": UsRScreen.scroll(at: point, down: lines.down, right: lines.right)
-        default: await UsRScreen.click(at: point, button: action.button ?? "left", count: count)
+        default:
+          let pressedAt = await UsRScreen.click(at: point, button: action.button ?? "left", count: count)
+          // Numbers only: where it was found, the spot asked for, where the pointer was when the
+          // button went down, the screenshot's size and the kind of control.
+          let off = pressedAt.map { "\(Int(($0.x - point.x).rounded())),\(Int(($0.y - point.y).rounded()))" } ?? "?"
+          UsRDiagnostics.event(.click, currentID, detail: "source=\(clickSource) want=\(Int(point.x)),\(Int(point.y)) pointerOff=\(off) shot=\(shot.width)x\(shot.height) role=\(target.role)")
+          clickSource = "driver"
         }
       }
       record("\(verb) \(label)")
@@ -1424,7 +1432,9 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           if let target = step.target {
             acting = "Finding: \(target.prefix(80))"
             switch try await locate(target, check: step.kind != .scroll, shot: shot, model: model) {
-            case .found(let found, _): point = found
+            case .found(let found, let source):
+              point = found
+              clickSource = source ?? "model"
             case .missed(let why): return ended("Blocked. " + why)
             case .app(let name):
               guard step.kind == .click || step.kind == .open || step.kind == .doubleClick else {
@@ -1549,7 +1559,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
         let name = UsRScreen.ownName(at: point, in: screenPid)
         let owner = UsRScreen.target(at: point, in: screenPid)?.bundleID
         if UsRTree.agrees(name: name, with: key), name != nil || (owner != nil && owner == bundle) {
-          return .found(point, nil)
+          return .found(point, "tree")
         }
       }
       if UsRTree.ambiguous(candidates, key: key, shortest: 1) {
@@ -1561,7 +1571,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let bounds = shot.bounds
       let dock = await Task.detached(priority: .userInitiated) { UsRTree.dockItems(within: bounds) }.value
       try checkStopped()
-      if let point = UsRTree.pick(dock, key: key, shortest: 1) { return .found(point, nil) }
+      if let point = UsRTree.pick(dock, key: key, shortest: 1) { return .found(point, "dock") }
     }
     var labels: [UsRTree.Candidate] = []
     if check, key.count > 1, !target.lowercased().contains(" in ") {
@@ -1575,7 +1585,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           UsRTree.acceptsLabel(key, role: element.role, ownName: UsRScreen.ownName(at: point, in: screenPid),
             control: UsRScreen.controlName(at: point, in: screenPid))
         else { return .missed("The visible label and the control underneath it could not be matched.") }
-        return .found(point, nil)
+        return .found(point, "text")
       }
     }
     // Nothing visible has the name, but an app on this Mac does: open it rather than ask a
@@ -1605,10 +1615,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     guard let first = try await ask(shot, using: model) else {
       return .missed("The model returned no valid point for “\(target)”. Try the exact visible label.")
     }
-    guard check, !key.isEmpty else { return .found(first, nil) }
+    guard check, !key.isEmpty else { return .found(first, "holo") }
     let named = UsRScreen.controlName(at: first, in: screenPid)
     // An unnamed spot passes unless text read there says otherwise; a named one must match.
-    if agrees(named, at: first) { return .found(first, nil) }
+    if agrees(named, at: first) { return .found(first, "holo") }
     // Holo pointed at a control named something else. Ask again on the whole screen at another
     // size, never a close-up: on 45 synthetic targets (12 December 2026) Holo 3.1 0.8B hit 8–20
     // from a crop against about 34 from the whole screen.
@@ -1617,12 +1627,12 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     var secondName: String?
     if other.bounds == shot.bounds, other.width != shot.width, let second = try await ask(other, using: model) {
       secondName = UsRScreen.controlName(at: second, in: screenPid)
-      if agrees(secondName, at: second) { return .found(second, nil) }
+      if agrees(secondName, at: second) { return .found(second, "holo-again") }
     }
     if !LocalModels.conserving, UserDefaults.standard.bool(forKey: "usrAutoGrounding"), UsRDriver.Local.holo.matches(model),
       let medium = LocalModels.shared.models.first(where: { $0.isLoaded && UsRDriver.Local.medium.matches($0.key) }),
       let third = try await ask(shot, using: medium.key), let name = UsRScreen.controlName(at: third, in: screenPid),
-      agrees(name, at: third) { return .found(third, nil) }
+      agrees(name, at: third) { return .found(third, "medium") }
     return .missed(
       "Couldn't find “\(target)” for sure: Holo pointed at “\(named ?? "")”, then at “\(secondName ?? "something else")”. Say what it's called on the screen, or where it is.")
   }

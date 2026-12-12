@@ -353,7 +353,18 @@ import UniformTypeIdentifiers
     CGWarpMouseCursorPosition(point)
     // A warp briefly detaches the mouse from the pointer; join them again at once.
     CGAssociateMouseAndMouseCursorPosition(1)
-    post(stationary(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)))
+    post(stationary(mouse(.mouseMoved, at: point, button: .left)))
+  }
+
+  /// Mouse events come from the hardware pointer's own state, so any travel they carry is
+  /// measured from where the pointer really is, not from the last event EditR posted.
+  private static let pointerSource: CGEventSource? = {
+    let source = CGEventSource(stateID: .hidSystemState)
+    source?.localEventsSuppressionInterval = 0
+    return source
+  }()
+  private static func mouse(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) -> CGEvent? {
+    CGEvent(mouseEventSource: pointerSource, mouseType: type, mouseCursorPosition: point, mouseButton: button)
   }
 
   /// An event that says the pointer didn't travel, so nothing is added to its position.
@@ -372,7 +383,9 @@ import UniformTypeIdentifiers
     return abs(now.x - target.x) <= 1 && abs(now.y - target.y) <= 1
   }
 
-  static func click(at point: CGPoint, button: String = "left", count: Int = 1) async {
+  /// Clicks at `point` and returns where the pointer was when the button went down, for the
+  /// diagnostics.
+  @discardableResult static func click(at point: CGPoint, button: String = "left", count: Int = 1) async -> CGPoint? {
     let (down, up, which): (CGEventType, CGEventType, CGMouseButton) =
       switch button {
       case "right": (.rightMouseDown, .rightMouseUp, .right)
@@ -386,29 +399,31 @@ import UniformTypeIdentifiers
       move(to: point)
       try? await Task.sleep(for: .milliseconds(30))
     }
+    let pressedAt = pointer
     for n in 1...max(1, min(count, 3)) {
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled else { return pressedAt }
       for type in [down, up] {
-        let event = stationary(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which))
+        let event = stationary(mouse(type, at: point, button: which))
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
         post(event)
         // Some apps miss a press and release that arrive together.
         try? await Task.sleep(for: .milliseconds(30))
       }
     }
+    return pressedAt
   }
 
   static func drag(from start: CGPoint, to end: CGPoint) async {
     move(to: start)
     try? await Task.sleep(for: .milliseconds(30))
-    post(stationary(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)))
+    post(stationary(mouse(.leftMouseDown, at: start, button: .left)))
     for step in 1...12 {
       let t = Double(step) / 12
       let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
-      post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+      post(mouse(.leftMouseDragged, at: point, button: .left))
       try? await Task.sleep(for: .milliseconds(15))
     }
-    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left))
+    post(mouse(.leftMouseUp, at: end, button: .left))
   }
 
   /// Scrolls by lines: positive `down` scrolls down, positive `right` scrolls right.

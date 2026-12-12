@@ -578,7 +578,7 @@ private struct ComputerUseSettings: View {
           Text("Medium retries are off while Settings › Models limits EditR to one model.").font(.callout).foregroundStyle(.secondary)
         }
         Button("Show Computer Use diagnostics") {
-          NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.file])
+          NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.write()])
         }
       } header: {
         Text("Executors on this Mac")

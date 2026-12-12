@@ -5,12 +5,18 @@ import CryptoKit
 /// Fixed vocabulary only. Never pass prompts, window titles, images or model replies here.
 @MainActor enum UsRDiagnostics {
   enum Event: String {
-    case launch, lastWindow, quitRequested, terminated, hide, restore, start, finish, cancel, step, inference, retry, failure
+    case launch, lastWindow, quitRequested, terminated, hide, restore, start, finish, cancel, step, inference, retry, failure, click
   }
 
   static let file = ChatFiles.folder.deletingLastPathComponent().appendingPathComponent("ComputerUse.log")
+  /// Events since the last write, kept in memory: a step, an inference or a click doesn't touch
+  /// the disk. They're written when the owner asks to see them, and at launch and quit, the
+  /// moments that matter when EditR closes unexpectedly.
+  private static var pending: [String] = []
+  private static let keptInMemory = 2000
 
-  static func event(_ event: Event, _ id: UUID? = nil, milliseconds: Int = 0) {
+  /// `detail` holds numbers only, such as coordinates, never names or text from the screen.
+  static func event(_ event: Event, _ id: UUID? = nil, milliseconds: Int = 0, detail: String = "") {
     var info = mach_task_basic_info()
     var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
     _ = withUnsafeMutablePointer(to: &info) {
@@ -18,18 +24,28 @@ import CryptoKit
         task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
       }
     }
-    let line = "\(Date.now.ISO8601Format()) pid=\(ProcessInfo.processInfo.processIdentifier) run=\(id?.uuidString ?? "-") \(event.rawValue) rssMiB=\(info.resident_size >> 20) ms=\(milliseconds)\n"
+    pending.append("\(Date.now.ISO8601Format()) pid=\(ProcessInfo.processInfo.processIdentifier) run=\(id?.uuidString ?? "-") \(event.rawValue) rssMiB=\(info.resident_size >> 20) ms=\(milliseconds)" + (detail.isEmpty ? "" : " " + detail))
+    if pending.count > keptInMemory { pending.removeFirst(pending.count - keptInMemory) }
+    if [.launch, .quitRequested, .terminated].contains(event) { write() }
+  }
+
+  /// Appends what's in memory to the log, which is kept under 256 KB, and returns its address.
+  @discardableResult static func write() -> URL {
+    guard !pending.isEmpty else { return file }
+    let lines = pending.map { $0 + "\n" }.joined()
+    pending = []
     let manager = FileManager.default
     do {
       try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
       if !manager.fileExists(atPath: file.path) {
-        guard manager.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return }
+        guard manager.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return file }
       }
       let handle = try FileHandle(forWritingTo: file)
       defer { try? handle.close() }
       if try handle.seekToEnd() >= 256 * 1024 { try handle.truncate(atOffset: 0) }
-      try handle.write(contentsOf: Data(line.utf8))
-    } catch { return }
+      try handle.write(contentsOf: Data(lines.utf8))
+    } catch {}
+    return file
   }
 }
 
