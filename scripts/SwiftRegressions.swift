@@ -1407,6 +1407,16 @@ extension SwiftRegressions {
     precondition(UsRDriver.webAddress("www.bbc.co.uk") == "https://www.bbc.co.uk")
     precondition(UsRDriver.steps(in: "Click Save, then don't click Delete") == [Step(kind: .click, target: "Click Save")])
     precondition(UsRDriver.steps(in: "Scroll to the bottom of the page") == [Step(kind: .keys, keys: ["cmd", "down"])])
+    precondition(UsRDriver.steps(in: "Close Firefox") == [Step(kind: .quit, target: "Firefox")])
+    precondition(UsRDriver.steps(in: "Quit the Notes app.") == [Step(kind: .quit, target: "Notes")])
+    precondition(UsRDriver.steps(in: "Open the Notes app.") == [Step(kind: .open, target: "Notes")])
+    precondition(UsRDriver.steps(in: "Close") == [Step(kind: .keys, keys: ["cmd", "w"])])
+    precondition(UsRDriver.steps(in: "close it") == [Step(kind: .keys, keys: ["cmd", "w"])])
+    precondition(UsRDriver.steps(in: "Close the window") == [Step(kind: .keys, keys: ["cmd", "w"])])
+    precondition(UsRDriver.steps(in: "Close this tab") == [Step(kind: .keys, keys: ["cmd", "w"])])
+    precondition(UsRDriver.steps(in: "Close the dialog") == [Step(kind: .keys, keys: ["escape"])])
+    precondition(UsRDriver.steps(in: "Close all apps").first?.kind == .unsupported)
+    precondition(UsRDriver.steps(in: "Open Notes, type “hi” and close Notes").map(\.kind) == [.open, .type, .quit])
     precondition(UsRDriver.steps(in: "go to the top") == [Step(kind: .keys, keys: ["cmd", "up"])])
     precondition(UsRDriver.steps(in: "Open Firefox and search for “swift regex”, then scroll down") == [
       Step(kind: .open, target: "Firefox"), Step(kind: .search, text: "swift regex"), Step(kind: .scroll),

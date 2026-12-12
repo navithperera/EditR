@@ -347,6 +347,26 @@ enum UsRDriver {
     return messages
   }
 
+  /// What a planner may hand Holo with usr_do, in Holo's own words: EditR reads these forms itself
+  /// (`steps(in:)`), so anything else is refused rather than guessed. Keep in step with the parser
+  /// and with usr_do's description in rust/crates/editr-engine/src/computer.rs.
+  static let holoCommands = """
+    The model on this Mac does exactly what each step says and doesn't plan. Write one action per \
+    line, or several joined with commas, "and" or "then", using only these forms: \
+    Click <label> (also Double-click, Right-click, Select, Tap); \
+    Type "<text>" or Type "<text>" into <field>; \
+    Press <key>, such as Press enter, Press escape or Press cmd+s; \
+    Go back, Go forward, Refresh, New tab, Close tab, Select all, Copy, Paste, Undo; \
+    Scroll, Scroll up or down, Scroll down in <place>, Scroll to the top or bottom, Scroll down until <label>; \
+    Open <app>, Switch to <app>, Close <app> (quits it), Close the window, Close the dialog; \
+    Open <web address>, such as Open x.com; Search for <words>, with a browser in front; \
+    Wait 2 seconds, Wait for <label>. \
+    Name controls by the exact words shown on them; "Click X" opens app X from the Dock if nothing on \
+    the screen is called X. Add a place ("Send in the toolbar") only when two controls share the name. \
+    Quote any typed text that contains a comma, "and" or "then". Steps with "don't", "if" or \
+    "unless", drags and vague verbs ("find", "fix") are refused.
+    """
+
   // MARK: Holo
 
   /// What Holo is asked to find a step's spot: H Company's own localisation wording. On the three
@@ -393,7 +413,7 @@ enum UsRDriver {
   /// One step said in words, as Quick does it: an action EditR reads from the words, and what to
   /// find on the screen for it.
   struct Step: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, visit, search, wait, waitFor, scrollUntil, unsupported }
+    enum Kind: Equatable, Sendable { case click, doubleClick, rightClick, type, keys, scroll, open, quit, visit, search, wait, waitFor, scrollUntil, unsupported }
     var kind: Kind
     /// What to find on the screen: the step's own words, for Holo.
     var target: String?
@@ -445,7 +465,7 @@ enum UsRDriver {
         } else if c == ";" || c == "," || c == "." || c.isWhitespace {
           // "Open Firefox, go to x.com and scroll down. Then click Sign in": a comma, a full stop
           // or "and" before an action word starts a new step; "x.com" has no space after its dot.
-          if let split = rest.prefixMatch(of: /^(?:;|[,.\s]+\s*(?:and\s+)?then\b\s*,?|[,.]\s*(?:after\s+that|next|finally)\b\s*,?|,\s*(?:and\s+)?(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b)|\.\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b)|\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close)\b))\s*/.ignoresCase()) {
+          if let split = rest.prefixMatch(of: /^(?:;|[,.\s]+\s*(?:and\s+)?then\b\s*,?|[,.]\s*(?:after\s+that|next|finally)\b\s*,?|,\s*(?:and\s+)?(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close|quit)\b)|\.\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close|quit)\b)|\s+and\s+(?=(?:click|double[- ]click|right[- ]click|type|write|press|hit|scroll|open|launch|start|select|choose|tap|wait|go|visit|navigate|switch|search|refresh|reload|close|quit)\b))\s*/.ignoresCase()) {
             flush()
             rest = rest[split.range.upperBound...]
             continue
@@ -568,8 +588,22 @@ enum UsRDriver {
       "select all": ["cmd", "a"], "copy": ["cmd", "c"], "paste": ["cmd", "v"], "undo": ["cmd", "z"],
     ]
     if let keys = named[lower.trimmingCharacters(in: CharacterSet(charactersIn: " ."))] { return [Step(kind: .keys, keys: keys)] }
+    // "Close" closes what's in front; "close Firefox" or "quit Notes" asks that app to quit.
+    if lower.contains(/^(?:close|close\s+(?:it|this|that))\.?$/) { return [Step(kind: .keys, keys: ["cmd", "w"])] }
+    if let rest = after(["close ", "quit ", "exit "]) {
+      let what = rest.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+      if what.contains(/^(?:the\s+|this\s+|current\s+|that\s+)?(?:window|tab|page|document|file)$/) {
+        return [Step(kind: .keys, keys: ["cmd", "w"])]
+      }
+      if what.contains(/^(?:the\s+|this\s+|that\s+)?(?:dialog|dialogue|popup|pop-up|pop up|menu|sheet|alert|panel)$/) {
+        return [Step(kind: .keys, keys: ["escape"])]
+      }
+      let app = rest.trimmingCharacters(in: CharacterSet(charactersIn: " .")).replacing(/^the\s+|\s+app$/.ignoresCase(), with: "")
+      if !app.isEmpty, !app.contains(/\b(?:all|every|everything)\b/.ignoresCase()) { return [Step(kind: .quit, target: app)] }
+      return [Step(kind: .unsupported, target: said)]
+    }
     if let app = after(["open ", "launch ", "start ", "switch to ", "go to "]), !app.isEmpty {
-      return [Step(kind: .open, target: app.replacing(/^the\s+|\s+app$|\.$/.ignoresCase(), with: ""))]
+      return [Step(kind: .open, target: app.trimmingCharacters(in: CharacterSet(charactersIn: " .")).replacing(/^the\s+|\s+app$/.ignoresCase(), with: ""))]
     }
     if after(["click ", "select ", "choose ", "check ", "tap "]) != nil {
       return [Step(kind: .click, target: said)]

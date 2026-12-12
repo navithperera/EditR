@@ -878,6 +878,30 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     return worksInBackground ? "Opened \(name). You're working in its window in the background." : "Opened \(name)."
   }
 
+  /// Asks an app to quit, as ⌘Q would: one with unsaved work asks the owner what to keep, so
+  /// nothing is force-quit and nothing is thrown away. EditR and the apps AIs may never use stay open.
+  private func quitApp(_ name: String) async throws -> String {
+    let wanted = UsRTree.normalized(name)
+    let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+    let bundleFromDisk = UsRScreen.appURL(named: name).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    guard let app = running.first(where: { $0.bundleIdentifier != nil && $0.bundleIdentifier == bundleFromDisk })
+      ?? running.first(where: { UsRTree.normalized($0.localizedName ?? "") == wanted }),
+      let bundle = app.bundleIdentifier
+    else {
+      if bundleFromDisk != nil { return "\(name) wasn't open." }
+      throw UsRScreen.Failure(message: "No open app is called \(name). Say “close the window” to close a window.")
+    }
+    let title = app.localizedName ?? name
+    guard !UsRGuard.isNeverAllowed(bundle) else { throw UsRScreen.Failure(message: "EditR doesn't quit \(title).") }
+    try await allow(UsRGuard.Target(bundleID: bundle, appName: title), needs: .click, step: "Quit \(title)")
+    try checkStopped()
+    guard app.terminate() else { throw UsRScreen.Failure(message: "\(title) didn't take the request to quit.") }
+    for _ in 0..<20 where !app.isTerminated { try await Task.sleep(for: .milliseconds(150)) }
+    if lane.workApp == app.processIdentifier { lane.workApp = nil }
+    record("Asked \(title) to quit")
+    return app.isTerminated ? "Quit \(title)." : "Asked \(title) to quit. It's still open, perhaps asking about unsaved changes."
+  }
+
   /// Opens a web address in the browser the task is working in (the app an earlier step opened,
   /// such as Firefox), or else in the default browser. Typing into the address bar would need a
   /// focused field and a correct click; handing the address to the browser needs neither.
@@ -1364,6 +1388,9 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           }
           guard found else { return ended("Blocked. Couldn't see the label “\(label)”.") }
           done.append("Found “\(label)”.")
+          continue
+        case .quit:
+          done.append(try await quitApp(step.target ?? ""))
           continue
         case .search:
           // Only a browser's address bar searches; elsewhere ⌘L means something else.

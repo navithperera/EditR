@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.4
+
+- **Close and quit.** “Close Firefox” or “Quit Notes” asks the app to quit as ⌘Q would, so it still offers to save; EditR never force-quits and never quits itself. “Close”, “close it” and “close the window” press ⌘W, and “close the dialog” presses Escape.
+- **Planners know every command.** Claude, Codex and Gemini as drivers, crew workers, and Apple Intelligence or an LM Studio model planning on this Mac now get the full list of steps Holo understands, from one shared description.
+- **Local signing.** `scripts/make-signing-identity.sh` creates a self-signed certificate, and local builds are signed with it, so macOS keeps Screen Recording and Accessibility across installs.
+- “Open the Notes app.” with a full stop opens Notes.
+
 ## 0.6.3
 
 - **Holo Fast's answers are read.** Holo 3.1 0.8B usually answers {"x":132, 207}, naming x and leaving y bare; EditR now reads that exact shape and nothing looser. On 90 synthetic targets valid answers went from 16 to 90, and 69 landed on the target, so far fewer steps stop with “Couldn't find”.
