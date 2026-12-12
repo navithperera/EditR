@@ -1473,6 +1473,19 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           try checkStopped()
           relocated = false
           let target = UsRScreen.target(at: point, in: worksInBackground ? pid : nil)
+          if clickSource == "dock", step.kind == .click, let key = step.target.map(UsRTree.key(for:)) {
+            // The Dock moves its icons under a magnifying pointer: press the icon instead.
+            clickSource = "driver"
+            try await allow(UsRGuard.Target(bundleID: "com.apple.dock", appName: "Dock", role: "AXDockItem", title: key), needs: .click, step: "Click \(key) in the Dock")
+            try checkStopped()
+            guard let name = UsRTree.pressDockItem(key) else { return ended("Blocked. Couldn't press “\(key)” in the Dock.") }
+            UsRDiagnostics.event(.click, currentID, detail: "source=dock pressed role=AXDockItem")
+            record("Clicked \(name) in the Dock")
+            done.append("Clicked \(name) in the Dock.")
+            await settle()
+            verified = false
+            continue
+          }
           done.append(try await act(action, at: point, shot: shot))
           await settle()
           if steps.first?.kind == .type || steps.first?.kind == .keys {

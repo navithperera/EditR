@@ -154,6 +154,36 @@ enum UsRTree {
     return candidates(in: dock.processIdentifier, within: within, limit: 400, roles: ["AXDockItem"])
   }
 
+  /// Presses the one Dock icon named `key` through Accessibility, as VoiceOver would, and returns
+  /// its name, or nil when no single icon has it. With magnification on, the Dock is still enlarged
+  /// around the last spot the pointer rested on, so icon positions read before a click are off by
+  /// the time the pointer arrives; a press needs no position.
+  static func pressDockItem(_ key: String) -> String? {
+    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
+    let app = AXUIElementCreateApplication(dock.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    func read<T>(_ element: AXUIElement, _ name: String) -> T? {
+      var value: CFTypeRef?
+      guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
+      return value as? T
+    }
+    let want = normalized(key)
+    guard !want.isEmpty else { return nil }
+    var queue: [AXUIElement] = (read(app, kAXChildrenAttribute) as [AXUIElement]?) ?? []
+    var hits: [(AXUIElement, String)] = []
+    var index = 0
+    while index < queue.count, index < 400 {
+      let element = queue[index]
+      index += 1
+      if let children: [AXUIElement] = read(element, kAXChildrenAttribute) { queue.append(contentsOf: children) }
+      guard (read(element, kAXRoleAttribute) as String?) == "AXDockItem", let title: String = read(element, kAXTitleAttribute),
+        normalized(title) == want else { continue }
+      hits.append((element, title))
+    }
+    guard hits.count == 1, AXUIElementPerformAction(hits[0].0, kAXPressAction as CFString) == .success else { return nil }
+    return hits[0].1
+  }
+
   /// An OCR label may be a child of a button. An explicit conflicting title always wins.
   @MainActor static func acceptsLabel(_ key: String, role: String, ownName: String?, control: String?) -> Bool {
     guard !normalized(key).isEmpty, agrees(name: control, with: key) else { return false }

@@ -2,6 +2,7 @@
 
 ## 0.6.5
 
+- **Dock icons are pressed, not clicked.** With Dock magnification on, the Dock stayed enlarged around the last click, so the next icon had moved by the time the pointer arrived, further in the direction the pointer travelled. EditR now presses Dock icons through Accessibility, which needs no position.
 - **Computer Use diagnostics stay in memory.** Steps, inferences and clicks no longer write to disk as they happen; the log is written when you click Show Computer Use diagnostics, and at launch and quit. Each click now records what found its spot and how far the pointer was from it, as numbers only.
 - **The pointer lands where it's sent.** Moves after the first overshot in the direction of travel, so clicks fell left of targets to the left and right of targets to the right. EditR now places the pointer directly, checks it's there before clicking, and its mouse events carry no travel.
 - **Clicks land on the control.** After Holo picks a spot, EditR clicks the centre of the small button or link it's in, or of the one just beside it (within about 24 points, and clearly nearer than any other). Between two controls, or with nothing nearby, it keeps Holo's spot rather than guess.
