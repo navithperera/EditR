@@ -15,7 +15,6 @@
   import EffortSlider from "../../components/chat/EffortSlider.svelte";
   import MixRMark from "../../components/chat/MixRMark.svelte";
   import SaveChat from "../../components/chat/SaveChat.svelte";
-  import Signal from "../../components/chat/Signal.svelte";
   import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
   import Menu, { type MenuItem } from "../../components/Menu.svelte";
@@ -140,7 +139,6 @@
 
 <div class="chat">
   <header>
-    {#if council.on}<MixRMark active={council.running} />{:else}<Signal live={view.chat.onAir} />{/if}
     <div class="heading">
       <div class="title-line">
         <h1 class="t-title title">{title}</h1>
@@ -212,7 +210,7 @@
       </div>
     {/each}
     {#if council.running}
-      <div class="card working">
+      <div class="card working" role="status">
         <MixRMark active size={28} />
         <div class="working-text">
           <span class="t-caption secondary"
@@ -288,6 +286,7 @@
     align-items: center;
     gap: 14px;
     padding: 18px 22px 12px;
+    padding-inline: max(18px, (100% - 760px) / 2);
     border-bottom: 1px solid var(--hairline);
   }
   .heading {
@@ -338,6 +337,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 22px 0;
+    padding-inline: max(18px, (100% - 760px) / 2);
   }
   .warning {
     display: inline-flex;
@@ -351,6 +351,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px 22px;
+    padding-inline: max(18px, (100% - 760px) / 2);
   }
   .post {
     display: flex;
@@ -412,6 +413,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px 18px;
+    padding-inline: max(18px, (100% - 760px) / 2);
     border-top: 1px solid var(--hairline);
     background: var(--surface);
   }

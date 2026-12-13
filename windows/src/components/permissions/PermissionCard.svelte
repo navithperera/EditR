@@ -57,7 +57,7 @@
       <div class="who"><span class="t-headline">{name}</span> <span class="secondary">asks to</span></div>
       <div class="title t-callout">{request.title}</div>
     </div>
-    <span class="timer" class:low={left < 10} title="{left} seconds left. After that, {name} asks you itself.">
+    <span class="timer" role="timer" aria-label="{left} seconds left" class:low={left < 10} title="{left} seconds left. After that, {name} asks you itself.">
       <svg viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="15" class="ring" />
         <circle cx="18" cy="18" r="15" class="arc" stroke-dasharray="{share * 94.25} 94.25" />
@@ -284,6 +284,7 @@
     gap: 8px;
   }
   .actions {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 8px;

@@ -1,6 +1,7 @@
 // Applies the chosen look to a window: the theme's CSS variables on <html>, the data-style
 // attribute that per-style CSS keys on, and Mica and the title-bar theme on the Rust side.
 import { system, windowStyle } from "./bridge";
+import { fontKeys, loadFont } from "./fonts";
 import { prefs } from "./prefs.svelte";
 import { defaultAccent, variables } from "./theme";
 
@@ -54,6 +55,20 @@ class Look {
       for (const [key, value] of Object.entries(vars)) root.style.setProperty(`--${key}`, value);
       root.dataset.style = style;
       root.style.colorScheme = this.dark ? "dark" : "light";
+      const key = prefs.values[fontKeys[style]];
+      if (!key) return;
+
+      // A slow import from the previous style must never take over the current one.
+      let current = true;
+      void loadFont(key).then((family) => {
+        if (!current) return;
+        for (const token of ["font-body", "font-heading"]) {
+          root.style.setProperty("--" + token, family + ", " + vars[token]);
+        }
+      }).catch(() => {
+        // The style’s own fonts are already in place if its private copy went missing.
+      });
+      return () => { current = false; };
     });
     // A chosen Daylight or Midnight is set on the window; System leaves the window to follow
     // Windows, because the page reads the system's mode from the window. (Forcing the window's

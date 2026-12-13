@@ -211,7 +211,7 @@
             </div>
           </div>
         {:else if view.phase === "working"}
-          <div class="centre working">
+          <div class="centre working" role="status">
             <MixRMark active size={64} />
             <strong class="t-headline">{view.ai.name ?? "The AI"} is reorganizing {count(selected.size, "note")}…</strong>
             <span class="secondary mono">{elapsed(view.since)}</span>

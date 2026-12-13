@@ -4,6 +4,7 @@
   import { brain } from "../lib/brain.svelte";
   import { engine, message } from "../lib/bridge";
   import type { Difference, Proposal } from "../lib/types";
+  import Activity from "../components/Activity.svelte";
   import Button from "../components/Button.svelte";
   import DiffLines from "../components/DiffLines.svelte";
   import Icon from "../components/Icon.svelte";
@@ -12,12 +13,16 @@
   let { proposal }: { proposal: Proposal } = $props();
 
   let diff = $state<Difference | null>(null);
+  let retry = $state(0);
   let diffError = $state("");
   let mode = $state<"Side by Side" | "Unified">("Side by Side");
   let editing = $state(false);
   let edited = $state("");
 
   $effect(() => {
+    void retry;
+    diff = null;
+    diffError = "";
     const id = untrack(() => proposal.proposal_id);
     engine<Difference>(["proposals", "diff", "--id", id, ...brain.guardArgs])
       .then((value) => (diff = value))
@@ -70,9 +75,10 @@
         </div>
       {/if}
     {:else if diffError}
-      <p class="secondary">{diffError}</p>
+      <p role="alert" class="secondary selectable">{diffError}</p>
+      <Button onclick={() => retry++}>Try Again</Button>
     {:else}
-      <div class="empty" role="status" aria-label="Loading the change"></div>
+      <div class="empty" role="status" aria-label="Loading the change"><Activity />Loading…</div>
     {/if}
   </div>
   <div class="actions row">

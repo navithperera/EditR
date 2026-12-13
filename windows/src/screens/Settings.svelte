@@ -23,11 +23,11 @@
     { id: "folder", title: "Memory Folder", icon: "folderOpen" },
     { id: "changes", title: "AI Changes", icon: "shield" },
     { id: "search", title: "Search", icon: "search" },
+    { id: "atlas", title: "Atlas", icon: "globe" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
     { id: "local", title: "On-Device AI", icon: "cpu" },
     { id: "phones", title: "Devices", icon: "devices" },
     { id: "dreamr", title: "DreamR", icon: "moon" },
-    { id: "atlas", title: "Atlas", icon: "globe" },
   ];
   const pane = $derived(panes.find((p) => p.id === prefs.values.settingsPane) ?? panes[0]);
   let notice = $state("");
@@ -46,11 +46,14 @@
 <svelte:window onkeydown={key} />
 
 <div class="settings">
-  <nav aria-label="Settings">
+  <nav class="scroll" aria-label="Settings">
     <div class="back">
       <Button kind="subtle" icon="back" title="Back to EditR (Esc)" onclick={() => (brain.settingsOpen = false)}>Settings</Button>
     </div>
     {#each panes as p (p.id)}
+      {#if p.id === "general" || p.id === "ais"}
+        <div class="eyebrow group">{p.id === "general" ? "Workspace" : "AIs and devices"}</div>
+      {/if}
       <button
         type="button"
         class="pane"
@@ -112,6 +115,9 @@
   :global([data-style="folio"]) nav,
   :global([data-style="bloom"]) nav {
     background: var(--surface);
+  }
+  .group {
+    padding: 12px 10px 4px;
   }
   .back {
     padding: 0 2px 8px;

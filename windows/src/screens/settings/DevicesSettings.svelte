@@ -149,7 +149,7 @@
 >
   {#each s?.links.links ?? [] as link (link.id)}
     <div class="linked">
-      <span class="dot" class:online={link.online}></span>
+      <span class="dot" role="img" aria-label={link.online ? "Connected" : "Not connected"} class:online={link.online}></span>
       <span class="secondary"><Icon name="laptop" /></span>
       <span class="stack tight grow">
         <span>{link.name}</span>
@@ -167,7 +167,7 @@
 {#each s?.devices ?? [] as d (d.id)}
   <Section footer={footer(d)}>
     {#snippet heading()}
-      <span class="dot" class:online={d.connected}></span>
+      <span class="dot" role="img" aria-label={d.connected ? "Connected" : "Not connected"} class:online={d.connected}></span>
       <span class="secondary"><Icon name={d.kind === "mac" ? "laptop" : "phone"} size={16} /></span>
       <span class="t-headline">{d.name}</span>
       {#if d.model && d.model !== d.name}<span class="secondary">{d.model}</span>{/if}

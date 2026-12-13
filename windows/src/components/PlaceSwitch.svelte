@@ -67,8 +67,8 @@
   style:width="{segment * places.length + inset * 2}px"
 >
   <span class="pill" style:transform="translateX({index * segment}px)" style:width="{segment}px"></span>
-  {#each places as place (place)}
-    <span class="place" role="tab" aria-selected={place === selection} style:width="{segment}px">{names[place]}</span>
+  {#each places as place, i (place)}
+    <span class="place" role="tab" title="{names[place]} (Ctrl+{i + 1})" aria-selected={place === selection} style:width="{segment}px">{names[place]}</span>
   {/each}
 </div>
 

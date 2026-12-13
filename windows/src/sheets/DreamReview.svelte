@@ -3,7 +3,6 @@
   // change, before anything is saved. A backup reverts an applied dream for 7 days.
   import { dreamer } from "../lib/memoryAI.svelte";
   import { dreamStats } from "../lib/reorganize";
-  import type { IconName } from "../lib/icons";
   import ChangeRow from "../components/ai/ChangeRow.svelte";
   import DreamMoon from "../components/ai/DreamMoon.svelte";
   import Button from "../components/Button.svelte";
@@ -18,16 +17,6 @@
 
   const close = () => (dreamer.reviewing = false);
   const stats = $derived(dream ? dreamStats(dream.plan) : null);
-  const tiles = $derived<[number, string, IconName][]>(
-    stats
-      ? [
-          [stats.changed, "rewritten", "pen"],
-          [stats.added, "new", "addCircle"],
-          [stats.deleted, "merged away", "merge"],
-          [stats.mapped, "moved on the map", "map"],
-        ]
-      : [],
-  );
   const created = $derived(
     dream ? new Date(dream.created).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "",
   );
@@ -65,15 +54,11 @@
         {#if dream.plan.summary}
           <p class="card accented row summary selectable"><Icon name="moon" />{dream.plan.summary}</p>
         {/if}
-        <div class="tiles">
-          {#each tiles as [n, label, icon] (label)}
-            <div class="card tile">
-              <span class="accent"><Icon name={icon} /></span>
-              <strong class="t-title2">{n}</strong>
-              <span class="t-caption secondary">{label}</span>
-            </div>
-          {/each}
-        </div>
+        {#if stats}
+          <p class="t-callout secondary">
+            {stats.changed} rewritten · {stats.added} new · {stats.deleted} merged away · {stats.mapped} moved on the map
+          </p>
+        {/if}
         {#if dream.privateSkipped > 0}
           <p class="t-caption secondary row">
             <Icon name="lock" size={14} />{dream.privateSkipped} private {dream.privateSkipped === 1 ? "note was" : "notes were"} left out and stay as they
@@ -171,21 +156,6 @@
   }
   .summary {
     align-items: flex-start;
-  }
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-  }
-  .tile {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px;
-  }
-  .accent {
-    color: var(--primary);
-    display: inline-flex;
   }
   .change {
     display: flex;

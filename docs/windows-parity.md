@@ -85,13 +85,18 @@ Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline 
 ### Styles, appearances and colour
 - [x] **Retro** (R1). Daylight and Midnight, three-pixel corners, one-pixel rules, fixed palette, bracketed counts, original kingfisher and spectrum. **≠** Avenir Next when installed, otherwise bundled Plus Jakarta Sans. JetBrains Mono for counts.
 - [~] **Retro activity** (R1). Waiting chase, writing crest and measured segments. Pause hidden work and respect reduced motion. Check live motion and display scaling separately.
-- [x] Settings › General › Look: **Style** (Native, Folio, Bloom, Retro) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
+- [x] Settings › General › Look has one preview button per style (Native, Folio, Bloom and Retro).
+- [x] **Interface font** (R2). Choose a Windows family per style or reset to Style default. Add Font… accepts TTF and OTF. **≠** DirectWrite lists installed fonts. WebView2 loads private copies from EditR’s support folder without installing them on the PC. The Markdown editor keeps its own settings. Tested a private Newsreader import and a monospaced editor together.
+- [~] Missing and corrupt private files are covered by automated tests. A live OTF import and checks on a second display remain open.
+- [x] **Workspace** (R2). Ctrl+1, Ctrl+2 and Ctrl+3 open Home, Atlas and Chat. Home lists recent notes with icons. Details shows links and earlier versions when the inspector is closed. Review marks insertions and deletions. Checked Home, Atlas, Chat, a note with history and a proposed addition in Retro.
+- [~] Review can retry a failed preview. A live preview failure remains to test.
+- [~] **Progress and layout** (R2). Wrapping sheet and permission actions, a labelled countdown, aligned chat columns, status announcements for Council, Reorganize and imports, and a one-line Dream summary. Full live AI and screen reader checks remain open.
 - [x] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *Decided (3 Dec 2026).*
-- [x] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#D97757`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 8 / 12 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
-- [x] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/12, `primary` 40/80 …), pill buttons, radii 20 / 20 / 28, spring motion (response 0.35, damping 0.72).
+- [x] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#9B432B`/`#F1AD70`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 6 / 8 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
+- [x] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/13, `primary` 40/80 …), pill buttons, radii 14 / 16 / 28, spring motion (response 0.35, damping 0.72).
 - [x] Memory kind colours per style (Native: pink, orange, blue, purple; Folio and Bloom palettes as in `Theme.kind`).
 - [x] **Appearance**: System, Daylight, Midnight (segmented). System follows Windows' light or dark app mode and switches live. "Dusk" in old settings becomes Midnight.
-- [x] **Accent colour** (Native), **Seed colour** (Bloom), hidden for Retro and disabled for Folio ("Folio uses terracotta"); **Use My PC's** returns to the Windows accent colour (read from the system and updated live). Colour picker without opacity. Pale accents darkened for button text as `readableAccent` does.
+- [x] **Accent colour** in Native and **Seed colour** in Bloom. Use System Colour follows Windows. Folio and Retro have fixed colours. Action label contrast tested at 4.5:1 or higher across 64 combinations.
 - [x] Buttons: Native bordered; Folio flat blocks with hairlines; Bloom pills with tonal fills and state layers. Fields, chips, raised panels and eyebrow labels as in `Theme.swift`.
 - [x] Fonts: Newsreader, Plus Jakarta Sans and JetBrains Mono bundled under the OFL (same files as `macos/EditR/Fonts`). Native mono: Cascadia Mono (ships with Windows 11) in place of SF Mono. **≠** system font is Segoe UI Variable instead of SF Pro.
 - [x] No gradients anywhere (as in 0.5.5).
@@ -274,6 +279,7 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 ### Other computers
 - [x] **Connect to Another Computer…**: computers advertising EditR nearby (browsing `_editr._tcp`), or an address (IP or Tailscale name), eight-digit code, the number check; then the link is kept in `Companion\links.json` with its pinned key.
 - [~] A Windows PC pairs with a Mac and with another Windows PC, both ways. **≠** the protocol's device kind is `mac` for any linked computer; the Windows app sends `kind: "mac"` plus `os: "windows"` (ignored by the Mac). The Mac app will still call a linked Windows PC a "Mac" in its own screens until its wording is changed. *Mac-side wording change only with your OK. PC to PC is tested by `tests/companion_e2e.rs` (two companions in one process); with your Mac still to try.*
+- [~] **Linked computer states** (R2). Connection labels, loading, empty notes, no matches and retry for failed lists, reads and searches. Stale replies are ignored. Search filtering tested locally. Live checks with another computer remain open.
 - [x] Linked computer rows: Can see only, **Remove…**; **Forget**.
 - [x] **≠** Other computer's memories open in the main window (Open on its row; **Devices** goes back) rather than a window of their own, as Settings do: read live into memory, never written to disk; browse and search; "N memories come from name".
 - [x] **Let AIs See These** (on by default): opens the `linked` pipe; AIs here get the other computer's map, search and notes, capped at their level, labelled by device.
@@ -291,7 +297,7 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 
 One window with a sidebar (190 px), 780 × 560, explanations under every option, a notice line at the bottom. Panes in order: General, Editor, Memory Folder, AI Changes, Search, Connected AIs, Devices, DreamR, Atlas. The last pane opened is remembered. Opened from the sidebar, Ctrl+, and the tray. Every setting listed in sections 4–21 above.
 
-- [x] **≠** Settings open inside the main window, with the pane list on the left and a back button, as Windows 11's own apps do, rather than in a second window. Same panes, order, explanations and notice line; the last pane is remembered. DreamR works as on the Mac.
+- [x] **≠** Settings open inside the main window with a Back button. The sidebar groups Workspace and AIs and devices, with Atlas beside Search. The last pane is remembered.
 
 ## 23. Menus and keyboard shortcuts
 

@@ -116,13 +116,14 @@ export function tone(
   return oklch(l, c, seedHue + hueShift);
 }
 
-/** The accent for controls, darkened when it's too light to read as button text on a light page. */
+/** Match Appearance.swift in linear light, including very dark accents in Midnight. */
 export function readableAccent(value: number, dark: boolean): string {
-  const [r, g, b] = channels(value);
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  if (dark || luminance <= 0.55) return css([r, g, b]);
-  const k = (0.55 / luminance) * 0.8;
-  return css([r * k, g * k, b * k]);
+  const [r, g, b] = channels(value).map(lin);
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (dark ? y >= 0.36 : y <= 0.14) return hex(value);
+  const fraction = dark ? (0.36 - y) / (1 - y) : (y - 0.14) / y;
+  const adjust = (c: number) => gamma(c * (1 - fraction) + (dark ? fraction : 0));
+  return css([adjust(r), adjust(g), adjust(b)]);
 }
 
 /** Mix a colour towards white (amount > 0) or black (amount < 0), as Windows' accent shades do. */
@@ -159,7 +160,8 @@ export function variables(input: ThemeInput): Variables {
     v["text-2"] = dark ? "rgba(255,255,255,0.786)" : "rgba(0,0,0,0.606)";
     v.hairline = dark ? "rgba(255,255,255,0.0837)" : "rgba(0,0,0,0.0803)";
     v["control-stroke"] = dark ? "rgba(255,255,255,0.093)" : "rgba(0,0,0,0.0578)";
-    v.primary = input.accentRGB < 0 ? shade(accent, dark ? 0.45 : -0.2) : readableAccent(accent, dark);
+    const fill = input.accentRGB < 0 ? parseInt(shade(accent, dark ? 0.45 : -0.2).slice(1), 16) : accent;
+    v.primary = readableAccent(fill, dark);
     v["on-primary"] = dark ? "#000000" : "#ffffff";
     v["primary-container"] = `color-mix(in srgb, ${hex(accent)} ${dark ? 22 : 12}%, transparent)`;
     v["on-primary-container"] = v.text;
@@ -181,16 +183,16 @@ export function variables(input: ThemeInput): Variables {
     v["text-2"] = folio(0x5e5d59, 0xa8a59c);
     v.hairline = folio(0xe5e4df, 0x3a3934);
     v["control-stroke"] = v.hairline;
-    v.primary = "#d97757";
-    v["on-primary"] = "#faf9f5";
-    v["primary-container"] = folio(0xf6e3da, 0x3d2a22);
-    v["on-primary-container"] = folio(0x6b2f1b, 0xf3c9b7);
+    v.primary = folio(0x9b432b, 0xf1ad70);
+    v["on-primary"] = folio(0xfffcf8, 0x311c14);
+    v["primary-container"] = folio(0xf6e3da, 0x3d2d21);
+    v["on-primary-container"] = folio(0x6b2f1b, 0xf3d0a9);
     v["secondary-container"] = folio(0xefeee6, 0x2e2d28);
-    v.tertiary = "#6a9bcc";
-    v.positive = "#788c5d";
+    v.tertiary = folio(0x355f79, 0x98c3dd);
+    v.positive = folio(0x496437, 0xb4cca2);
     v.caution = "#c4963f";
     v.danger = dark ? "#e38a73" : "#b5462a";
-    const palette = { profile: "#d97757", project: "#c4963f", knowledge: "#6a9bcc", journal: "#788c5d" };
+    const palette = { profile: folio(0xd97757, 0xdf8648), project: "#c4963f", knowledge: "#6a9bcc", journal: "#788c5d" };
     for (const k of kinds) v[`kind-${k}`] = palette[k];
     v["kind-other"] = "#8a877e";
   } else if (style === "retro") {
@@ -219,7 +221,7 @@ export function variables(input: ThemeInput): Variables {
     v["kind-other"] = v["text-2"];
   } else {
     v.canvas = t(dark ? 6 : 98, { neutral: true });
-    v.surface = t(dark ? 12 : 94, { neutral: true });
+    v.surface = t(dark ? 13 : 94, { neutral: true, chroma: 0.022 });
     v["surface-solid"] = v.surface;
     v["surface-high"] = t(dark ? 17 : 92, { neutral: true });
     v.paper = v["surface-high"];
@@ -242,8 +244,8 @@ export function variables(input: ThemeInput): Variables {
   }
 
   // Shape: Fluent's 4 px controls and 8 px cards; the Mac's values for Folio and Bloom.
-  v["r-control"] = style === "bloom" ? "20px" : style === "folio" ? "8px" : "4px";
-  v["r-card"] = style === "bloom" ? "20px" : style === "folio" ? "12px" : "8px";
+  v["r-control"] = style === "bloom" ? "14px" : style === "folio" ? "6px" : "4px";
+  v["r-card"] = style === "bloom" ? "16px" : "8px";
   v["r-container"] = style === "bloom" ? "28px" : style === "folio" ? "16px" : "8px";
   v["r-field"] = style === "bloom" ? "24px" : style === "folio" ? "8px" : "4px";
   v["r-chip"] = style === "folio" ? "4px" : "999px";

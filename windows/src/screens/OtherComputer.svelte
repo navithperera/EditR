@@ -2,11 +2,13 @@
   // Another computer's memories, read live into memory and never written here, with Add and
   // Replace: a port of OtherMacView in macos/EditR/Views/OtherMac.swift. The Mac opens it in a
   // window of its own; on Windows it fills the main window until you go back.
+  import { remoteRows } from "../lib/remoteRows";
   import { brain } from "../lib/brain.svelte";
   import { companion, message } from "../lib/bridge";
   import { devices } from "../lib/devices.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import type { NoteRow } from "../lib/types";
+  import Activity from "../components/Activity.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import TransferSheet from "../sheets/TransferSheet.svelte";
@@ -18,12 +20,19 @@
   let text = $state("");
   let query = $state("");
   let hits = $state<string[] | null>(null);
+  let reading = $state(false);
+  let searching = $state(false);
+  let readError = $state("");
+  let searchError = $state("");
+  let reload = $state(0);
+  let reread = $state(0);
+  let retrySearch = $state(0);
   let problem = $state("");
   let loading = $state(true);
   let transfer = $state<"add" | "replace" | null>(null);
 
   const link = $derived(devices.status?.links.links.find((l) => l.id === id) ?? null);
-  const shown = $derived(hits ? notes.filter((n) => hits!.includes(n.path)) : notes);
+  const shown = $derived(remoteRows(notes, hits, searching || !!searchError));
   const subtitle = $derived.by(() => {
     if (!link) return "";
     const sees = level === "private" ? "everything" : level === "personal" ? "normal and personal memories" : "normal memories";
@@ -34,61 +43,89 @@
     void devices.follow();
   });
 
-  // Load the list once, and share it with AIs here while this screen is open.
+  const localName = $derived(devices.status?.name ?? "PC");
+  const online = $derived(link?.online);
   $effect(() => {
+    const peer = id;
+    if (prefs.values.otherMacSharesWithAIs) void companion.linkShare(peer);
+    return () => void companion.linkShare(null, peer);
+  });
+
+  $effect(() => {
+    void reload;
+    const peer = id;
+    const name = localName;
+    let current = true;
+    selection = null;
+    notes = [];
+    problem = "";
+    loading = online !== false;
+    if (online === false) return;
     void load();
-    if (prefs.values.otherMacSharesWithAIs) void companion.linkShare(id);
-    return () => void companion.linkShare(null, id);
+    return () => { current = false; };
+
+    async function load() {
+      try {
+        const hello = await companion.linkCall<{ device?: { level?: string } }>(peer, "hello", { name });
+        if (!current) return;
+        level = hello.device?.level ?? "personal";
+        const list = await companion.linkCall<Partial<NoteRow>[]>(peer, "notes.list");
+        if (!current) return;
+        notes = list
+          .filter((o) => o.path)
+          .map((o) => ({
+            path: o.path!,
+            title: o.title || o.path!,
+            type: o.type ?? "",
+            updated: o.updated ?? "",
+            summary: o.summary ?? "",
+            tags: o.tags ?? "",
+          }));
+      } catch (error) {
+        if (current) problem = message(error);
+      } finally {
+        if (current) loading = false;
+      }
+    }
   });
 
-  async function load() {
-    loading = true;
-    try {
-      const hello = await companion.linkCall<{ device?: { level?: string } }>(id, "hello", { name: devices.status?.name ?? "PC" });
-      level = hello.device?.level ?? "personal";
-      const list = await companion.linkCall<Partial<NoteRow>[]>(id, "notes.list");
-      notes = list
-        .filter((o) => o.path)
-        .map((o) => ({
-          path: o.path!,
-          title: o.title || o.path!,
-          type: o.type ?? "",
-          updated: o.updated ?? "",
-          summary: o.summary ?? "",
-          tags: o.tags ?? "",
-        }));
-      problem = "";
-    } catch (error) {
-      problem = message(error);
-    }
-    loading = false;
-  }
-
   $effect(() => {
+    void reread;
     const path = selection;
-    text = "";
+    text = readError = "";
+    reading = !!path;
     if (!path) return;
-    companion.linkCall<{ raw?: string; text?: string }>(id, "notes.read", { path }).then(
-      (note) => path === selection && (text = note.raw ?? note.text ?? ""),
-      (error) => (problem = message(error)),
-    );
+    let current = true;
+    companion.linkCall<{ raw?: string; text?: string }>(id, "notes.read", { path })
+      .then((note) => { if (current) text = note.raw ?? note.text ?? ""; })
+      .catch((error) => { if (current) readError = message(error); })
+      .finally(() => { if (current) reading = false; });
+    return () => { current = false; };
   });
 
   $effect(() => {
+    void retrySearch;
     const q = query.trim();
-    if (!q) {
-      hits = null;
-      return;
-    }
+    const peer = id;
+    hits = null;
+    searchError = "";
+    searching = !!q && notes.length > 0;
+    if (!q || !notes.length) return;
+    let current = true;
     const timer = setTimeout(async () => {
       try {
-        const found = await companion.linkCall<{ path?: string }[]>(id, "search", { query: q });
-        if (q === query.trim()) hits = found.map((f) => f.path ?? "").filter(Boolean);
-      } catch {
-        // Keep the last results.
+        const found = await companion.linkCall<{ path?: string }[]>(peer, "search", { query: q });
+        if (current) hits = found.map((f) => f.path ?? "").filter(Boolean);
+      } catch (error) {
+        if (current) searchError = message(error);
+      } finally {
+        if (current) searching = false;
       }
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   });
 
   function share(on: boolean) {
@@ -118,10 +155,11 @@
       <input type="checkbox" checked={prefs.values.otherMacSharesWithAIs} onchange={(e) => share(e.currentTarget.checked)} />
       <Icon name="sparkle" size={16} />Let AIs See These
     </label>
-    <Button icon="download" title="Bring over memories this PC doesn't have. You see what would change first." onclick={() => (transfer = "add")}
+    <Button disabled={loading || !!problem || !online} icon="download" title="Bring over memories this PC doesn't have. You see what would change first." onclick={() => (transfer = "add")}
       >Add to This PC…</Button
     >
     <Button
+      disabled={loading || !!problem || !online}
       icon="sync"
       title="Make this PC's memories exactly the other computer's, as when moving to a new PC. A backup is kept for 30 days."
       onclick={() => (transfer = "replace")}>Replace This PC's Memories…</Button
@@ -133,7 +171,16 @@
       <input class="field" type="search" placeholder="Search {link?.name ?? 'the other computer'}" aria-label="Search" bind:value={query} />
       <div class="list scroll" role="listbox" aria-label="Memories">
         {#if loading}
-          <div class="empty"><span>Loading…</span></div>
+          <div class="empty" role="status"><Activity />Loading…</div>
+        {:else if problem || searchError}
+          <div class="empty">
+            <span role="alert" class="selectable">{problem || searchError}</span>
+            <Button onclick={() => problem ? reload++ : retrySearch++}>Try Again</Button>
+          </div>
+        {:else if searching}
+          <div class="empty" role="status"><Activity />Searching…</div>
+        {:else if notes.length && !shown.length}
+          <div class="empty" role="status">No matches</div>
         {:else if !notes.length && link?.online === false}
           <div class="empty"><Icon name="wifi" size={32} /><strong>Not connected</strong></div>
         {:else if !notes.length}
@@ -155,17 +202,21 @@
       </div>
     </aside>
     <main class="scroll">
-      {#if text}
+      {#if reading}
+        <div class="empty" role="status"><Activity />Loading…</div>
+      {:else if readError}
+        <div class="empty">
+          <span role="alert" class="selectable">{readError}</span>
+          <Button onclick={() => reread++}>Try Again</Button>
+        </div>
+      {:else if text}
         <pre class="mono selectable">{text}</pre>
       {:else}
-        <div class="empty"><span class="secondary">{selection ? "Loading…" : "Choose a memory"}</span></div>
+        <div class="empty"><span class="secondary">{selection ? "This memory is empty" : "Choose a memory"}</span></div>
       {/if}
     </main>
   </div>
 
-  {#if problem}
-    <p class="problem row t-callout selectable"><Icon name="warning" size={16} />{problem}</p>
-  {/if}
 </div>
 
 {#if transfer && link}
@@ -181,6 +232,7 @@
     position: relative;
   }
   header {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -284,17 +336,5 @@
     height: auto;
     padding: 40px 0;
   }
-  .problem {
-    position: absolute;
-    left: 50%;
-    bottom: 16px;
-    transform: translateX(-50%);
-    margin: 0;
-    gap: 8px;
-    padding: 10px 14px;
-    border-radius: 10px;
-    background: var(--surface);
-    border: 1px solid var(--hairline);
-    color: var(--caution);
-  }
+
 </style>

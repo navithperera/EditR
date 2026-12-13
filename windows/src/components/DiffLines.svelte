@@ -9,6 +9,7 @@
   {#each lines as line, i (i)}
     <div class="line {line.kind}">
       <span class="number">{line.old_line ?? line.new_line ?? 0}</span>
+      <span class="mark">{line.kind === "insert" ? "+" : line.kind === "delete" ? "−" : " "}</span>
       <span class="text">{line.text.replace(/[\r\n]+$/, "")}</span>
     </div>
   {/each}
@@ -23,6 +24,10 @@
     border: 1px solid var(--hairline);
     border-radius: var(--r-card);
     background: var(--paper);
+  }
+  .mark {
+    width: 1ch;
+    user-select: none;
   }
   .line {
     display: flex;

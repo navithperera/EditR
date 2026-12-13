@@ -67,7 +67,8 @@
     inset: 0;
     margin: 0;
     padding: 12px 14px;
-    font-family: var(--font-body);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-weight: 400;
     font-size: var(--size);
     line-height: 1.55;
     white-space: pre-wrap;
@@ -78,7 +79,7 @@
   }
   .mono .back,
   .mono textarea {
-    font-family: var(--font-mono);
+    font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
   }
   .back {
     color: var(--text);

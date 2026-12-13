@@ -7,6 +7,13 @@ export function engine<T>(args: string[], input?: string): Promise<T> {
 }
 
 export const enginePath = () => invoke<string>("engine_path");
+export interface InterfaceFont {
+  key: string;
+  name: string;
+}
+export const interfaceFonts = () => invoke<InterfaceFont[]>("interface_fonts");
+export const addFont = () => invoke<InterfaceFont | null>("add_font");
+export const fontData = (key: string) => invoke<ArrayBuffer>("font_data", { key });
 export const loadSettings = () => invoke<Record<string, unknown>>("settings_load");
 export const saveSettings = (settings: Record<string, unknown>) => invoke<void>("settings_save", { settings });
 export const googleDrive = () => invoke<string | null>("google_drive");

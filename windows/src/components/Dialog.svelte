@@ -81,6 +81,7 @@
     padding: 24px;
   }
   .footer {
+    flex-wrap: wrap;
     display: flex;
     gap: 8px;
     justify-content: flex-end;

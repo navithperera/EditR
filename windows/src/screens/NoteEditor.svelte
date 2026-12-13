@@ -82,29 +82,59 @@
   }
 </script>
 
+{#snippet linksAndHistory()}
+  <h2 class="t-headline">Linked from</h2>
+  {#each doc.backlinks as link (link.path)}
+    <button type="button" class="linkish" onclick={() => brain.openNote(link.path)}>{link.title}</button>
+  {:else}
+    <span class="t-caption secondary">No other note links here.</span>
+  {/each}
+  <h2 class="t-headline">Earlier versions</h2>
+  {#each doc.history as revision (revision.commit)}
+    <Menu
+      label={revision.message}
+      title={when(revision.timestamp)}
+      items={[{ label: "Restore This Version", icon: "timeline", action: () => (restoring = revision.commit) }]}
+    >
+      {#snippet trigger()}
+        <span class="version">
+          <span>{revision.message}</span>
+          <span class="t-caption2 secondary">{when(revision.timestamp)}</span>
+        </span>
+      {/snippet}
+    </Menu>
+  {:else}
+    <span class="t-caption secondary">No earlier versions.</span>
+  {/each}
+{/snippet}
+
 <div class="editor">
   <div class="main">
     <div class="row">
-      <h1 class="t-title2 title">{note.title}</h1>
+      <h1 class="t-title2 title" title={note.title}>{note.title}</h1>
       <span class="spacer"></span>
       <Menu {items} label="Note actions" title="Rename, reorganize or delete this note" align="right">
         {#snippet trigger()}<Icon name="more" />{/snippet}
       </Menu>
     </div>
 
-    <div class="details">
-      <button type="button" class="disclosure" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-        <span class="chevron" class:open={expanded}><Icon name="chevronDown" size={12} /></span>
-        Details
-      </button>
-      {#if expanded}
-        <div class="chips">
-          {#each chips as chip, i (i)}<span class="chip">{chip}</span>{:else}<span class="t-caption secondary">No details yet.</span>{/each}
-        </div>
-      {/if}
-    </div>
+    {#if !prefs.values.showInspector}
+      <div class="details scroll">
+        <button type="button" class="disclosure" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+          <span class="chevron" class:open={expanded}><Icon name="chevronDown" size={12} /></span>
+          Details
+        </button>
+        {#if expanded}
+          <span class="t-caption secondary selectable path">{note.path}</span>
+          <div class="chips">
+            {#each chips as chip, i (i)}<span class="chip">{chip}</span>{:else}<span class="t-caption secondary">No details yet.</span>{/each}
+          </div>
+          <div class="stack">{@render linksAndHistory()}</div>
+        {/if}
+      </div>
+    {/if}
 
-    <div class="row">
+    <div class="row controls">
       <div class="modes">
         <Segmented
           label="View"
@@ -149,29 +179,7 @@
         <MetaForm initial={doc.meta} apply={saveDetails} />
       {/key}
       <hr />
-      <h2 class="t-headline">Linked from</h2>
-      {#each doc.backlinks as link (link.path)}
-        <button type="button" class="linkish" onclick={() => brain.openNote(link.path)}>{link.title}</button>
-      {:else}
-        <span class="t-caption secondary">No other note links here.</span>
-      {/each}
-      <h2 class="t-headline">Earlier versions</h2>
-      {#each doc.history as revision (revision.commit)}
-        <Menu
-          label={revision.message}
-          title={when(revision.timestamp)}
-          items={[{ label: "Restore This Version", icon: "timeline", action: () => (restoring = revision.commit) }]}
-        >
-          {#snippet trigger()}
-            <span class="version">
-              <span>{revision.message}</span>
-              <span class="t-caption2 secondary">{when(revision.timestamp)}</span>
-            </span>
-          {/snippet}
-        </Menu>
-      {:else}
-        <span class="t-caption secondary">No earlier versions.</span>
-      {/each}
+      {@render linksAndHistory()}
     </aside>
   {/if}
 </div>
@@ -218,6 +226,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .details .path {
+    display: block;
+    margin: 4px 0 0 18px;
+  }
+  .details .stack {
+    margin: 8px 0 0 18px;
+  }
   .disclosure {
     display: inline-flex;
     align-items: center;
@@ -240,7 +255,15 @@
     gap: 6px;
     padding: 6px 0 2px 18px;
   }
+  .details {
+    max-height: 40%;
+    flex-shrink: 0;
+  }
+  .controls {
+    flex-wrap: wrap;
+  }
   .modes {
+    max-width: 100%;
     width: 240px;
   }
   .panes {

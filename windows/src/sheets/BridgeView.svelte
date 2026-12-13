@@ -5,6 +5,7 @@
   import { detectSource, sources } from "../lib/format";
   import { local } from "../lib/local.svelte";
   import type { Brief } from "../lib/types";
+  import Activity from "../components/Activity.svelte";
   import Button from "../components/Button.svelte";
   import Dialog from "../components/Dialog.svelte";
   import Segmented from "../components/Segmented.svelte";
@@ -140,7 +141,7 @@
       </div>
     {/if}
     {#if local.progress}
-      <p class="t-caption secondary status">{local.progress}</p>
+      <p class="t-caption secondary status" role="status">{#if local.busy}<Activity size={14} /> {/if}{local.progress}</p>
     {:else if brain.status}<p class="t-caption secondary selectable status">{brain.status}</p>{/if}
   </div>
   {#snippet footer()}

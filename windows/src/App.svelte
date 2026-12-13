@@ -4,7 +4,7 @@
   import { tick } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { areaNames, brain, placeOf } from "./lib/brain.svelte";
+  import { areaNames, brain, placeOf, places } from "./lib/brain.svelte";
   import { quit, quitCancel, tray } from "./lib/bridge";
   import { chats } from "./lib/chats.svelte";
   import { local } from "./lib/local.svelte";
@@ -188,7 +188,8 @@
       return;
     }
     if (!vault || brain.sheet || brain.settingsOpen || brain.otherComputer) return;
-    if (key === "n" && !event.shiftKey) brain.sheet = "newNote";
+    if (!event.shiftKey && /^[123]$/.test(key)) go(places[Number(key) - 1]);
+    else if (key === "n" && !event.shiftKey) brain.sheet = "newNote";
     else if (key === "k" && !event.shiftKey) brain.sheet = "search";
     else if (key === "b" && event.shiftKey) brain.sheet = "bridge";
     else if (key === "r" && event.shiftKey && !reorganizer.shown && !dreamer.reviewing) reorganizeSelection();
@@ -254,15 +255,12 @@
             title={prefs.values.chatShowsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite"}
             onclick={() => prefs.set("chatShowsAIs", !prefs.values.chatShowsAIs)}
           />
-        {:else}
+        {:else if note}
           <Button
             kind="subtle"
             icon="panel"
             label="Note Details"
-            disabled={!note}
-            title={!note
-              ? "Open a note to see its details"
-              : prefs.values.showInspector
+            title={prefs.values.showInspector
                 ? "Hide this note's details"
                 : "Show this note's details: tags, links and earlier versions"}
             onclick={() => prefs.set("showInspector", !prefs.values.showInspector)}

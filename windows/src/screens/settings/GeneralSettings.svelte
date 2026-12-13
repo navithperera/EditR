@@ -1,9 +1,12 @@
 <script lang="ts">
   // Settings › General: the look, and keeping EditR in the tray.
+  import { onMount } from "svelte";
+  import { addFont, interfaceFonts, message, type InterfaceFont } from "../../lib/bridge";
+  import { fontKeys, loadFont } from "../../lib/fonts";
   import { brain } from "../../lib/brain.svelte";
   import { look } from "../../lib/look.svelte";
   import { prefs } from "../../lib/prefs.svelte";
-  import { hex, styles, systemAccent, variables, type Style } from "../../lib/theme";
+  import { hex, styles, systemAccent, variables } from "../../lib/theme";
   import Button from "../../components/Button.svelte";
   import Segmented from "../../components/Segmented.svelte";
   import Switch from "../../components/Switch.svelte";
@@ -11,6 +14,43 @@
   import Section from "./Section.svelte";
 
   const style = $derived(prefs.values.style);
+  const key = $derived(fontKeys[style]);
+  const chosen = $derived(prefs.values[key]);
+  let fonts = $state<InterfaceFont[]>([]);
+  let ready = $state(false);
+  let adding = $state(false);
+  let error = $state("");
+  const sorted = $derived([...fonts].sort((a, b) => a.name.localeCompare(b.name)));
+
+  onMount(async () => {
+    try {
+      fonts = await interfaceFonts();
+      ready = true;
+    } catch (e) {
+      error = message(e);
+    }
+  });
+
+  async function chooseFont(value: string | null) {
+    const setting = key;
+    adding = true;
+    error = "";
+    try {
+      if (value === null) {
+        const added = await addFont();
+        if (!added) return;
+        if (!fonts.some((f) => f.key === added.key)) fonts.push(added);
+        value = added.key;
+      }
+      if (value) await loadFont(value);
+      prefs.set(setting, value);
+    } catch (e) {
+      error = message(e);
+    } finally {
+      adding = false;
+    }
+  }
+
   const accent = $derived(prefs.values.accentRGB);
   /** Each style's own colours and fonts, for its preview card. */
   const previews = $derived(
@@ -27,7 +67,7 @@
       return { ...s, v, canvas };
     }),
   );
-  const accentLabel = $derived(style === "folio" ? "Accent colour (Folio uses terracotta)" : style === "bloom" ? "Seed colour" : "Accent colour");
+  const accentLabel = $derived(style === "bloom" ? "Seed colour" : "Accent colour");
 
   function pick(event: Event) {
     const value = (event.currentTarget as HTMLInputElement).value;
@@ -36,12 +76,6 @@
 </script>
 
 <Section header="Look" footer="System follows Windows' light or dark app mode. Daylight is always light and Midnight always dark.">
-  <Segmented
-    label="Style"
-    value={style}
-    options={styles.map((s) => ({ value: s.id, label: s.title }))}
-    onchange={(value: Style) => prefs.set("style", value)}
-  />
   <div class="previews">
     {#each previews as p (p.id)}
       <button
@@ -77,7 +111,27 @@
       </button>
     {/each}
   </div>
-  {#if style === "folio"}
+  <div class="font-row">
+    <label for="interface-font">Interface font</label>
+    <select
+      id="interface-font"
+      class="field"
+      disabled={adding}
+      value={chosen}
+      onchange={(e) => void chooseFont(e.currentTarget.value)}
+    >
+      <option value="">Style default</option>
+      {#if chosen && !fonts.some((font) => font.key === chosen)}
+        <option value={chosen} disabled>{ready ? "Font unavailable" : "Loading…"}</option>
+      {/if}
+      {#each sorted as font (font.key)}
+        <option value={font.key}>{font.name}{font.key.startsWith("file:") ? " (EditR)" : ""}</option>
+      {/each}
+    </select>
+    <Button disabled={adding} onclick={() => void chooseFont(null)}>Add Font…</Button>
+  </div>
+  {#if error}<span role="alert" class="error">{error}</span>{/if}
+  {#if style === "folio" && !chosen}
     <Labeled title="Headings">
       <div class="narrow">
         <Segmented
@@ -114,21 +168,19 @@
       onchange={(value) => prefs.set("homeTiles", value)}
     />
   </Labeled>
-  {#if style !== "retro"}
-    <div class:disabled={style === "folio"}>
+  {#if style === "native" || style === "bloom"}
+    <div>
       <Labeled title={accentLabel}>
         {#if accent !== systemAccent}
           <Button
-            disabled={style === "folio"}
             title="Follow the accent colour chosen in Windows' Settings › Personalization › Colors"
-            onclick={() => prefs.set("accentRGB", systemAccent)}>Use My PC's</Button
+            onclick={() => prefs.set("accentRGB", systemAccent)}>Use System Colour</Button
           >
         {/if}
         <input
           class="colour"
           type="color"
           aria-label={accentLabel}
-          disabled={style === "folio"}
           value={hex(accent === systemAccent ? look.accent : accent)}
           onchange={pick}
         />
@@ -147,6 +199,19 @@
 </Section>
 
 <style>
+  .font-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .font-row label {
+    margin-right: auto;
+  }
+  .font-row select {
+    width: min(280px, 100%);
+    min-width: 0;
+  }
   .previews {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -186,9 +251,6 @@
   }
   .narrow {
     width: min(280px, 100%);
-  }
-  .disabled {
-    opacity: 0.5;
   }
   .colour {
     width: 44px;

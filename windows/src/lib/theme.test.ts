@@ -20,7 +20,9 @@ describe("colour maths", () => {
   it("darkens pale accents for light pages only", () => {
     expect(readableAccent(0xffff00, false)).not.toBe("#ffff00");
     expect(readableAccent(0xffff00, true)).toBe("#ffff00");
-    expect(readableAccent(0x0078d4, false)).toBe("#0078d4");
+    expect(readableAccent(0x004080, false)).toBe("#004080");
+    expect(readableAccent(0x0078d4, false)).not.toBe("#0078d4");
+    expect(readableAccent(0, true)).toBe("#a2a2a2");
   });
   it("shades towards white and black", () => {
     expect(shade(0x808080, 1)).toBe("#ffffff");
@@ -44,10 +46,12 @@ describe("variables", () => {
     const dark = variables({ ...base, style: "folio", dark: true });
     expect(light.canvas).toBe("#faf9f5");
     expect(dark.canvas).toBe("#1c1b18");
-    expect(light.primary).toBe("#d97757");
+    expect(light.primary).toBe("#9b432b");
+    expect(dark.primary).toBe("#f1ad70");
+    expect(light["kind-profile"]).toBe("#d97757");
     expect(light["font-heading"]).toContain("Newsreader");
     expect(variables({ ...base, style: "folio", sansHeadings: true })["font-heading"]).toContain("Plus Jakarta Sans");
-    expect(light["r-card"]).toBe("12px");
+    expect(light["r-card"]).toBe("8px");
   });
   it("derives Bloom from the seed colour", () => {
     const blue = variables({ ...base, style: "bloom", accentRGB: 0x0000ff });
@@ -83,4 +87,22 @@ describe("Retro", () => {
       expect(v["kind-journal"]).toBe(v.positive);
     }
   });
+});
+
+it("keeps action labels legible for saturated, pale and dark accents", () => {
+  const luminance = (colour: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255)
+      .map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const style of ["native", "bloom", "folio", "retro"] as const) {
+    for (const dark of [true, false]) {
+      for (const accentRGB of [0, 0xffffff, 0xffff00, 0xff8800, 0x0078d4, 0x00ff00, 0xff00ff, 0x0000ff]) {
+        const v = variables({ ...base, style, dark, accentRGB });
+        const a = luminance(v.primary);
+        const b = luminance(v["on-primary"]);
+        expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
 });

@@ -7,6 +7,7 @@ mod appearance;
 pub mod companion;
 mod dictation;
 pub mod engine;
+mod fonts;
 mod frame;
 pub mod local;
 mod settings;
@@ -571,6 +572,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine,
             engine_path,
+            fonts::interface_fonts,
+            fonts::add_font,
+            fonts::font_data,
             settings_load,
             settings_save,
             google_drive,

@@ -36,6 +36,7 @@ tokio = { version = "1", features = ["net", "rt-multi-thread", "macros", "sync",
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 base64 = "0.23"
 editr-channel = { path = "../../rust/crates/editr-channel" }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 # Dictation: whisper.cpp, built from source with CMake (see CONTRIBUTING.md).
@@ -48,6 +49,7 @@ windows = { version = "0.61", features = [
     "UI_ViewManagement",
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Media_Audio",

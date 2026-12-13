@@ -61,6 +61,10 @@
   /** Lists of notes select a note; the others select a change, a conflict or a revision. */
   const listsNotes = $derived(!["review", "conflicts", "timeline", "chat"].includes(brain.area));
   const current = $derived(listsNotes ? brain.selection : selected);
+  function noteIcon(kind: string) {
+    if (kind === "project") return "projects";
+    return kind === "profile" || kind === "knowledge" || kind === "journal" ? kind : "brain";
+  }
   const heading = $derived(brain.area === "home" ? "Recently updated" : brain.area === "atlas" ? "" : areaNames[brain.area]);
 
   // The Chat tab's list, as the Mac's ChatList: the open chats, then saved chats by project.
@@ -124,7 +128,7 @@
     <span class="t-caption secondary">{vault.is_cloud_synced ? "Cloud folder" : "Local folder"}</span>
   </div>
 
-  {#if placeOf(brain.area) === "home" && brain.area !== "home"}
+  {#if placeOf(brain.area) === "home" && (brain.area !== "home" || brain.selection)}
     <div class="action">
       <Button kind="subtle" icon="back" title="Back to Home" onclick={() => brain.go("home")}>Home</Button>
     </div>
@@ -226,10 +230,14 @@
           onclick={() => pick(row.id)}
           onkeydown={(e) => e.key === "Enter" && pick(row.id)}
         >
-          {#if row.kind}<span class="dot" style:background={kindColour(row.kind)}></span>{/if}
+          {#if brain.area === "home"}
+            <span style:color={kindColour(row.kind ?? "")} title={row.subtitle}><Icon name={noteIcon(row.kind ?? "")} /></span>
+          {:else if row.kind}
+            <span class="dot" style:background={kindColour(row.kind)}></span>
+          {/if}
           <span class="text">
             <span class="title">{row.title}</span>
-            {#if row.subtitle}<span class="t-caption secondary subtitle">{row.subtitle}</span>{/if}
+            {#if row.subtitle && brain.area !== "home"}<span class="t-caption secondary subtitle">{row.subtitle}</span>{/if}
           </span>
         </div>
       {/each}

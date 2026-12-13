@@ -272,7 +272,7 @@ export class Brain {
 
   /** Go to an area, clearing what was selected in the last one. */
   go(area: Area) {
-    if (this.area === area) return;
+    if (this.area === area && area !== "home") return;
     this.area = area;
     this.selection = null;
     if (area === "atlas") void this.refresh();

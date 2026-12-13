@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On Windows, pick an interface font for each style in Settings › General. Add a TrueType or OpenType font just for EditR, or choose Style default to reset it. The editor keeps its own font and size.
+- Press Ctrl+1, Ctrl+2 or Ctrl+3 for Home, Atlas or Chat on Windows. Open Details to see links and earlier versions with the side panel closed. Review marks added and removed lines with + and −. You can retry a failed preview or a search on a linked computer.
+
 - EditR for Windows adds Retro, with crisp edges, a pixel kingfisher and stepped progress indicators. In Settings › General, choose List or Tiles for Home in any style. Open Organize on Home to check memories, bring in an AI’s memories or tidy up notes. Changing style keeps your place in an open note.
 
 - EditR for Windows has begun (`feature/windows`, tracked in `docs/windows-parity.md`). The engine now builds and passes every test on Windows: AI apps on a Windows PC can connect to `editr-engine.exe mcp` and use all 14 tools, with the same vault format as the Mac. On Windows the app channel is a named pipe only the signed-in user can open, and `scripts\verify-windows.ps1` runs the checks. Text piped into `--content-stdin` on Windows is stored with LF line endings. Nothing changes on the Mac.
