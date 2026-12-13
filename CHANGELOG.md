@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Solo's model and effort sit in a chip under the message box, as in Claude Code. Click it for the effort slider, which names the stop and its model and effort, with a button back to the usual stop. Android matches.
+
 - Every slider is drawn in the window's style, and its look says what it is for. Effort sliders step up in strength, amount sliders (summary length, council time and usage) fill evenly, and rate sliders (voice speed, Computer Use pace, Atlas momentum) fill from their usual setting like a pitch fader. Native keeps the system slider. Folio draws a ruler with rust only for effort and rates. Bloom uses Material's tonal track, filling rates from the centre. Retro draws DJ hardware on the pixel grid: a spectrum meter for effort, ink cells for amounts and a pitch scale for rates, with a square cap that steps cell by cell. Android's Solo slider matches.
 
 - **Solo chats.** Chat has a third mode beside Group and Council: **Solo · Group · Council**, with Solo the default for new chats. In Solo one AI answers as your assistant, as in Claude Code. An effort slider under the message box moves between models you choose in Settings › Chats, such as Claude Haiku for quick questions, a Codex model in the middle and Claude Opus at max effort for hard ones. The next message goes to the model you stop on, which picks up the conversation so far. Solo chats share folders, take files, use Computer Use and save to projects as any chat does. Adding a second AI turns a Solo chat into a Group, and a Group chat that goes Solo gets its AIs back when it leaves. Settings › Chats sets the mode new chats start in, the slider's stops (up to five, each a model and effort) and where the slider starts.

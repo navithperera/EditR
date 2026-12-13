@@ -112,6 +112,8 @@ data class ChatSummary(
     val levels: List<ChatLevel> = emptyList(),
     /** The slider's stop, or null when the AI answering isn't one of them. */
     val level: Int? = null,
+    /** The stop new chats start at, which the reset button returns to. */
+    val levelStart: Int = 0,
     /** The AI answering in Solo. */
     val solo: String = "",
 ) {
@@ -127,6 +129,7 @@ data class ChatSummary(
                 mode = o.strOrNull("mode") ?: if (council) "council" else "group",
                 levels = o.optJSONArray("levels").objects().map(ChatLevel::from),
                 level = if (o.has("level") && !o.isNull("level")) o.optInt("level") else null,
+                levelStart = o.optInt("levelStart", 0),
                 solo = o.strOrNull("solo") ?: "",
             )
         }

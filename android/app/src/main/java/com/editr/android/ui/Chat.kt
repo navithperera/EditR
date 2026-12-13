@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.runtime.DisposableEffect
@@ -310,55 +311,84 @@ private fun modeTitle(mode: String) = when (mode) {
 }
 
 /**
- * Solo's effort slider above the message box, as on the Mac: each stop is a model set in
- * Settings › Chats there, lowest effort first. The name changes in place as it moves, a tick
- * marks each stop, and the Mac hears the stop when the slider is let go.
+ * Solo's model and effort, as on the Mac: a chip names the stop's model and effort, and opens a
+ * panel with the effort slider. Each stop is a model with its own effort, set in Settings ›
+ * Chats there. The name changes in place as it moves, a tick marks each stop, and the Mac hears
+ * the stop when the slider is let go.
  */
 @Composable
 private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Unit) {
     val theme = LocalTheme.current
     val haptics = LocalHapticFeedback.current
     val count = chat.levels.size
+    var open by remember(chat.id) { mutableStateOf(false) }
     var dragging by remember(chat.id) { mutableStateOf<Float?>(null) }
     val shown = dragging?.roundToInt() ?: chat.level
     val stop = shown?.let { chat.levels.getOrNull(it) }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AnimatedContent(
-            stop?.name ?: chat.solo.ifBlank { "No AI" },
-            transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
-            label = "solo model", modifier = Modifier.widthIn(min = 112.dp),
-        ) { name ->
-            Column {
-                T(name, TextKind.Subheadline, color = theme.text, maxLines = 1)
-                T(
-                    stop?.let { s -> s.word + if (s.effort.isBlank()) "" else " · ${s.effort}" } ?: "Not on the slider",
-                    TextKind.Caption, color = theme.secondaryText, maxLines = 1,
-                )
+    val effort = stop?.let { s -> s.effort.ifBlank { s.word }.replaceFirstChar { it.uppercase() } } ?: ""
+    val shape = RoundedCornerShape(if (theme.ruled) theme.controlRadius else 16.dp)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(theme.surfaceHigh)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(44.dp))
+                    AnimatedContent(
+                        stop, label = "solo stop", modifier = Modifier.weight(1f),
+                        transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
+                    ) { s ->
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            T(s?.word ?: "Custom", TextKind.Headline, color = theme.primary, maxLines = 1)
+                            T(
+                                s?.let { it.name + if (it.effort.isBlank()) "" else " · ${it.effort}" } ?: chat.solo.ifBlank { "Not on the slider" },
+                                TextKind.Footnote, color = theme.secondaryText, maxLines = 1,
+                            )
+                        }
+                    }
+                    if (chat.level != chat.levelStart && enabled) {
+                        IconButton(Icons.Rounded.Refresh, "Back to the usual stop", theme.secondaryText) { choose(chat.levelStart) }
+                    } else {
+                        Spacer(Modifier.width(44.dp))
+                    }
+                }
+                if (count > 1) {
+                    StyledSlider(
+                        value = dragging ?: (chat.level ?: 0).toFloat(),
+                        onValueChange = { value ->
+                            if (value.roundToInt() != (dragging ?: (chat.level ?: -1).toFloat()).roundToInt()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            dragging = value
+                        },
+                        onValueChangeFinished = {
+                            val level = dragging?.roundToInt()
+                            if (level != null && level != chat.level) choose(level)
+                            dragging = null
+                        },
+                        label = "Effort", valueLabel = stop?.let { "${it.word}, ${it.name}" } ?: "Not on the slider",
+                        range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
+                        purpose = SliderPurpose.Level, modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    T("Add stops in Settings › Chats on your ${Computer.word} to switch models here.", TextKind.Footnote, color = theme.secondaryText)
+                }
             }
         }
-        Spacer(Modifier.width(10.dp))
-        if (count > 1) {
-            StyledSlider(
-                value = dragging ?: (chat.level ?: 0).toFloat(),
-                onValueChange = { value ->
-                    if (value.roundToInt() != (dragging ?: (chat.level ?: -1).toFloat()).roundToInt()) {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    dragging = value
-                },
-                onValueChangeFinished = {
-                    val level = dragging?.roundToInt()
-                    if (level != null && level != chat.level) choose(level)
-                    dragging = null
-                },
-                label = "Effort", valueLabel = stop?.let { "${it.name}, ${it.word}" } ?: "Not on the slider",
-                range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
-                purpose = SliderPurpose.Level, low = "Fast", high = "Max",
-                modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                Modifier.clip(shape).background(theme.secondaryContainer)
+                    .clickable(onClickLabel = if (open) "Hide effort" else "Change effort") { open = !open }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T(stop?.name ?: chat.solo.ifBlank { "No AI" }, TextKind.Subheadline, color = theme.text, maxLines = 1)
+                if (effort.isNotEmpty()) {
+                    Spacer(Modifier.width(5.dp))
+                    T(effort, TextKind.Subheadline, color = theme.secondaryText, maxLines = 1)
+                }
+            }
         }
     }
 }

@@ -825,6 +825,7 @@ import Security
           "word": .string(ChatLevels.word(for: index, of: ChatLevels.shared.stops.count))])
       }),
       "level": item.room.soloLevel.map { JSON($0) } ?? .null,
+      "levelStart": JSON(ChatLevels.shared.startLevel),
       "solo": .string(item.room.soloMember?.name ?? ""),
     ]
   }

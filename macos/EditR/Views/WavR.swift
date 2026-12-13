@@ -1668,11 +1668,9 @@ struct ChatView: View {
     beforeSpeech = ""
   }
 }
-
-/// Solo's effort slider, under the message box as in Claude Code: each stop is a model from
-/// Settings › Chats, lowest effort first, and the next message goes to the stop's model. Like the
-/// council's slider it is a native slider with haptic feedback at each stop, and the model's name
-/// changes in place without moving the composer.
+/// Solo's model and effort, as in Claude Code and Codex: a chip under the composer names the
+/// stop's model and effort, and opens a popover with the effort slider. Each stop is a model
+/// with its own effort, chosen in Settings › Chats; the next message goes to it.
 struct SoloEffortSlider: View {
   @ObservedObject var room: WavRRoom
   @ObservedObject private var levels = ChatLevels.shared
@@ -1680,20 +1678,66 @@ struct SoloEffortSlider: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.openSettings) private var openSettings
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
+  @State private var open = false
   var body: some View {
+    HStack {
+      Spacer(minLength: 0)
+      Button { open.toggle() } label: {
+        HStack(spacing: 5) {
+          Text(model).foregroundStyle(theme.text)
+          Text(effortWord).foregroundStyle(.secondary).contentTransition(.interpolate)
+        }
+        .editrFont(.callout).lineLimit(1)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(theme.isNative ? Color.primary.opacity(0.07) : theme.secondaryContainer,
+          in: RoundedRectangle(cornerRadius: theme.style == .retro ? theme.controlRadius : 13, style: .continuous))
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Model and effort: \(model), \(effortWord)")
+      .help("Change the effort: each stop is a model and effort you choose in Settings › Chats")
+      .popover(isPresented: $open, arrowEdge: .top) { panel }
+    }
+    .onChange(of: room.soloLevel) {
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+  }
+
+  private var panel: some View {
     let stops = levels.stops
     let level = room.soloLevel
-    HStack(alignment: .center, spacing: 14) {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(level.map { levels.name(at: $0) } ?? room.soloMember?.name ?? "No AI")
-          .editrFont(.callout, weight: .medium).lineLimit(1)
-          .contentTransition(.interpolate)
-        Text(detail(level, of: stops.count))
-          .editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
-          .contentTransition(.interpolate)
+    return VStack(spacing: 14) {
+      HStack(alignment: .top) {
+        Image(systemName: "bolt").foregroundStyle(.secondary).accessibilityHidden(true)
+        Spacer()
+        VStack(spacing: 2) {
+          Text(level.map { ChatLevels.word(for: $0, of: stops.count) } ?? "Custom")
+            .editrFont(.title3, weight: .semibold).foregroundStyle(theme.primary)
+            .contentTransition(.interpolate)
+          Button {
+            open = false
+            settingsPane = SettingsPane.chats.rawValue
+            openSettings()
+          } label: {
+            HStack(spacing: 3) {
+              Text(detail(level)).contentTransition(.interpolate)
+              Image(systemName: "chevron.right").imageScale(.small)
+            }
+            .editrFont(.callout).foregroundStyle(.secondary)
+          }
+          .buttonStyle(.plain)
+          .help("Choose the model and effort for each stop in Settings › Chats")
+        }
+        Spacer()
+        Button {
+          withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(levels.startLevel) }
+        } label: {
+          Label("Back to the usual stop", systemImage: "arrow.counterclockwise").labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless).foregroundStyle(.secondary)
+        .disabled(level == levels.startLevel)
+        .help("Back to the stop new chats start at")
       }
-      .frame(minWidth: 140, alignment: .leading)
-      .accessibilityElement(children: .combine)
       if stops.count > 1 {
         StyledSlider(
           value: Binding(
@@ -1704,29 +1748,30 @@ struct SoloEffortSlider: View {
               withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(stop) }
             }),
           range: 0...Double(stops.count - 1), step: 1, label: "Effort",
-          valueLabel: level.map { "\(levels.name(at: $0)), \(ChatLevels.word(for: $0, of: stops.count))" } ?? "Not one of the stops",
-          low: .init(title: "Fast"), high: .init(title: "Max")
+          valueLabel: level.map { "\(ChatLevels.word(for: $0, of: stops.count)), \(detail($0))" } ?? "Not one of the stops"
         )
-        .help("Effort: each stop is a model you choose in Settings › Chats. The next message goes to it.")
-        .onChange(of: room.soloLevel) {
-          NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
+      } else {
+        Text("Add stops in Settings › Chats to switch models here.")
+          .editrFont(.caption).foregroundStyle(.secondary)
       }
-      Button {
-        settingsPane = SettingsPane.chats.rawValue
-        openSettings()
-      } label: {
-        Label("Effort levels", systemImage: "slider.horizontal.3").labelStyle(.iconOnly)
-      }
-      .editrButton()
-      .accessibilityLabel("Choose effort levels")
-      .help("Choose the model and effort for each stop in Settings › Chats")
     }
+    .padding(16)
+    .frame(width: 300)
   }
-  private func detail(_ level: Int?, of count: Int) -> String {
-    guard let level else { return "Not on the slider · move it to switch" }
+
+  private var model: String {
+    room.soloLevel.map { levels.name(at: $0) } ?? room.soloMember?.name ?? "No AI"
+  }
+  private var effortWord: String {
+    guard let level = room.soloLevel else { return "" }
     let effort = levels.effort(at: level)
-    return ChatLevels.word(for: level, of: count) + (effort.isEmpty ? "" : " · \(effort) effort")
+    return effort.isEmpty ? ChatLevels.word(for: level, of: levels.stops.count) : effort.capitalized
+  }
+  /// The stop's model and its effort, such as "GPT-6.3 Astra · high".
+  private func detail(_ level: Int?) -> String {
+    guard let level else { return room.soloMember?.name ?? "Not on the slider" }
+    let effort = levels.effort(at: level)
+    return levels.name(at: level) + (effort.isEmpty ? "" : " · \(effort)")
   }
 }
 
