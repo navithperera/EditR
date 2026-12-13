@@ -1,6 +1,7 @@
 <script lang="ts">
   // The main window, laid out as the Mac's VaultHome: the title bar with Home, Atlas and Chat at
   // its centre, the sidebar, and the wide pane for where you are. Settings open over it.
+  import { tick } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { areaNames, brain, placeOf } from "./lib/brain.svelte";
@@ -15,6 +16,7 @@
   import { look } from "./lib/look.svelte";
   import { prefs } from "./lib/prefs.svelte";
   import type { Area } from "./lib/types";
+  import Activity from "./components/Activity.svelte";
   import Button from "./components/Button.svelte";
   import Dialog from "./components/Dialog.svelte";
   import Icon from "./components/Icon.svelte";
@@ -27,6 +29,7 @@
   import NoteEditor from "./screens/NoteEditor.svelte";
   import Overview from "./screens/Overview.svelte";
   import OtherComputer from "./screens/OtherComputer.svelte";
+  import PixelReader from "./components/PixelReader.svelte";
   import Settings from "./screens/Settings.svelte";
   import TimelineDetail from "./screens/TimelineDetail.svelte";
   import ReviewDetail from "./screens/ReviewDetail.svelte";
@@ -43,6 +46,18 @@
   import ReorganizeSheet from "./sheets/ReorganizeSheet.svelte";
 
   look.apply(true);
+
+  // Hiding the workspace blurs the textarea. Return to its selection after Ctrl+, and Esc.
+  $effect.pre(() => {
+    if (!brain.settingsOpen) return;
+    const field = document.activeElement;
+    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) return;
+    return () => {
+      void tick().then(() => {
+        if (field.isConnected && document.activeElement === document.body) field.focus({ preventScroll: true });
+      });
+    };
+  });
 
   /** The change, conflict or revision picked in the sidebar; notes use brain.selection. */
   let selected = $state<string | null>(null);
@@ -264,10 +279,13 @@
 
   {#if brain.settingsOpen}
     <Settings />
-  {:else if brain.otherComputer}
-    {#key brain.otherComputer}<OtherComputer id={brain.otherComputer} />{/key}
+  {/if}
+  {#if brain.otherComputer}
+    {#if !brain.settingsOpen}
+      {#key brain.otherComputer}<OtherComputer id={brain.otherComputer} />{/key}
+    {/if}
   {:else if vault}
-    <div class="split">
+    <div class="split" hidden={brain.settingsOpen}>
       {#if prefs.values.showSidebar}
         <aside style:width="{sidebarWidth}px">
           <Sidebar bind:selected onapproveall={() => (confirmApproveAll = true)} />
@@ -312,11 +330,17 @@
         {/if}
       </main>
     </div>
+  {:else if brain.settingsOpen}
+    <!-- Settings can open before a folder is chosen. -->
   {:else if !started || !brain.loaded}
-    <div class="empty" aria-label="Loading your memories" role="status"><span class="spinner"></span></div>
+    <div class="empty" aria-label="Loading your memories" role="status"><Activity size={20} /></div>
   {:else}
     <div class="first-run">
-      <span class="books"><Icon name="journal" size={40} /></span>
+      {#if prefs.values.style === "retro"}
+        <PixelReader unit={5} />
+      {:else}
+        <span class="books"><Icon name="journal" size={40} /></span>
+      {/if}
       <h1 class="t-largeTitle">Your second brain</h1>
       <p>Choose a folder for your Markdown notes.</p>
       <div class="stack">
@@ -408,10 +432,14 @@
     display: flex;
     min-height: 0;
   }
+  .split[hidden] {
+    display: none;
+  }
   aside {
     flex: none;
     min-height: 0;
   }
+  :global([data-style="retro"]) aside,
   :global([data-style="folio"]) aside,
   :global([data-style="bloom"]) aside {
     background: var(--surface);
@@ -423,6 +451,7 @@
     z-index: 1;
     cursor: col-resize;
   }
+  :global([data-style="retro"]) .handle,
   :global([data-style="folio"]) .handle {
     border-left: 1px solid var(--hairline);
   }
@@ -441,6 +470,7 @@
     border-left: 1px solid var(--hairline);
     border-top-left-radius: 8px;
   }
+  :global([data-style="retro"]) .detail,
   :global([data-style="folio"]) .detail,
   :global([data-style="bloom"]) .detail {
     background: var(--canvas);
@@ -475,18 +505,5 @@
   }
   .error {
     white-space: pre-wrap;
-  }
-  .spinner {
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
-    border: 2px solid var(--secondary-container);
-    border-top-color: var(--primary);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

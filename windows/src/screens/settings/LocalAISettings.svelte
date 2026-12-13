@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Progress from "../../components/Progress.svelte";
   // Settings › On-Device AI: the models EditR runs on this PC, where the Mac uses Apple
   // Intelligence. Each is downloaded only when the owner presses Download, checked against a
   // pinned fingerprint, and can be removed again. Memories sent to them never leave the PC.
@@ -122,7 +123,7 @@
         <span class="t-caption secondary">{row.detail}</span>
         {#if mine}
           <span class="row tight">
-            <progress max={Math.max(mine.total, 1)} value={mine.done}></progress>
+            <Progress width={160} done={mine.done} total={mine.total} label="Download progress" />
             <span class="t-caption secondary mono">
               {mine.key === row.key ? "" : "Runtime: "}{size(mine.done)} of {size(mine.total)}
             </span>
@@ -173,10 +174,6 @@
     align-items: center;
     gap: 2px;
     color: var(--success, var(--primary));
-  }
-  progress {
-    width: 160px;
-    accent-color: var(--primary);
   }
   .error {
     color: var(--danger);

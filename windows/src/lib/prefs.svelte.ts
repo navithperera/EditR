@@ -3,13 +3,14 @@
 // tray panel.
 import { listen } from "@tauri-apps/api/event";
 import { loadSettings, saveSettings } from "./bridge";
-import type { Style } from "./theme";
+import { styles, type Style } from "./theme";
 
 export const defaults = {
   style: "native" as Style,
   appearance: "System" as "System" | "Daylight" | "Midnight",
   accentRGB: -1,
   folioSansHeadings: false,
+  homeTiles: false,
   editorMode: "Edit" as "Edit" | "Split" | "Preview",
   editorFont: "Monospaced" as "Monospaced" | "System",
   editorSize: 14,
@@ -46,7 +47,7 @@ export function sanitize(saved: Record<string, unknown>): Prefs {
   // Dusk was removed in 0.5.6. It was mostly dark, so anyone who chose it gets Midnight.
   if (saved.appearance === "Dusk") out.appearance = "Midnight";
   if (!["System", "Daylight", "Midnight"].includes(out.appearance as string)) out.appearance = "System";
-  if (!["native", "folio", "bloom"].includes(out.style as string)) out.style = "native";
+  if (!styles.some(({ id }) => id === out.style)) out.style = "native";
   return out as Prefs;
 }
 

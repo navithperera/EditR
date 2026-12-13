@@ -66,3 +66,21 @@ describe("variables", () => {
     expect(kindColour("anything")).toBe("var(--kind-other)");
   });
 });
+
+describe("Retro", () => {
+  it("has the same tokens as Native and ignores accent, Mica and Folio headings", () => {
+    for (const dark of [false, true]) {
+      const input = { ...base, style: "retro" as const, dark };
+      const v = variables(input);
+      expect(Object.keys(v).sort()).toEqual(Object.keys(variables(base)).sort());
+      expect(v).toEqual(variables({ ...input, accentRGB: 123, mica: false, sansHeadings: true }));
+      expect(v.canvas).toBe(dark ? "#15151b" : "#f7f6f2");
+      expect(v.text).toBe(dark ? "#f2f0e9" : "#191919");
+      expect(v.primary).toBe(dark ? "#ffb642" : "#ad3016");
+      expect(v["on-primary"]).toBe(dark ? "#19191d" : "#fffcf4");
+      expect(v["button-radius"]).toBe("3px");
+      expect(v["kind-knowledge"]).toBe(v.tertiary);
+      expect(v["kind-journal"]).toBe(v.positive);
+    }
+  });
+});

@@ -3,6 +3,14 @@ import { defaults, sanitize } from "./prefs.svelte";
 import { setupInstructions, setupSnippet } from "./setup";
 
 describe("app settings", () => {
+  it("keeps Home layout independent of style, appearance and editor choices", () => {
+    expect(sanitize({ style: "retro" }).homeTiles).toBe(false);
+    expect(sanitize({ homeTiles: "true" }).homeTiles).toBe(false);
+    const saved = { style: "retro", homeTiles: true, appearance: "Midnight", editorMode: "Split" };
+    for (const style of ["retro", "native", "folio", "bloom"]) {
+      expect(sanitize({ ...saved, style })).toMatchObject({ ...saved, style });
+    }
+  });
   it("fills in what's missing and drops wrong types", () => {
     expect(sanitize({})).toEqual(defaults);
     const saved = sanitize({ editorSize: "big", style: "bloom", showInspector: false, unknown: 1 });

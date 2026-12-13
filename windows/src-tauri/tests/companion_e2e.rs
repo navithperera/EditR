@@ -358,9 +358,16 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         let saved: Value = serde_json::from_slice(&std::fs::read(support.join(r"Companion\devices.json")).unwrap()).unwrap();
         assert_eq!(saved[0]["answerKey"], answer_key);
 
+        // The phone follows the style and appearance. Home layout stays on the PC.
+        let look = json!({"style": "retro", "appearance": "Midnight", "homeTiles": true});
+        server.set_style(look.as_object().unwrap());
+
         // Reading, as the device.
         let hello = phone.call("hello", json!({"name": "Renamed Pixel"})).await.unwrap();
         assert_eq!(hello["protocol"], 1);
+        assert_eq!(hello["style"]["style"], "retro");
+        assert_eq!(hello["style"]["appearance"], "Midnight");
+        assert!(hello["style"].get("homeTiles").is_none());
         assert_eq!(hello["vault"], "Made-up vault");
         assert!(hello["addresses"].as_array().is_some());
         assert_eq!(hello["platform"], "windows", "phones call this computer a PC");

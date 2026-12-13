@@ -84,6 +84,19 @@
     border: 1px solid var(--control-stroke);
     touch-action: none;
   }
+  :global([data-style="retro"]) .switch,
+  :global([data-style="retro"]) .pill {
+    border-radius: var(--r-control);
+  }
+  :global([data-style="retro"]) .pill {
+    background: var(--primary-container);
+    border-color: var(--primary);
+    box-shadow: none;
+  }
+  :global([data-style="retro"]) .place[aria-selected="true"] {
+    color: var(--on-primary-container);
+    font-weight: 700;
+  }
   :global([data-style="native"]) .switch {
     border-radius: 6px;
   }

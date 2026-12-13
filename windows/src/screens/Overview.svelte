@@ -1,10 +1,13 @@
 <script lang="ts">
-  // Home: your memories at a glance, and the door to every other screen. Each card opens its
-  // screen; the sidebar and the title bar bring you back.
   import { openPath } from "@tauri-apps/plugin-opener";
   import { areaKind, areaNames, brain } from "../lib/brain.svelte";
   import type { IconName } from "../lib/icons";
   import type { Area } from "../lib/types";
+  import { prefs } from "../lib/prefs.svelte";
+  import Activity from "../components/Activity.svelte";
+  import Menu, { type MenuItem } from "../components/Menu.svelte";
+  import PixelReader from "../components/PixelReader.svelte";
+  import { spectrum } from "../lib/retro";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import DreamMoon from "../components/ai/DreamMoon.svelte";
@@ -14,49 +17,89 @@
 
   $effect(() => void local.start());
 
-  const stats = $derived<{ value: number; label: string; icon: IconName; area: Area | null }[]>([
+  const retro = $derived(prefs.values.style === "retro");
+  const tiles = $derived(prefs.values.homeTiles);
+  type Destination = { value: number; label: string; icon: IconName; area: Area };
+  const activity = $derived<Destination[]>([
     { value: brain.proposals.length, label: "Review Queue", icon: "review", area: "review" },
     { value: brain.conflicts.length, label: "Conflicts", icon: "conflicts", area: "conflicts" },
-    ...(["profile", "projects", "knowledge", "journal"] as const).map((area) => ({
+    { value: brain.revisions.length, label: "Timeline", icon: "timeline", area: "timeline" },
+  ]);
+  const collections = $derived<Destination[]>(
+    (["profile", "projects", "knowledge", "journal"] as const).map((area) => ({
       value: brain.notes.filter((n) => n.type === areaKind(area)).length,
       label: areaNames[area],
-      icon: area as IconName,
-      area: area as Area,
+      icon: area,
+      area,
     })),
-    { value: brain.revisions.length, label: "Timeline", icon: "timeline", area: "timeline" },
-    { value: brain.notes.length, label: "All memories", icon: "brain", area: "atlas" },
-    ...(brain.dumps.length ? [{ value: brain.dumps.length, label: "Exports in the Inbox", icon: "inbox" as IconName, area: null }] : []),
-  ]);
+  );
+  const organize: MenuItem[] = [
+    { label: "Check Memories", icon: "checklist", action: () => void brain.audit() },
+    { label: "Reorganize with AI…", icon: "wand", action: () => void reorganizer.open([]) },
+    { label: "Tidy Up Notes", icon: "sparkle", action: () => void brain.tidyUp() },
+    "separator",
+    {
+      label: "Add Memories from an AI…",
+      icon: "download",
+      action: () => {
+        brain.bridgeImport = true;
+        brain.sheet = "bridge";
+      },
+    },
+    { label: "Copy AI Briefing", icon: "copy", action: () => void brain.copyBrief() },
+  ];
 
-  function open(area: Area | null) {
-    if (!area) return;
+  function open(area: Area) {
     brain.selection = null;
     brain.go(area);
   }
 </script>
 
+{#snippet destinations(items: Destination[])}
+  <div class="stats" class:tiles>
+    {#each items as stat (stat.area)}
+      {@const pending = (stat.area === "review" || stat.area === "conflicts") && stat.value > 0}
+      <button
+        type="button"
+        class="stat"
+        class:card={tiles}
+        class:pending
+        aria-label="{stat.label}, {stat.value}"
+        onclick={() => open(stat.area)}
+      >
+        <span class="accent"><Icon name={stat.icon} size={tiles ? 20 : 18} /></span>
+        {#if tiles}<span class="t-title value">{stat.value}</span>{/if}
+        <span class="label">{stat.label}</span>
+        {#if !tiles}
+          <span class="value" class:mono={retro}>{retro ? "[" + stat.value + "]" : stat.value}</span>
+          <span class="arrow"><Icon name="back" size={13} /></span>
+        {/if}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="overview scroll">
   <div class="content">
-    <header class="stack">
-      <h1 class="t-largeTitle">{brain.vault?.name ?? "Home"}</h1>
-      {#if brain.vault}
-        {@const path = brain.vault.path}
-        <button type="button" class="path t-callout" title="Open your memory folder in File Explorer" onclick={() => void openPath(path)}>
-          <Icon name="folderOpen" size={14} />
-          <span>{path}</span>
-        </button>
-      {/if}
+    <header class="row">
+      <div class="stack spacer">
+        <h1 class="t-title">{brain.vault?.name ?? "Home"}</h1>
+        <div class="row links">
+          <Button kind="link" onclick={() => open("atlas")}>{count(brain.notes.length, "memory", "memories")}</Button>
+          {#if brain.vault}
+            {@const path = brain.vault.path}
+            <Button kind="plain" icon="folderOpen" label="Open memory folder" title={path} onclick={() => void openPath(path)} />
+          {/if}
+        </div>
+      </div>
+      {#if retro}<PixelReader />{/if}
+      <Menu items={organize} label="Organize" align="right">
+        {#snippet trigger()}Organize <Icon name="chevronDown" size={14} />{/snippet}
+      </Menu>
     </header>
-
-    <div class="stats">
-      {#each stats as stat (stat.label)}
-        <button type="button" class="card stat" disabled={!stat.area} onclick={() => open(stat.area)}>
-          <span class="accent"><Icon name={stat.icon} size={20} /></span>
-          <span class="t-largeTitle value">{stat.value}</span>
-          <span class="t-callout secondary">{stat.label}</span>
-        </button>
-      {/each}
-    </div>
+    {#if !brain.notes.length}
+      <div><Button kind="primary" icon="compose" onclick={() => (brain.sheet = "newNote")}>Create your first note</Button></div>
+    {/if}
 
     {#if brain.dumps.length}
       {@const n = brain.dumps.length}
@@ -99,33 +142,26 @@
         <DreamMoon active size={30} />
         <span class="t-callout">DreamR is reorganizing your memories…</span>
         <span class="spacer"></span>
-        <span class="spinner" aria-label="Dreaming" role="status"></span>
+        <span aria-label="Dreaming" role="status"><Activity /></span>
       </div>
     {/if}
 
-    <section class="stack">
-      <h2 class="t-headline">Do more</h2>
-      <div class="more">
-        <Button icon="globe" onclick={() => brain.go("atlas")}>Explore Memory Atlas</Button>
-        <Button
-          icon="download"
-          onclick={() => {
-            brain.bridgeImport = true;
-            brain.sheet = "bridge";
-          }}>Add Memories from an AI</Button
-        >
-        <Button icon="copy" onclick={() => void brain.copyBrief()}>Copy AI Briefing</Button>
-        <Button icon="compose" onclick={() => (brain.sheet = "newNote")}>New Note</Button>
-        <Button icon="chat" onclick={() => brain.go("chat")}>Start a Chat</Button>
-        <Button icon="checklist" onclick={() => void brain.audit()}>Check Memories</Button>
-        <Button icon="wand" onclick={() => void reorganizer.open([])}>Reorganize with AI</Button>
-        <Button
-          icon="sparkle"
-          title="File loose facts under categories and re-file anything filed under a date. You review every change."
-          onclick={() => void brain.tidyUp()}>Tidy Up Notes</Button
-        >
-      </div>
+    {@render destinations(activity)}
+    <section>
+      <h2 class="row t-title3">
+        {#if retro}
+          <span class="spectrum" aria-hidden="true">
+            {#each spectrum as color}<span style:background={color}></span>{/each}
+          </span>
+        {/if}
+        Collections
+      </h2>
+      {@render destinations(collections)}
     </section>
+    <div class="row actions">
+      <Button icon="compose" onclick={() => (brain.sheet = "newNote")}>New Note</Button>
+      <Button icon="chat" onclick={() => brain.go("chat")}>Start a Chat</Button>
+    </div>
 
     {#if brain.status}
       <p class="row t-callout secondary selectable status"><Icon name="info" size={14} />{brain.status}</p>
@@ -140,58 +176,107 @@
   .content {
     display: flex;
     flex-direction: column;
-    gap: 22px;
-    max-width: 900px;
+    gap: 20px;
+    max-width: 720px;
+    margin: 0 auto;
     padding: 28px;
   }
-  header {
+  header,
+  .actions {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  header .stack {
     gap: 4px;
+    overflow-wrap: anywhere;
   }
-  .path {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    align-self: flex-start;
-    padding: 0;
-    border: none;
-    background: none;
+  .links {
     color: var(--primary);
-    text-align: left;
-    word-break: break-all;
   }
-  .path:hover span {
-    text-decoration: underline;
+  :global([data-style="retro"]) .links {
+    color: var(--tertiary);
+  }
+  .links :global(.link) {
+    color: inherit;
+  }
+  h2 {
+    margin: 0 0 6px;
+  }
+  .spectrum {
+    display: flex;
+  }
+  .spectrum span {
+    width: 4px;
+    height: 10px;
   }
   .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 12px;
+  }
+  .stats:not(.tiles) {
+    border-top: 1px solid var(--hairline);
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 10px;
   }
   .stat {
     display: flex;
+    text-align: left;
+    gap: 12px;
+    align-items: center;
+    transition: background var(--ease);
+  }
+  .stats:not(.tiles) .stat {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--hairline);
+    padding: 6px 10px;
+    min-height: 41px;
+    font-weight: 500;
+  }
+  .tiles .stat {
     flex-direction: column;
     align-items: flex-start;
+    padding: 14px;
     gap: 6px;
-    padding: 16px;
-    text-align: left;
-    color: var(--text);
-    transition: background var(--ease), transform var(--ease);
+    font-size: 13px;
   }
-  .stat:not(:disabled):hover {
-    background: var(--surface-high);
+  .stats:not(.tiles) .stat.pending,
+  .tiles .stat.pending {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-weight: 600;
   }
-  :global([data-style="native"]) .stat:not(:disabled):hover {
-    background: color-mix(in srgb, var(--surface-solid) 80%, var(--text) 3%);
+  .stat:hover {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 6%, transparent);
   }
-  .stat:not(:disabled):active {
-    transform: scale(0.98);
+  .stat:active {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 11%, transparent);
   }
-  .accent {
-    color: var(--primary);
+  .accent,
+  .arrow {
     display: inline-flex;
+    justify-content: center;
+  }
+  .stat:not(.pending) .accent {
+    color: var(--primary);
+  }
+  .arrow {
+    transform: rotate(180deg);
+  }
+  .label {
+    flex: 1;
   }
   .value {
     font-variant-numeric: tabular-nums;
+  }
+  .stats:not(.tiles) .stat:not(.pending) .value,
+  .arrow {
+    color: var(--text-2);
+  }
+  .actions {
+    border-top: 1px solid var(--hairline);
+    padding-top: 16px;
   }
   .inbox {
     gap: 12px;
@@ -203,27 +288,6 @@
   }
   .tight {
     gap: 2px;
-  }
-  .spinner {
-    width: 16px;
-    height: 16px;
-    border-radius: 999px;
-    border: 2px solid var(--secondary-container);
-    border-top-color: var(--primary);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  .more {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 10px;
-  }
-  .more :global(.button) {
-    justify-content: flex-start;
   }
   .status {
     margin: 0;

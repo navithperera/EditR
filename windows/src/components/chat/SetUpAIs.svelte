@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from "../Activity.svelte";
   // Set Up AIs, as the Mac's MixRMembers sheet: the AIs new chats start with, in order (the first
   // that's on leads the council), each with its model, effort, web search and seats. DreamR and
   // Reorganize use the same list.
@@ -63,7 +64,7 @@
 <Dialog label="Set Up AIs" {onclose} width={460}>
   <h2 class="t-title3">Your AIs</h2>
   {#if !setup}
-    <div class="loading" role="status" aria-label="Looking for AIs"><span class="spinner"></span></div>
+    <div class="loading" role="status" aria-label="Looking for AIs"><Activity size={20} /></div>
   {:else}
     <ul class="roster" aria-label="Your AIs">
       {#each setup.roster as row, i (row.id)}
@@ -315,18 +316,5 @@
     display: flex;
     justify-content: center;
     padding: 24px;
-  }
-  .spinner {
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
-    border: 2px solid var(--secondary-container);
-    border-top-color: var(--primary);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

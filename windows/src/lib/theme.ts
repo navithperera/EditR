@@ -1,8 +1,8 @@
-// EditR's three looks, as on the Mac (macos/EditR/Views/Theme.swift). Native follows Windows 11's
+// EditR's four looks, as on the Mac (macos/EditR/Views/Theme.swift). Native follows Windows 11's
 // own apps: Segoe UI Variable, Fluent colours and Mica, with Windows' accent colour. Folio and
 // Bloom use exactly the Mac's values. Every screen reads the result as CSS variables.
 
-export type Style = "native" | "folio" | "bloom";
+export type Style = "native" | "folio" | "bloom" | "retro";
 
 export const styles: { id: Style; title: string; summary: string }[] = [
   {
@@ -19,6 +19,11 @@ export const styles: { id: Style; title: string; summary: string }[] = [
     id: "bloom",
     title: "Bloom",
     summary: "Material You: soft tonal colours from your accent colour, rounded pills and lively motion.",
+  },
+  {
+    id: "retro",
+    title: "Retro",
+    summary: "Graphic type, crisp edges and stepped pixel illustrations.",
   },
 ];
 
@@ -188,6 +193,30 @@ export function variables(input: ThemeInput): Variables {
     const palette = { profile: "#d97757", project: "#c4963f", knowledge: "#6a9bcc", journal: "#788c5d" };
     for (const k of kinds) v[`kind-${k}`] = palette[k];
     v["kind-other"] = "#8a877e";
+  } else if (style === "retro") {
+    v.canvas = dark ? "#15151b" : "#f7f6f2";
+    v.surface = dark ? "#1d1d24" : "#fcfbf8";
+    v["surface-solid"] = v.surface;
+    v["surface-high"] = dark ? "#272730" : "#efeee9";
+    v.paper = v.canvas;
+    v.text = dark ? "#f2f0e9" : "#191919";
+    v["text-2"] = dark ? "#b7b5ad" : "#605e58";
+    v.hairline = dark ? "#42424b" : "#dcd9d0";
+    v["control-stroke"] = v.hairline;
+    v.primary = dark ? "#ffb642" : "#ad3016";
+    v["on-primary"] = dark ? "#19191d" : "#fffcf4";
+    v["primary-container"] = dark ? "#413319" : "#ffe9af";
+    v["on-primary-container"] = dark ? "#ffe3a5" : "#452b0d";
+    v["secondary-container"] = dark ? "#293049" : "#e3ebfc";
+    v.tertiary = dark ? "#96b9ff" : "#244b99";
+    v.positive = dark ? "#81d6b0" : "#156449";
+    v.caution = dark ? "#ffb642" : "#895400";
+    v.danger = dark ? "#ff9988" : "#ad3016";
+    v["kind-profile"] = "#e6532d";
+    v["kind-project"] = "#e99a09";
+    v["kind-knowledge"] = v.tertiary;
+    v["kind-journal"] = v.positive;
+    v["kind-other"] = v["text-2"];
   } else {
     v.canvas = t(dark ? 6 : 98, { neutral: true });
     v.surface = t(dark ? 12 : 94, { neutral: true });
@@ -218,6 +247,11 @@ export function variables(input: ThemeInput): Variables {
   v["r-container"] = style === "bloom" ? "28px" : style === "folio" ? "16px" : "8px";
   v["r-field"] = style === "bloom" ? "24px" : style === "folio" ? "8px" : "4px";
   v["r-chip"] = style === "folio" ? "4px" : "999px";
+
+  if (style === "retro") {
+    v["r-control"] = v["r-card"] = v["r-container"] = v["r-field"] = "3px";
+    v["r-chip"] = "2px";
+  }
 
   // Type.
   const segoe = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
@@ -254,6 +288,12 @@ export function variables(input: ThemeInput): Variables {
       : style === "folio"
         ? "160ms cubic-bezier(0, 0, 0.58, 1)"
         : "167ms cubic-bezier(0, 0, 0, 1)";
+  if (style === "retro") {
+    v["font-body"] = v["font-heading"] = '"Avenir Next", ' + sans;
+    v["heading-weight"] = "700";
+    v["button-weight"] = "600";
+    v.ease = "140ms ease-out";
+  }
   return v;
 }
 

@@ -71,6 +71,7 @@
   :global([data-style="native"]) .dialog {
     background: var(--paper);
   }
+  :global([data-style="retro"]) .dialog,
   :global([data-style="folio"]) .dialog,
   :global([data-style="bloom"]) .dialog {
     background: var(--canvas);
@@ -88,6 +89,7 @@
     background: var(--surface);
   }
   :global([data-style="bloom"]) .footer,
+  :global([data-style="retro"]) .footer,
   :global([data-style="folio"]) .footer {
     background: transparent;
     padding-top: 0;

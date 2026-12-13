@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from "../components/Activity.svelte";
   // A memory's contents: its sections and the statements in each, to read, add, edit, move and
   // remove. A port of MemoryOutline in macos/EditR/Views/MemoryOutline.swift. Changes go through
   // `outline edit`, so in approval mode they wait in the Review Queue.
@@ -138,7 +139,7 @@
       <h2 class="t-title2">{note.title}</h2>
       <span class="t-caption secondary">{data?.pending ? "Working copy · pending review" : note.path}</span>
     </div>
-    {#if busy}<span class="spinner" role="status" aria-label="Saving"></span>{/if}
+    {#if busy}<span role="status" aria-label="Saving"><Activity /></span>{/if}
   </div>
 
   <div class="split" class:locked={busy || edit !== null}>
@@ -400,18 +401,5 @@
   }
   .error {
     color: var(--danger);
-  }
-  .spinner {
-    width: 16px;
-    height: 16px;
-    border-radius: 999px;
-    border: 2px solid var(--secondary-container);
-    border-top-color: var(--primary);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

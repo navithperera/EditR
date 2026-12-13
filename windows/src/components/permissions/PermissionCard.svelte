@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from "../Activity.svelte";
   // One permission request, drawn like a Windows notification: who is asking and for what, the
   // exact command, an optional plain-words explanation, and the answers, as the Mac's
   // PermissionCard.
@@ -78,7 +79,7 @@
   {/if}
 
   {#if request.explaining}
-    <div class="explaining t-callout secondary"><span class="spinner"></span> Explaining in plain words…</div>
+    <div class="explaining t-callout secondary"><Activity size={14} /> Explaining in plain words…</div>
   {:else if request.explanation}
     <div class="card accented explanation">
       <div class="said t-callout"><Icon name="sparkles" size={16} /><span class="selectable">{request.explanation}</span></div>
@@ -151,6 +152,7 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
     animation: arrive 0.25s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
+  :global([data-style="retro"]) .request,
   :global([data-style="folio"]) .request,
   :global([data-style="bloom"]) .request {
     background: var(--surface-high);
@@ -329,19 +331,6 @@
   }
   .menu button:hover {
     background: var(--secondary-container);
-  }
-  .spinner {
-    width: 14px;
-    height: 14px;
-    border-radius: 999px;
-    border: 2px solid var(--secondary-container);
-    border-top-color: var(--primary);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
   @keyframes arrive {
     from {

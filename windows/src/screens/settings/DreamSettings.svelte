@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Progress from "../../components/Progress.svelte";
   // Settings › DreamR, as the Mac's DreamSettings: how often to dream, with which AI, and the
   // dreams so far, which can be reverted for 7 days.
   import { brain } from "../../lib/brain.svelte";
@@ -68,7 +69,7 @@
   <Section header="Dreams">
     {#if view.phase === "dreaming"}
       <div class="row">
-        <progress max={Math.max(view.total, 1)} value={view.done}></progress>
+        <Progress width={120} done={view.done} total={view.total} label="Dream progress" />
         <span class="stack tight grow">
           <span class="ellipsis">{view.step}</span>
           <span class="t-caption secondary mono">{view.done} of {Math.max(view.total, 1)} · {elapsed(view.since)}</span>
@@ -146,10 +147,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  progress {
-    width: 120px;
-    accent-color: var(--primary);
   }
   select {
     width: auto;

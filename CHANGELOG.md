@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- EditR for Windows adds Retro, with crisp edges, a pixel kingfisher and stepped progress indicators. In Settings › General, choose List or Tiles for Home in any style. Open Organize on Home to check memories, bring in an AI’s memories or tidy up notes. Changing style keeps your place in an open note.
+
 - EditR for Windows has begun (`feature/windows`, tracked in `docs/windows-parity.md`). The engine now builds and passes every test on Windows: AI apps on a Windows PC can connect to `editr-engine.exe mcp` and use all 14 tools, with the same vault format as the Mac. On Windows the app channel is a named pipe only the signed-in user can open, and `scripts\verify-windows.ps1` runs the checks. Text piped into `--content-stdin` on Windows is stored with LF line endings. Nothing changes on the Mac.
 - The Windows app (`windows/`, Tauri 2 and Svelte) covers daily use: Home, the note editor, Quick Search, the Review Queue, Conflicts, the Timeline, Check Memories, Share with Other AIs, Settings and a tray panel, in the Native, Folio and Bloom styles with Mica and the Windows accent colour in Native. Deleting a note moves it to the Recycle Bin. `scripts\verify-windows.ps1` now checks and builds the app too, and makes sure the engine beside it is the one that was tested.
 - On Windows the engine returns ordinary `C:\…` paths instead of `\\?\C:\…` ones.

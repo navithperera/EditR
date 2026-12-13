@@ -114,4 +114,9 @@
     box-shadow: none;
     font-weight: 600;
   }
+  :global([data-style="retro"]) .selected {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
 </style>

@@ -58,10 +58,22 @@ class Look {
     // A chosen Daylight or Midnight is set on the window; System leaves the window to follow
     // Windows, because the page reads the system's mode from the window. (Forcing the window's
     // theme would make prefers-color-scheme report what was forced, not what Windows uses.)
+    let showingMica = false;
     $effect(() => {
       const native = prefs.values.style === "native" && this.mica;
       const appearance = prefs.values.appearance;
-      void windowStyle(native, appearance === "System" ? null : appearance === "Midnight").catch(() => {});
+      const apply = () => {
+        showingMica = native;
+        void windowStyle(native, appearance === "System" ? null : appearance === "Midnight").catch(() => {});
+      };
+      if (!native && showingMica) {
+        // Let WebView2 paint the opaque canvas before Windows removes the backdrop.
+        let frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(apply);
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+      apply();
     });
   }
 }

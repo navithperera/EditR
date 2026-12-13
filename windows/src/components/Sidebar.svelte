@@ -430,4 +430,9 @@
   .mode:hover {
     color: var(--text);
   }
+  :global([data-style="retro"]) .row-item.selected {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
 </style>

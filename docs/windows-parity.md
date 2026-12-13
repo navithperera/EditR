@@ -1,6 +1,6 @@
 # EditR for Windows: parity checklist
 
-Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unreleased), and how EditR for Windows does it. This is the list to check parity against. It is updated as each phase lands.
+Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline through 0.5.7, with 0.6.5 work tracked in [the parity plan](windows-0.6.5-plan.md)), and how EditR for Windows does it. This is the list to check parity against. It is updated as each phase lands.
 
 - `[ ]` not started, `[~]` in progress, `[x]` done and tested on Windows.
 - **≠** marks something that can't match exactly, with the reason.
@@ -76,20 +76,22 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 - [x] First run: "Your second brain" with **Create New Second Brain** and **Open Existing Folder / Obsidian Vault**; "Loading your memories" until the first load, so the choose-a-folder screen never flashes.
 - [x] Closing the last window quits, unless Keep EditR in the tray is on. Quitting with unsaved drafts saves them first, and stops if saving fails. *Tested: with the tray off, closing quits; with it on, the window hides and Quit in the tray panel exits. A draft that can't be saved stops the quit and is offered for recovery.*
 - [~] Single instance: opening EditR again brings the window back. *Built in (`tauri-plugin-single-instance`); not yet tried with a second launch.*
-- [x] Mica behind the sidebar and title bar in Native; Folio and Bloom draw their own opaque surfaces as on the Mac.
+- [x] Mica behind the sidebar and title bar in Native; Folio, Bloom and Retro draw their own opaque surfaces as on the Mac.
 - [~] **≠** Title bar: Windows has minimize, maximize and close at the right instead of traffic lights at the left; EditR draws its own title bar (Tauri `decorations: false` with the Windows caption buttons and snap layouts kept via the Windows 11 caption API) so the switch can sit in it. *EditR's own title bar with Windows-style caption buttons (Segoe Fluent Icons), drag and double-click to maximize. Windows 11's snap layouts flyout on the maximize button isn't shown yet; Win+Z works.*
 - [ ] Another computer's window ("Other Mac" window on the Mac): its own window, default 900 × 600, one per linked computer.
 
 ## 4. Look
 
 ### Styles, appearances and colour
-- [x] Settings › General › Look: **Style** (Native, Folio, Bloom) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
+- [x] **Retro** (R1). Daylight and Midnight, three-pixel corners, one-pixel rules, fixed palette, bracketed counts, original kingfisher and spectrum. **≠** Avenir Next when installed, otherwise bundled Plus Jakarta Sans. JetBrains Mono for counts.
+- [~] **Retro activity** (R1). Waiting chase, writing crest and measured segments. Pause hidden work and respect reduced motion. Check live motion and display scaling separately.
+- [x] Settings › General › Look: **Style** (Native, Folio, Bloom, Retro) as a segmented control, with a small preview card of each style (title, "MEMORIES" eyebrow, primary capsule, secondary capsule, tertiary dot; selected card outlined in the accent).
 - [x] **Native**: **≠** on Windows, "native" means Windows 11's own look: Segoe UI Variable, Fluent controls, Mica, rounded 4–8 px corners and the Windows accent colour, with EditR's layout and spacing unchanged. Copying macOS's look on Windows would look out of place. *Decided (3 Dec 2026).*
 - [x] **Folio**: parchment `#FAF9F5` / dark `#1C1B18`, surfaces `#F5F4ED`/`#252420`, `#EFEEE6`/`#2E2D28`, text `#141413`/`#F0EEE6`, secondary `#5E5D59`/`#A8A59C`, hairlines `#E5E4DF`/`#3A3934`, terracotta `#D97757`, tertiary `#6A9BCC`, positive `#788C5D`; Newsreader headings (or Plus Jakarta Sans with Headings › Sans), Plus Jakarta Sans text, JetBrains Mono labels, line height about 1.6, hairlines instead of shadows, radii 8 / 12 / 16, `easeOut 0.16 s`. Same values as `Theme.swift`.
 - [x] **Bloom**: Material You tones from the seed colour in OKLCH, same tone numbers as `Theme.swift` (`canvas` neutral 98/6, `surface` 94/12, `primary` 40/80 …), pill buttons, radii 20 / 20 / 28, spring motion (response 0.35, damping 0.72).
 - [x] Memory kind colours per style (Native: pink, orange, blue, purple; Folio and Bloom palettes as in `Theme.kind`).
 - [x] **Appearance**: System, Daylight, Midnight (segmented). System follows Windows' light or dark app mode and switches live. "Dusk" in old settings becomes Midnight.
-- [x] **Accent colour** (Native), **Seed colour** (Bloom), disabled for Folio ("Folio uses terracotta"); **Use My PC's** returns to the Windows accent colour (read from the system and updated live). Colour picker without opacity. Pale accents darkened for button text as `readableAccent` does.
+- [x] **Accent colour** (Native), **Seed colour** (Bloom), hidden for Retro and disabled for Folio ("Folio uses terracotta"); **Use My PC's** returns to the Windows accent colour (read from the system and updated live). Colour picker without opacity. Pale accents darkened for button text as `readableAccent` does.
 - [x] Buttons: Native bordered; Folio flat blocks with hairlines; Bloom pills with tonal fills and state layers. Fields, chips, raised panels and eyebrow labels as in `Theme.swift`.
 - [x] Fonts: Newsreader, Plus Jakarta Sans and JetBrains Mono bundled under the OFL (same files as `macos/EditR/Fonts`). Native mono: Cascadia Mono (ships with Windows 11) in place of SF Mono. **≠** system font is Segoe UI Variable instead of SF Pro.
 - [x] No gradients anywhere (as in 0.5.5).
@@ -112,8 +114,8 @@ Every feature, screen, setting and behaviour of EditR for Mac (0.5.6 plus Unrele
 
 ## 6. Home
 
-- [x] Cards: Review Queue, Conflicts, Profile, Projects, Knowledge, Journal, Timeline, each with its count and its list in the sidebar.
-- [~] "Do more" actions: Add Memories from an AI, Explore Memory Atlas, Start a Chat, Reorganize with AI, Check Memories, Tidy Up Notes, Copy AI Briefing, Organize Inbox (when dumps wait), Show Vault in File Explorer. *Organize Inbox files them with Phi-4-mini, and offers the download when it isn't there; tested end to end with a stand-in model on the real engine, still to try with Phi-4-mini itself.*
+- [x] **Home layout** (R1). Settings › General remembers List (default) or Tiles independently of the style. Review Queue, Conflicts and Timeline come first, then Collections with Profile, Projects, Knowledge and Journal. Pending changes stand out. Verified with a temporary vault in Daylight List and Midnight Tiles, including the Organize menu and returning to a one-column review.
+- [~] **Organize** on Home offers Add Memories from an AI, Reorganize with AI, Check Memories, Tidy Up Notes and Copy AI Briefing. The memory count opens Atlas. Keep New Note, Start a Chat, Organize Inbox (when dumps wait) and the folder button for File Explorer. *Organize Inbox files them with Phi-4-mini, and offers the download when it isn't there; tested end to end with a stand-in model on the real engine, still to try with Phi-4-mini itself.*
 - [x] Memory check: findings with note and line, **Suggest Fixes** (stage fixes for review), "No problems found."
 - [x] "Projects not updated in a month" / "Every active project was updated recently."
 - [x] DreamR card: "DreamR is reorganizing your memories…" with progress, or "A dream is ready to review" with **Review…**.

@@ -108,6 +108,7 @@
     gap: 2px;
     padding: 0 6px 8px;
   }
+  :global([data-style="retro"]) nav,
   :global([data-style="folio"]) nav,
   :global([data-style="bloom"]) nav {
     background: var(--surface);
@@ -173,5 +174,10 @@
   .notice {
     margin: 0;
     padding: 0 28px 14px;
+  }
+  :global([data-style="retro"]) .pane.selected {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
 </style>

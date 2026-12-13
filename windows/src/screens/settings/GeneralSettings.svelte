@@ -106,25 +106,35 @@
       />
     </div>
   </Labeled>
-  <div class:disabled={style === "folio"}>
-    <Labeled title={accentLabel}>
-      {#if accent !== systemAccent}
-        <Button
+  <Labeled title="Home">
+    <Segmented
+      label="Home layout"
+      value={prefs.values.homeTiles}
+      options={[{ value: false, label: "List" }, { value: true, label: "Tiles" }]}
+      onchange={(value) => prefs.set("homeTiles", value)}
+    />
+  </Labeled>
+  {#if style !== "retro"}
+    <div class:disabled={style === "folio"}>
+      <Labeled title={accentLabel}>
+        {#if accent !== systemAccent}
+          <Button
+            disabled={style === "folio"}
+            title="Follow the accent colour chosen in Windows' Settings › Personalization › Colors"
+            onclick={() => prefs.set("accentRGB", systemAccent)}>Use My PC's</Button
+          >
+        {/if}
+        <input
+          class="colour"
+          type="color"
+          aria-label={accentLabel}
           disabled={style === "folio"}
-          title="Follow the accent colour chosen in Windows' Settings › Personalization › Colors"
-          onclick={() => prefs.set("accentRGB", systemAccent)}>Use My PC's</Button
-        >
-      {/if}
-      <input
-        class="colour"
-        type="color"
-        aria-label={accentLabel}
-        disabled={style === "folio"}
-        value={hex(accent === systemAccent ? look.accent : accent)}
-        onchange={pick}
-      />
-    </Labeled>
-  </div>
+          value={hex(accent === systemAccent ? look.accent : accent)}
+          onchange={pick}
+        />
+      </Labeled>
+    </div>
+  {/if}
 </Section>
 
 <Section header="Tray">
@@ -139,8 +149,13 @@
 <style>
   .previews {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
+  }
+  @media (max-width: 800px) {
+    .previews {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .preview {
     display: flex;
@@ -170,7 +185,7 @@
     border-radius: 999px;
   }
   .narrow {
-    width: 280px;
+    width: min(280px, 100%);
   }
   .disabled {
     opacity: 0.5;

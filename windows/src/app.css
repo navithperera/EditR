@@ -46,6 +46,25 @@ html {
   cursor: default;
 }
 
+[data-style="retro"] body {
+  font-weight: 500;
+}
+[data-style="retro"] a {
+  color: var(--tertiary);
+}
+@media (forced-colors: active) {
+  [data-style="retro"] [aria-checked="true"],
+  [data-style="retro"] [aria-selected="true"],
+  [data-style="retro"] .selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+[data-style="retro"] .field:focus {
+  border-color: var(--primary);
+  outline: 1px solid var(--primary);
+}
+
 body {
   background: var(--canvas);
 }

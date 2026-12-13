@@ -91,6 +91,7 @@
   }
 
   /* Folio: flat blocks with hairlines; Bloom: tonal pills. Both darken a little on hover. */
+  :global([data-style="retro"]) .secondary,
   :global([data-style="folio"]) .secondary {
     background: var(--surface);
     border-color: var(--hairline);
@@ -101,16 +102,19 @@
     color: var(--on-primary-container);
     font-size: 13px;
   }
+  :global([data-style="retro"]) .primary,
   :global([data-style="folio"]) .primary,
   :global([data-style="bloom"]) .primary {
     background: var(--primary);
     color: var(--on-primary);
     font-size: 13px;
   }
+  :global([data-style="retro"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):hover,
   :global([data-style="folio"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):hover,
   :global([data-style="bloom"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):hover {
     box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 8%, transparent);
   }
+  :global([data-style="retro"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):active,
   :global([data-style="folio"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):active,
   :global([data-style="bloom"]) .button:not(.plain):not(.link):not(.subtle):not(:disabled):active {
     box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 12%, transparent);

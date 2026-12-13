@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PixelActivity from "../../components/PixelActivity.svelte";
+  import { prefs } from "../../lib/prefs.svelte";
   // One chat, as the Mac's ChatView: the owner, the AIs EditR runs and any AI chats invited in.
   // In Group mode each AI answers in turn; in Council mode they work each question out together
   // and answer as MixR, with how the council worked folded under each answer.
@@ -199,8 +201,13 @@
     {/each}
     {#each view.chat.typing as name (name)}
       <div class="typing">
-        <span class="hop"><Avatar {name} onDevice size={28} /></span>
-        <span class="dots" style:--tint={colourOf(name)}><span></span><span></span><span></span></span>
+        {#if prefs.values.style === "retro"}
+          <Avatar {name} onDevice size={28} />
+          <PixelActivity writing />
+        {:else}
+          <span class="hop"><Avatar {name} onDevice size={28} /></span>
+          <span class="dots" style:--tint={colourOf(name)}><span></span><span></span><span></span></span>
+        {/if}
         <span class="t-caption secondary">{name} is writing…</span>
       </div>
     {/each}
