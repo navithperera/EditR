@@ -84,6 +84,8 @@ git push --follow-tags
 
 Restart AI clients after installing so they load the new helper.
 
+On your own Mac, run `scripts/make-signing-identity.sh` once. It adds a self-signed "EditR Local Signing" certificate to the login keychain, and `make app` then signs EditR with it, so macOS keeps Screen Recording and Accessibility across installs. Without it, builds are ad-hoc signed and macOS asks again after each install. The certificate holds no personal details and its key stays in the keychain.
+
 ## Computer Use regression tests
 
 Run `CARGO_NET_OFFLINE=true GRADLE_FLAGS=--offline make verify` with the required SDKs, toolchains, Gradle wrapper and dependencies already cached. For just the Mac regression tests, use `scripts/swift-regressions.sh` after building the engine. The tests exercise cancellation, pending approvals, rapid replacements, malformed replies, action limits and target matching.

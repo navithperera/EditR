@@ -198,6 +198,37 @@ import UniformTypeIdentifiers
     return zip(one, two).filter { abs(Int($0) - Int($1)) > 16 }.count <= 6
   }
 
+  /// The kinds of control whose Accessibility press does what a click does. Fields, cells and text
+  /// aren't here: a click there places the caret or selects, which a press doesn't.
+  static let pressable: Set<String> = [
+    "AXButton", "AXLink", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox",
+    "AXRadioButton", "AXDisclosureTriangle", "AXTab",
+  ]
+
+  /// Presses the control named `key` that is on top at `point`, through Accessibility, as
+  /// VoiceOver would: nothing can move it between finding and pressing, and the pointer stays put.
+  /// The hit test finds what's actually visible there, so a covered control is never pressed.
+  /// Returns false, and does nothing, unless that control is pressable, named `key` and accepts it.
+  static func pressControl(at point: CGPoint, named key: String, in pid: pid_t? = nil) -> Bool {
+    let want = UsRTree.normalized(key)
+    guard !want.isEmpty, var element = element(at: point, in: pid) else { return false }
+    // The spot may be the label or icon inside the button: look a few levels up for the control.
+    for _ in 0..<4 {
+      if let role: String = attribute(element, kAXRoleAttribute), pressable.contains(role) {
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { (name: String) -> String? in attribute(element, name) }
+        var actions: CFArray?
+        guard names.contains(where: { UsRTree.normalized($0) == want }),
+          AXUIElementCopyActionNames(element, &actions) == .success,
+          (actions as? [String] ?? []).contains(kAXPressAction as String)
+        else { return false }
+        return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+      }
+      guard let parent: AXUIElement = attribute(element, kAXParentAttribute) else { return false }
+      element = parent
+    }
+    return false
+  }
+
   static func element(at point: CGPoint, in pid: pid_t? = nil) -> AXUIElement? {
     let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
     var element: AXUIElement?
@@ -344,11 +375,48 @@ import UniformTypeIdentifiers
     }
   }
 
+  /// Puts the pointer exactly on `point`. A posted move alone also carries how far the pointer
+  /// travelled, and macOS could apply that on top of the position, so the pointer overshot in the
+  /// direction it moved: left past a target to its left, right past one to its right, exact only on
+  /// the first move. The pointer is placed directly instead, and the move apps see for hover
+  /// carries no travel.
   static func move(to point: CGPoint) {
-    post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+    CGWarpMouseCursorPosition(point)
+    // A warp briefly detaches the mouse from the pointer; join them again at once.
+    CGAssociateMouseAndMouseCursorPosition(1)
+    post(stationary(mouse(.mouseMoved, at: point, button: .left)))
   }
 
-  static func click(at point: CGPoint, button: String = "left", count: Int = 1) async {
+  /// Mouse events come from the hardware pointer's own state, so any travel they carry is
+  /// measured from where the pointer really is, not from the last event EditR posted.
+  private static let pointerSource: CGEventSource? = {
+    let source = CGEventSource(stateID: .hidSystemState)
+    source?.localEventsSuppressionInterval = 0
+    return source
+  }()
+  private static func mouse(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) -> CGEvent? {
+    CGEvent(mouseEventSource: pointerSource, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+  }
+
+  /// An event that says the pointer didn't travel, so nothing is added to its position.
+  private static func stationary(_ event: CGEvent?) -> CGEvent? {
+    event?.setIntegerValueField(.mouseEventDeltaX, value: 0)
+    event?.setIntegerValueField(.mouseEventDeltaY, value: 0)
+    return event
+  }
+
+  /// Where the pointer is now, in global points with the origin at the top left.
+  static var pointer: CGPoint? { CGEvent(source: nil)?.location }
+
+  /// Whether the pointer sits within a point of `target`.
+  static func pointerIsAt(_ target: CGPoint, now: CGPoint?) -> Bool {
+    guard let now else { return false }
+    return abs(now.x - target.x) <= 1 && abs(now.y - target.y) <= 1
+  }
+
+  /// Clicks at `point` and returns where the pointer was when the button went down, for the
+  /// diagnostics.
+  @discardableResult static func click(at point: CGPoint, button: String = "left", count: Int = 1) async -> CGPoint? {
     let (down, up, which): (CGEventType, CGEventType, CGMouseButton) =
       switch button {
       case "right": (.rightMouseDown, .rightMouseUp, .right)
@@ -357,28 +425,36 @@ import UniformTypeIdentifiers
       }
     move(to: point)
     try? await Task.sleep(for: .milliseconds(60))
+    // The click goes where the pointer is: put it back if anything moved it meanwhile.
+    if !pointerIsAt(point, now: pointer) {
+      move(to: point)
+      try? await Task.sleep(for: .milliseconds(30))
+    }
+    let pressedAt = pointer
     for n in 1...max(1, min(count, 3)) {
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled else { return pressedAt }
       for type in [down, up] {
-        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: which)
+        let event = stationary(mouse(type, at: point, button: which))
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
         post(event)
         // Some apps miss a press and release that arrive together.
         try? await Task.sleep(for: .milliseconds(30))
       }
     }
+    return pressedAt
   }
 
   static func drag(from start: CGPoint, to end: CGPoint) async {
     move(to: start)
-    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
+    try? await Task.sleep(for: .milliseconds(30))
+    post(stationary(mouse(.leftMouseDown, at: start, button: .left)))
     for step in 1...12 {
       let t = Double(step) / 12
       let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
-      post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+      post(mouse(.leftMouseDragged, at: point, button: .left))
       try? await Task.sleep(for: .milliseconds(15))
     }
-    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left))
+    post(mouse(.leftMouseUp, at: end, button: .left))
   }
 
   /// Scrolls by lines: positive `down` scrolls down, positive `right` scrolls right.

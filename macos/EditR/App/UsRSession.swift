@@ -471,6 +471,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// One standalone execution across all chat windows.
   private var standalone: Task<Void, Never>?
   private var currentID: UUID?
+  /// What found the next click's spot, for the diagnostics: tree, dock, text, holo, or the driver.
+  private var clickSource = "driver"
+  /// The name the next click's control was found by, for pressing it through Accessibility.
+  private var pressKey: String?
   private var correction: String?
 
   /// Serialise replacements even across chat windows. A cancelled predecessor owns
@@ -878,6 +882,59 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     return worksInBackground ? "Opened \(name). You're working in its window in the background." : "Opened \(name)."
   }
 
+  /// Asks an app to quit, as ⌘Q would: one with unsaved work asks the owner what to keep, so
+  /// nothing is force-quit and nothing is thrown away. EditR and the apps AIs may never use stay open.
+  private func quitApp(_ name: String) async throws -> String {
+    let wanted = UsRTree.normalized(name)
+    let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+    let bundleFromDisk = UsRScreen.appURL(named: name).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    guard let app = running.first(where: { $0.bundleIdentifier != nil && $0.bundleIdentifier == bundleFromDisk })
+      ?? running.first(where: { UsRTree.normalized($0.localizedName ?? "") == wanted }),
+      let bundle = app.bundleIdentifier
+    else {
+      if bundleFromDisk != nil { return "\(name) wasn't open." }
+      throw UsRScreen.Failure(message: "No open app is called \(name). Say “close the window” to close a window.")
+    }
+    let title = app.localizedName ?? name
+    guard !UsRGuard.isNeverAllowed(bundle) else { throw UsRScreen.Failure(message: "EditR doesn't quit \(title).") }
+    try await allow(UsRGuard.Target(bundleID: bundle, appName: title), needs: .click, step: "Quit \(title)")
+    try checkStopped()
+    guard app.terminate() else { throw UsRScreen.Failure(message: "\(title) didn't take the request to quit.") }
+    for _ in 0..<20 where !app.isTerminated { try await Task.sleep(for: .milliseconds(150)) }
+    if lane.workApp == app.processIdentifier { lane.workApp = nil }
+    record("Asked \(title) to quit")
+    return app.isTerminated ? "Quit \(title)." : "Asked \(title) to quit. It's still open, perhaps asking about unsaved changes."
+  }
+
+  /// Opens a web address in the browser the task is working in (the app an earlier step opened,
+  /// such as Firefox), or else in the default browser. Typing into the address bar would need a
+  /// focused field and a correct click; handing the address to the browser needs neither.
+  private func visit(_ address: String) async throws -> String {
+    guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+      throw UsRScreen.Failure(message: "“\(address)” isn't a web address.")
+    }
+    let working = lane.workApp.flatMap(NSRunningApplication.init(processIdentifier:))
+    let handlers = Set(NSWorkspace.shared.urlsForApplications(toOpen: url).compactMap { Bundle(url: $0)?.bundleIdentifier })
+    let browser: (bundle: String, url: URL, name: String)? = {
+      if let working, let bundle = working.bundleIdentifier, handlers.contains(bundle), let at = working.bundleURL {
+        return (bundle, at, working.localizedName ?? bundle)
+      }
+      guard let at = NSWorkspace.shared.urlForApplication(toOpen: url), let bundle = Bundle(url: at)?.bundleIdentifier else { return nil }
+      return (bundle, at, FileManager.default.displayName(atPath: at.path).replacingOccurrences(of: ".app", with: ""))
+    }()
+    guard let browser else { throw UsRScreen.Failure(message: "No browser on this Mac opens \(address).") }
+    try await allow(UsRGuard.Target(bundleID: browser.bundle, appName: browser.name), needs: .click, step: "Open \(address) in \(browser.name)")
+    try checkStopped()
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = !worksInBackground
+    let app = try await NSWorkspace.shared.open([url], withApplicationAt: browser.url, configuration: configuration)
+    lane.workApp = app.processIdentifier
+    // Pages take a moment; the next step looks again before it acts.
+    try? await Task.sleep(for: .milliseconds(1500))
+    record("Opened \(url.host ?? address) in \(browser.name)")
+    return "Opened \(url.host ?? address) in \(browser.name)."
+  }
+
   /// A screenshot, once the owner has let AIs see the screen: the screen with EditR out of the
   /// way, or in the background the window of the app the AI works in.
   private func look(maxSide: Int = 1280) async throws -> UsRScreen.Shot {
@@ -1010,7 +1067,23 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           if let end { pointers[lane.id] = (end, laneName) }
           await UsRScreen.drag(from: point, to: end ?? point)
         case "scroll": UsRScreen.scroll(at: point, down: lines.down, right: lines.right)
-        default: await UsRScreen.click(at: point, button: action.button ?? "left", count: count)
+        default:
+          // A control found by its exact name is pressed through Accessibility when it can be:
+          // instant, and immune to anything moving between finding and clicking.
+          if clickSource == "tree", count == 1, (action.button ?? "left") == "left", let key = pressKey,
+            UsRScreen.pressControl(at: point, named: key)
+          {
+            UsRDiagnostics.event(.click, currentID, detail: "source=tree pressed role=\(target.role)")
+            clickSource = "driver"
+            record("Pressed \(label)")
+            return "Pressed \(label)."
+          }
+          let pressedAt = await UsRScreen.click(at: point, button: action.button ?? "left", count: count)
+          // Numbers only: where it was found, the spot asked for, where the pointer was when the
+          // button went down, the screenshot's size and the kind of control.
+          let off = pressedAt.map { "\(Int(($0.x - point.x).rounded())),\(Int(($0.y - point.y).rounded()))" } ?? "?"
+          UsRDiagnostics.event(.click, currentID, detail: "source=\(clickSource) want=\(Int(point.x)),\(Int(point.y)) pointerOff=\(off) shot=\(shot.width)x\(shot.height) role=\(target.role)")
+          clickSource = "driver"
         }
       }
       record("\(verb) \(label)")
@@ -1336,6 +1409,26 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           guard found else { return ended("Blocked. Couldn't see the label “\(label)”.") }
           done.append("Found “\(label)”.")
           continue
+        case .quit:
+          done.append(try await quitApp(step.target ?? ""))
+          continue
+        case .search:
+          // Only a browser's address bar searches; elsewhere ⌘L means something else.
+          let pid = worksInBackground ? lane.workApp : frontApp()
+          let app = pid.flatMap(NSRunningApplication.init(processIdentifier:))
+          let browsers = Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).compactMap { Bundle(url: $0)?.bundleIdentifier })
+          guard let bundle = app?.bundleIdentifier, browsers.contains(bundle), !(step.text ?? "").isEmpty else {
+            return ended("Blocked. Searching needs a browser in front. Say “Open Firefox” first.")
+          }
+          steps.insert(contentsOf: [
+            .init(kind: .keys, keys: ["cmd", "l"]), .init(kind: .type, text: step.text ?? ""), .init(kind: .keys, keys: ["return"]),
+          ], at: steps.startIndex)
+          continue
+        case .visit:
+          done.append(try await visit(step.text ?? ""))
+          await settle()
+          verified = false
+          continue
         case .open:
           if let app = step.target, UsRScreen.appURL(named: app) != nil {
             done.append(try await openApp(app))
@@ -1351,8 +1444,17 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           if let target = step.target {
             acting = "Finding: \(target.prefix(80))"
             switch try await locate(target, check: step.kind != .scroll, shot: shot, model: model) {
-            case .found(let found, _): point = found
+            case .found(let found, let source):
+              point = found
+              clickSource = source ?? "model"
+              pressKey = UsRTree.key(for: target)
             case .missed(let why): return ended("Blocked. " + why)
+            case .app(let name):
+              guard step.kind == .click || step.kind == .open || step.kind == .doubleClick else {
+                return ended("Blocked. Couldn't see “\(name)” on the screen.")
+              }
+              steps.insert(.init(kind: .open, target: name), at: steps.startIndex)
+              continue
             }
           }
           try checkStopped()
@@ -1384,6 +1486,19 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           try checkStopped()
           relocated = false
           let target = UsRScreen.target(at: point, in: worksInBackground ? pid : nil)
+          if clickSource == "dock", step.kind == .click, let key = step.target.map(UsRTree.key(for:)) {
+            // The Dock moves its icons under a magnifying pointer: press the icon instead.
+            clickSource = "driver"
+            try await allow(UsRGuard.Target(bundleID: "com.apple.dock", appName: "Dock", role: "AXDockItem", title: key), needs: .click, step: "Click \(key) in the Dock")
+            try checkStopped()
+            guard let name = UsRTree.pressDockItem(key) else { return ended("Blocked. Couldn't press “\(key)” in the Dock.") }
+            UsRDiagnostics.event(.click, currentID, detail: "source=dock pressed role=AXDockItem")
+            record("Clicked \(name) in the Dock")
+            done.append("Clicked \(name) in the Dock.")
+            await settle()
+            verified = false
+            continue
+          }
           done.append(try await act(action, at: point, shot: shot))
           await settle()
           if steps.first?.kind == .type || steps.first?.kind == .keys {
@@ -1395,7 +1510,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
               verified = false
               continue
             }
-            guard let field = focus(), field == target, ["AXTextField", "AXTextArea", "AXComboBox"].contains(field.role) else {
+            // In a web page the click lands on a wrapper and the input inside takes focus: any
+            // text field of the same app is the one the click meant.
+            guard let field = focus(), field.bundleID == target?.bundleID,
+              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(field.role) else {
               return ended("Blocked. Could not confirm the intended field has focus.")
             }
             expectedField = field
@@ -1441,6 +1559,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   private enum Located {
     case found(CGPoint, String?)
     case missed(String)
+    /// No control on the screen has the name, but an app does: "Click Firefox" opens Firefox.
+    case app(String)
   }
 
   /// A conflicting control name vetoes even two identical predictions.
@@ -1448,19 +1568,36 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     let key = UsRTree.key(for: target)
     let pid = worksInBackground ? lane.workApp : frontApp()
     let screenPid = worksInBackground ? lane.workApp : nil
+    /// The app's controls, for finding the target by name and for snapping a model's point.
+    var controls: [UsRTree.Candidate] = []
     if check, !key.isEmpty, let pid, !target.lowercased().contains(" in ") {
       let bounds = shot.bounds
+      // The app's own menu (the bold one named after it) isn't what "Click Firefox" means.
+      let appName = NSRunningApplication(processIdentifier: pid)?.localizedName.map(UsRTree.normalized)
       let candidates = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
+        .filter { !($0.role == "AXMenuBarItem" && $0.names.contains { UsRTree.normalized($0) == appName }) }
       try checkStopped()
-      if let point = UsRTree.pick(candidates, key: key),
-        let name = UsRScreen.ownName(at: point, in: screenPid), UsRTree.agrees(name: name, with: key)
-      {
-        // What's actually at that spot still has the name, so a covered window's control isn't clicked.
-        return .found(point, nil)
+      controls = candidates
+      let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+      if let point = UsRTree.pick(candidates, key: key, shortest: 1) {
+        // In a web page the spot is often an unnamed image inside the named link: fine, as long
+        // as it belongs to this app, so a window covering the control isn't clicked instead.
+        let name = UsRScreen.ownName(at: point, in: screenPid)
+        let owner = UsRScreen.target(at: point, in: screenPid)?.bundleID
+        if UsRTree.agrees(name: name, with: key), name != nil || (owner != nil && owner == bundle) {
+          return .found(point, "tree")
+        }
       }
-      if UsRTree.ambiguous(candidates, key: key) {
+      if UsRTree.ambiguous(candidates, key: key, shortest: 1) {
         return .missed("Multiple controls named “\(key)”. Specify the location.")
       }
+    }
+    // The Dock's icons show no text, so neither the app's tree nor OCR finds "Click Firefox".
+    if check, !worksInBackground, !key.isEmpty, !target.lowercased().contains(" in ") {
+      let bounds = shot.bounds
+      let dock = await Task.detached(priority: .userInitiated) { UsRTree.dockItems(within: bounds) }.value
+      try checkStopped()
+      if let point = UsRTree.pick(dock, key: key, shortest: 1) { return .found(point, "dock") }
     }
     var labels: [UsRTree.Candidate] = []
     if check, key.count > 1, !target.lowercased().contains(" in ") {
@@ -1474,8 +1611,15 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           UsRTree.acceptsLabel(key, role: element.role, ownName: UsRScreen.ownName(at: point, in: screenPid),
             control: UsRScreen.controlName(at: point, in: screenPid))
         else { return .missed("The visible label and the control underneath it could not be matched.") }
-        return .found(point, nil)
+        return .found(point, "text")
       }
+    }
+    // Nothing visible has the name, but an app on this Mac does: open it rather than ask a
+    // small model to guess where an unlabelled icon is.
+    if check, !worksInBackground, UsRScreen.appURL(named: key) != nil { return .app(key) }
+    if check, controls.isEmpty, let pid {
+      let bounds = shot.bounds
+      controls = await Task.detached(priority: .userInitiated) { UsRTree.candidates(in: pid, within: bounds) }.value
     }
     func agrees(_ name: String?, at point: CGPoint) -> Bool {
       UsRTree.agrees(name: name, with: key) && !UsRTree.contradicts(key, at: point, labels: labels)
@@ -1488,28 +1632,33 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let reply = try await UsRDriver.ask(
         model: selected, messages: [.init(role: "user", text: UsRDriver.holoWhere(target), pictures: [view.jpeg])], maxTokens: 40, temperature: 0, timeout: warmFast ? 15 : 90, loadedOnly: selected != model)
       try checkStopped()
-      return UsRDriver.holoPoint(reply).map { view.point(normalized: $0[0], $0[1]) }
+      let fast = UsRDriver.Local.holo.matches(selected)
+      return UsRDriver.holoPoint(reply).map { fast ? UsRDriver.holoFastCorrected($0) : $0 }
+        .map { view.point(normalized: $0[0], $0[1]) }
+        .map { check ? UsRTree.snap($0, to: controls) : $0 }
     }
     try checkStopped()
     guard let first = try await ask(shot, using: model) else {
       return .missed("The model returned no valid point for “\(target)”. Try the exact visible label.")
     }
-    guard check, !key.isEmpty else { return .found(first, nil) }
+    guard check, !key.isEmpty else { return .found(first, "holo") }
     let named = UsRScreen.controlName(at: first, in: screenPid)
-    if agrees(named, at: first) { return .found(first, nil) }
-    // A control titled something else: look again, closer, at full size.
+    // An unnamed spot passes unless text read there says otherwise; a named one must match.
+    if agrees(named, at: first) { return .found(first, "holo") }
+    // Holo pointed at a control named something else. Ask again on the whole screen at another
+    // size, never a close-up: on 45 synthetic targets (12 December 2026) Holo 3.1 0.8B hit 8–20
+    // from a crop against about 34 from the whole screen.
     UsRDiagnostics.event(.retry, currentID)
-    let full = try await look(maxSide: 4096)
-    guard full.bounds == shot.bounds,
-      let crop = UsRScreen.crop(full, around: first), let second = try await ask(crop, using: model) else {
-      return .missed("Couldn't find “\(target)”: where it looked is “\(named ?? "")”. Say what it's called on the screen.")
+    let other = try await look(maxSide: 1600)
+    var secondName: String?
+    if other.bounds == shot.bounds, other.width != shot.width, let second = try await ask(other, using: model) {
+      secondName = UsRScreen.controlName(at: second, in: screenPid)
+      if agrees(secondName, at: second) { return .found(second, "holo-again") }
     }
-    let secondName = UsRScreen.controlName(at: second, in: screenPid)
-    if let secondName, agrees(secondName, at: second) { return .found(second, nil) }
     if !LocalModels.conserving, UserDefaults.standard.bool(forKey: "usrAutoGrounding"), UsRDriver.Local.holo.matches(model),
       let medium = LocalModels.shared.models.first(where: { $0.isLoaded && UsRDriver.Local.medium.matches($0.key) }),
       let third = try await ask(shot, using: medium.key), let name = UsRScreen.controlName(at: third, in: screenPid),
-      agrees(name, at: third) { return .found(third, nil) }
+      agrees(name, at: third) { return .found(third, "medium") }
     return .missed(
       "Couldn't find “\(target)” for sure: Holo pointed at “\(named ?? "")”, then at “\(secondName ?? "something else")”. Say what it's called on the screen, or where it is.")
   }

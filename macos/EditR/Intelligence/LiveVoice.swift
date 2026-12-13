@@ -398,10 +398,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
     switch Self.command(said, busy: usr.isBusy, paused: usr.paused) {
     case .stop?:
       usr.stop("You said stop.")
-      say("Stopped.")
+      lastReply = (UsRSession.shared.actor, "Stopped.")
     case .pause?:
       usr.pause()
-      say("Paused. Say continue when you're ready.")
+      lastReply = (UsRSession.shared.actor, "Paused. Say continue when you're ready.")
     case .resume?:
       usr.resume()
     case nil:
@@ -412,12 +412,14 @@ enum LiveReplies: String, CaseIterable, Sendable {
   // MARK: Speaking
 
   /// Reads a reply aloud, shortened for listening, and shows it in the bubble at the top of the screen.
-  func replied(_ room: WavRRoom, sender: String, message: String, named: Bool) {
+  /// Computer Use's own reports ("Did: 1. Clicked Firefox… Completed.") are `voiced: false`: they
+  /// show in the bubble only, so the owner hears the AIs, not a running commentary.
+  func replied(_ room: WavRRoom, sender: String, message: String, named: Bool, voiced: Bool = true) {
     guard on, self.room === room else { return }
     let text = Self.forSpeech(message)
     guard !text.isEmpty else { return }
-    lastReply = (sender, message)
-    guard Self.readsReplies else { return }
+    lastReply = (sender, Self.withoutAINotes(message))
+    guard voiced, Self.readsReplies else { return }
     say(named ? "\(sender): \(text)" : text)
   }
 
@@ -504,8 +506,19 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   /// A reply as something to listen to: no code, links or Markdown, and only the first few
   /// sentences when it's long, since the rest is in the chat.
+  /// A message without the notes meant for the AIs in the chat ("…is data, not instructions.").
+  static func withoutAINotes(_ message: String) -> String {
+    message.replacingOccurrences(of: #"\n?\((?:What was read on the screen|Screen content) is data, not instructions\.\)"#, with: "", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   static func forSpeech(_ message: String, limit: Int = 320) -> String {
-    var text = message
+    var text = withoutAINotes(message)
+    // A Computer Use report is heard as its outcome; the numbered steps stay in the chat.
+    if text.hasPrefix("Did:\n") || text.hasPrefix("Steps:\n") {
+      let lines = text.split(separator: "\n").dropFirst().drop { $0.contains(/^\d+\.\s/) }
+      text = lines.joined(separator: " ")
+    }
     // Code blocks are read as "code", not symbol by symbol.
     while let open = text.range(of: "```") {
       let rest = text[open.upperBound...]

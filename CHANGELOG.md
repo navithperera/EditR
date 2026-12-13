@@ -13,6 +13,36 @@
 - **Chat row menu.** Hovering a chat shows a ⋯ menu with Close, Rename, Move to Project, Show in Finder and Delete. Delete asks first, with Cancel and Delete, as Claude Code does.
 - **EditR for Android catches up with the Mac.** Chats have Solo, Group and Council, and Solo's effort slider sits above the message box. The slider moves in steps with a tick at each one, and the model's name changes in place. **Retro** joins Native, Folio and Bloom, with the Mac's palette, square edges, ruled bars, the kingfisher on Home and in empty lists, and the pixel square chase and writing crest as activity marks. They hold still when Android's animations are off. Folio takes the Mac's refreshed rust, ink and green colours and its sans for body text, and Bloom's surfaces take the Mac's tones. Settings has **Increase contrast** and a choice of Home **Tiles** or **List**. AIs' replies are formatted as on the Mac: headings, lists, task lists, quotes, tables, rules, bold, italics, strikethrough, inline code and links. Code blocks name their language, scroll sideways and have a Copy button. Your own messages stay exactly as typed.
 
+## 0.6.5
+
+- **Named controls are pressed.** A button, link, menu item, tab or checkbox found by its exact name is pressed through Accessibility, as VoiceOver does, so nothing can move it between finding and clicking and your pointer stays put. Fields, cells and anything that refuses a press still get a real click.
+- **Dock icons are pressed, not clicked.** With Dock magnification on, the Dock stayed enlarged around the last click, so the next icon had moved by the time the pointer arrived, further in the direction the pointer travelled. EditR now presses Dock icons through Accessibility, which needs no position.
+- **Computer Use diagnostics stay in memory.** Steps, inferences and clicks no longer write to disk as they happen; the log is written when you click Show Computer Use diagnostics, and at launch and quit. Each click now records what found its spot and how far the pointer was from it, as numbers only.
+- **The pointer lands where it's sent.** Moves after the first overshot in the direction of travel, so clicks fell left of targets to the left and right of targets to the right. EditR now places the pointer directly, checks it's there before clicking, and its mouse events carry no travel.
+- **Clicks land on the control.** After Holo picks a spot, EditR clicks the centre of the small button or link it's in, or of the one just beside it (within about 24 points, and clearly nearer than any other). Between two controls, or with nothing nearby, it keeps Holo's spot rather than guess.
+- **Holo Fast's left lean is corrected.** On 90 synthetic targets it landed about ten points left of controls on the left of the screen; that side is now shifted back, fading to nothing by the middle. The right side is left alone until there's enough evidence about it.
+
+## 0.6.4
+
+- **Close and quit.** “Close Firefox” or “Quit Notes” asks the app to quit as ⌘Q would, so it still offers to save; EditR never force-quits and never quits itself. “Close”, “close it” and “close the window” press ⌘W, and “close the dialog” presses Escape.
+- **Planners know every command.** Claude, Codex and Gemini as drivers, crew workers, and Apple Intelligence or an LM Studio model planning on this Mac now get the full list of steps Holo understands, from one shared description.
+- **Local signing.** `scripts/make-signing-identity.sh` creates a self-signed certificate, and local builds are signed with it, so macOS keeps Screen Recording and Accessibility across installs.
+- “Open the Notes app.” with a full stop opens Notes.
+
+## 0.6.3
+
+- **Holo Fast's answers are read.** Holo 3.1 0.8B usually answers {"x":132, 207}, naming x and leaving y bare; EditR now reads that exact shape and nothing looser. On 90 synthetic targets valid answers went from 16 to 90, and 69 landed on the target, so far fewer steps stop with “Couldn't find”.
+- **No more close-up retry.** When Holo points at a control named something else, it looks again at the whole screen at another size. On a cropped close-up it hit 8 to 20 of 45 targets against about 34 on the whole screen, so the close-up made it worse.
+- **Controls inside apps.** One-letter names such as a pinned “X” site match the app's own controls exactly, a link whose spot is an unnamed image inside it counts when it belongs to the same app, and typing after a click accepts any text field of that app, as web pages focus the input inside what was clicked.
+- **Permissions in Computer Use settings.** The Permissions section now comes first and shows Screen Recording and Accessibility, each with its state and a Grant button, beside Allow Computer Use without asking.
+
+## 0.6.2
+
+- **Chained and everyday commands.** Holo (Fast) and Medium now follow instructions such as “Open Firefox, go to x.com and scroll down”: commas, full stops and “and” before an action start a new step. “Scroll” on its own scrolls down again, and a final “?”, “please” or “can you” no longer blocks a step. New steps: open a web address (“open x.com”, “visit apple.com/mac”), “search for …” in the browser in front, “scroll to the top/bottom”, “go back”, “refresh”, “new tab”, “close tab” and “switch to Notes”.
+- **Fewer model guesses.** “Click Firefox” finds the Dock icon by name, and when nothing on screen has the name but an app does, EditR opens the app. “Click on X” now means X. The app's own bold menu is no longer clicked for a step that names the app.
+- **Holo Fast asked in its own words.** Holo now gets H Company's localisation prompt. On three synthetic test screens it answered with valid coordinates every time, where the old wording dropped the “y” on half of them. A spot whose control has no name to check gets a second, closer look, and is refused if the two looks disagree, instead of being clicked on one guess.
+- **Quieter Live.** Computer Use reports (“Did: … Completed.”), “Stopped.” and “Paused.” show in the bubble only and are no longer read aloud, and the note for the AIs in the chat (“…is data, not instructions”) is never spoken.
+
 ## 0.6.1
 
 - **Mac workspace.** Added Retro alongside Native, Folio and Bloom, a choice of Home tiles or lists, custom fonts and a combined Search & Atlas settings page.
