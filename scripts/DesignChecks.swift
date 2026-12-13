@@ -104,6 +104,22 @@ import SwiftUI
         try frame(after: 0.4).representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name))
       }
     }
+    // Sliders by purpose in every style: Solo's effort with its scale, an amount and a rate.
+    mount(VStack(alignment: .leading, spacing: 18) {
+      StyledSlider(value: .constant(3), range: 0...4, step: 1, label: "Effort", valueLabel: "High",
+                   marks: ["Min", "Low", "Med", "High", "Max"])
+      StyledSlider(value: .constant(0.6), range: 0...1, purpose: .amount, label: "Length")
+      StyledSlider(value: .constant(1.3), range: 0.5...2, purpose: .rate, origin: 1, label: "Speed")
+    }.padding(20).frame(width: 300), width: 300, height: 170)
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      defaults.set(dark ? "Midnight" : "Daylight", forKey: "appearance")
+      for style in EditRStyle.allCases {
+        defaults.set(style.rawValue, forKey: "style")
+        let name = "sliders-\(style.rawValue)-\(dark ? "dark" : "light").png"
+        try frame(after: 0.3).representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name))
+      }
+    }
     defaults.set("retro", forKey: "style")
     mount(VStack(spacing: 24) {
       StylePreviews(selection: .constant("retro"))

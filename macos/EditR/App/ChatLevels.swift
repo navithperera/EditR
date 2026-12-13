@@ -127,8 +127,9 @@ enum ChatMode: String, CaseIterable, Identifiable, Sendable {
   /// What the slider's ends say for a number of stops.
   static func word(for level: Int, of count: Int) -> String {
     guard count > 1 else { return "Only" }
-    let words = count == 2 ? ["Fast", "Max"] : count == 3 ? ["Fast", "Balanced", "Max"]
-      : count == 4 ? ["Fast", "Light", "Deep", "Max"] : ["Fast", "Light", "Balanced", "Deep", "Max"]
+    // Effort words, as the slider's scale reads: none promises a fast mode the model may not have.
+    let words = count == 2 ? ["Low", "Max"] : count == 3 ? ["Low", "Med", "Max"]
+      : count == 4 ? ["Low", "Med", "High", "Max"] : ["Min", "Low", "Med", "High", "Max"]
     return words[min(max(level, 0), words.count - 1)]
   }
 }

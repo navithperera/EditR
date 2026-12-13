@@ -12,10 +12,11 @@ import SwiftUI
 /// Native keeps the system slider for every purpose. Folio draws a ruler: fine rules, ticks
 /// and a slim marker, with rust only where the value is a choice of strength or tempo. Bloom
 /// draws Material's thick tonal track with a pill handle; rate fills from the centre. Retro
-/// draws DJ hardware on the pixel grid: a level meter lit in the spectrum for effort (a small
-/// landmark, as RETRO.md allows), an ink bar of cells for amounts, and a pitch scale for rates.
-/// All of them snap to whole cells and move in steps. Keyboard, VoiceOver and snapping are the
-/// same in every style; only the drawing changes.
+/// draws DJ hardware on the pixel grid: a recessed tray of cells lit in the spectrum for effort
+/// (a small landmark, as RETRO.md allows) or in ink for amounts, under a dark fader cap, and a
+/// pitch scale for rates. All of them snap to whole cells and move in steps. `marks` names the
+/// stops under the track, such as MIN · LOW · MED · HIGH · MAX. Keyboard, VoiceOver and
+/// snapping are the same in every style; only the drawing changes.
 struct StyledSlider: View {
   enum Purpose { case level, amount, rate }
   /// A word or symbol at one end of the slider.
@@ -35,6 +36,8 @@ struct StyledSlider: View {
   var valueLabel: String = ""
   var low: End? = nil
   var high: End? = nil
+  /// Words under the track, one per stop, spread from end to end. The current one is in ink.
+  var marks: [String] = []
   /// Work is under way that this slider sets, such as an AI writing: Retro's meter pulses.
   var active: Bool = false
   @Environment(\.theme) private var theme
@@ -51,9 +54,40 @@ struct StyledSlider: View {
   var body: some View {
     HStack(spacing: 8) {
       if let low { end(low) }
-      if theme.isNative { native } else { drawn }
+      VStack(spacing: 4) {
+        if theme.isNative { native } else { drawn }
+        if !marks.isEmpty { scale }
+      }
       if let high { end(high) }
     }
+  }
+
+  /// The stops' words under the track. Retro sets them in its mono eyebrow with dots between,
+  /// as a hardware fader's legend; the other styles use small captions.
+  private var scale: some View {
+    let current = step.map { Int(((value - range.lowerBound) / $0).rounded()) }
+    return HStack(spacing: 0) {
+      ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
+        if index > 0 {
+          Spacer(minLength: 4)
+          if theme.style == .retro {
+            Text("·").editrFont(.caption2).foregroundStyle(.tertiary)
+            Spacer(minLength: 4)
+          }
+        }
+        Group {
+          if theme.style == .retro {
+            Text(mark).font(theme.eyebrow).textCase(.uppercase).tracking(theme.eyebrowTracking)
+          } else {
+            Text(mark).editrFont(.caption2)
+          }
+        }
+        .foregroundStyle(index == current ? theme.text : theme.secondaryText)
+        .lineLimit(1).fixedSize()
+      }
+    }
+    .padding(.horizontal, theme.style == .retro ? 1 : 0)
+    .accessibilityHidden(true)
   }
 
   @ViewBuilder private func end(_ end: End) -> some View {
@@ -96,7 +130,7 @@ struct StyledSlider: View {
         DragGesture(minimumDistance: 0)
           .onChanged { drag in
             if !pressing { pressing = true }
-            set(fraction: drag.location.x / max(width, 1))
+            set(fraction: (drag.location.x - inset) / max(width - inset * 2, 1))
           }
           .onEnded { _ in pressing = false }
       )
@@ -134,10 +168,12 @@ struct StyledSlider: View {
   private var height: CGFloat {
     switch theme.style {
     case .bloom: 28
-    case .retro: 22
+    case .retro: purpose == .rate ? 22 : 26
     default: 20
     }
   }
+  /// Retro's cap stops at the ends of its tray, so its centre runs half a cap in from each end.
+  private var inset: CGFloat { theme.style == .retro && purpose != .rate ? 7 : 0 }
   private func fraction(of v: Double) -> Double {
     let span = range.upperBound - range.lowerBound
     return span > 0 ? min(max((v - range.lowerBound) / span, 0), 1) : 0
@@ -257,68 +293,92 @@ struct StyledSlider: View {
 
   // MARK: Retro
 
-  /// DJ hardware on the pixel grid, with a square fader cap that lands on whole cells.
-  /// Level: a meter of cells in the spectrum, yellow to red, the one place it is allowed here.
-  /// Amount: an even bar of ink cells, with no spectrum, as settings and work surfaces are quiet.
-  /// Rate: a pitch scale of thin lines lit in the action colour from the usual setting.
-  /// The value itself is always said in words beside or in the label.
-  private func retro(_ width: CGFloat, tick: Int?) -> some View {
-    let rate = purpose == .rate
-    let cell: CGFloat = rate ? 2 : 6
-    let gap: CGFloat = rate ? 4 : 2
+  @ViewBuilder private func retro(_ width: CGFloat, tick: Int?) -> some View {
+    if purpose == .rate { retroRate(width, tick: tick) } else { retroMeter(width, tick: tick) }
+  }
+
+  /// A recessed tray of square-cornered cells under a dark fader cap, compact enough for a
+  /// popover. Effort lights the cells in the spectrum, yellow to red, the one place it is
+  /// allowed here; amounts light them in ink. Cells and cap sit on whole points. While work
+  /// runs, a dim cell travels through the lit ones at eight ticks a second.
+  private func retroMeter(_ width: CGFloat, tick: Int?) -> some View {
+    let pad: CGFloat = 3
+    let cell: CGFloat = 7
+    let gap: CGFloat = 2
+    let pitch = cell + gap
+    let inner = max(width - pad * 2, pitch)
+    let count = max(Int((inner + gap) / pitch), 2)
+    let lead = ((inner - (CGFloat(count) * pitch - gap)) / 2).rounded(.down) + pad
+    let centre = { (i: Int) in lead + CGFloat(i) * pitch + cell / 2 }
+    // The cap's centre: on the value, or for a continuous slider on the nearest cell.
+    var x = inset + (width - inset * 2) * fraction
+    if step == nil {
+      let nearest = min(max(Int(((x - lead - cell / 2) / pitch).rounded()), 0), count - 1)
+      x = centre(nearest)
+    }
+    let lit = (0..<count).filter { centre($0) <= x + 0.5 }.count
+    let crest = tick.map { lit > 1 ? $0 % lit : -1 } ?? -1
+    return ZStack(alignment: .leading) {
+      RoundedRectangle(cornerRadius: 3).fill(theme.hairline.opacity(0.35))
+        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(theme.hairline, lineWidth: 1))
+        .frame(height: 18)
+      HStack(spacing: gap) {
+        ForEach(0..<count, id: \.self) { i in
+          let on = i < lit
+          // The peak above the value after a move, half lit, falling back a cell a tick.
+          let peaked = !on && i < lit + peak
+          Rectangle()
+            .fill(on || peaked ? retroColour(i, of: count) : theme.hairline)
+            .opacity(on ? (i == crest ? 0.5 : 1) : peaked ? 0.45 : 1)
+            .frame(width: cell, height: 12)
+        }
+      }
+      .offset(x: lead)
+      // The fader cap: a dark block with a lit groove, standing proud of the tray.
+      ZStack(alignment: .top) {
+        RoundedRectangle(cornerRadius: 2).fill(theme.text)
+        Rectangle().fill(purpose == .level ? PixelSpectrum.colors[3] : theme.canvas)
+          .frame(width: 2, height: 9).offset(y: 4)
+      }
+      .frame(width: 14, height: 26)
+      .offset(x: min(max((x - 7).rounded(), 0), width - 14))
+    }
+  }
+
+  /// A pitch scale of thin lines lit in the action colour from the usual setting, with a square
+  /// cap that lands on whole cells.
+  private func retroRate(_ width: CGFloat, tick: Int?) -> some View {
+    let cell: CGFloat = 2
+    let gap: CGFloat = 4
     let pitch = cell + gap
     let count = max(Int((width + gap) / pitch), 2)
     let lo = min(fraction, start)
     let hi = max(fraction, start)
     let usual = Int((start * Double(count - 1)).rounded())
     let x = width * fraction
+    let phase = tick ?? 0
     return ZStack(alignment: .leading) {
       HStack(spacing: gap) {
         ForEach(0..<count, id: \.self) { i in
           let centre = (Double(i) + 0.5) / Double(count)
-          let lit = rate ? (i == usual || (centre >= lo && centre <= hi)) : (centre > lo && centre < hi)
-          // The peak above the value after a move, half lit, falling back a cell a tick.
-          let above = Int((hi * Double(count)).rounded())
-          let peaked = !lit && !rate && i >= above && i < above + peak
+          let lit = i == usual || (centre >= lo && centre <= hi)
+          let height: CGFloat = i == usual ? 16 : (abs(i - usual - (lit ? phase : 0)) % 4 == 0 ? 10 : 5)
           Rectangle()
-            .fill(lit ? retroColour(i, of: count) : peaked ? retroColour(i, of: count).opacity(0.45) : theme.hairline)
-            .frame(width: cell, height: retroHeight(i, usual: usual, tick: lit ? tick : nil))
+            .fill(lit ? theme.primary : theme.hairline)
+            .frame(width: cell, height: height)
         }
       }
       .frame(height: 22, alignment: .center)
-      if !rate, let stops {
-        ForEach(0..<stops, id: \.self) { i in
-          Rectangle().fill(theme.text)
-            .frame(width: 2, height: 2)
-            .offset(x: (width - 2) * CGFloat(i) / CGFloat(stops - 1), y: 10)
-        }
-      }
-      // The fader cap: a square block with a 1pt rule and a dark groove, on whole points.
       ZStack {
         Rectangle().fill(theme.surface)
         Rectangle().strokeBorder(theme.text, lineWidth: 1)
-        Rectangle().fill(rate ? theme.primary : theme.text).frame(width: 2, height: 10)
+        Rectangle().fill(theme.primary).frame(width: 2, height: 10)
       }
       .frame(width: 12, height: 20)
       .offset(x: min(max(((x - 6) / pitch).rounded() * pitch, 0), width - 12))
     }
   }
   private func retroColour(_ i: Int, of count: Int) -> Color {
-    switch purpose {
-    case .level: PixelSpectrum.colors[min(5, i * 6 / count)]
-    case .amount: theme.text
-    case .rate: theme.primary
-    }
-  }
-  /// Cell heights. While work runs, a level meter's lit cells swap heights each tick, so the
-  /// meter dances like a DJ's; an amount bar's lit cells step up one at a time.
-  private func retroHeight(_ i: Int, usual: Int, tick: Int? = nil) -> CGFloat {
-    if let tick, purpose == .amount { return i % 6 == tick % 6 ? 10 : 8 }
-    let phase = tick ?? 0
-    return switch purpose {
-    case .level: (i + phase) % 2 == 0 ? 10 : 6
-    case .amount: 8
-    case .rate: i == usual ? 16 : (abs(i - usual - phase) % 4 == 0 ? 10 : 5)
-    }
+    purpose == .level ? PixelSpectrum.colors[min(5, i * 6 / count)] : theme.text
   }
 }

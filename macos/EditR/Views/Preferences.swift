@@ -1236,42 +1236,7 @@ private struct SoloLevelsSection: View {
   var body: some View {
     Section {
       ForEach(Array(levels.stops.enumerated()), id: \.offset) { index, stop in
-        HStack(spacing: 10) {
-          Text(ChatLevels.word(for: index, of: levels.stops.count))
-            .editrFont(.caption).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
-          modelMenu(index, stop)
-          if !MixRCatalog.efforts(for: stop).isEmpty {
-            Picker("Effort", selection: Binding(get: { stop.effort }, set: { value in update { $0[index].effort = value } })) {
-              Text("Default").tag("")
-              ForEach(MixRCatalog.efforts(for: stop), id: \.self) { Text($0).tag($0) }
-            }
-            .labelsHidden().fixedSize()
-            .help("How hard \(stop.name) thinks at this stop")
-          }
-          Spacer(minLength: 0)
-          Button {
-            move(index, by: -1)
-          } label: {
-            Image(systemName: "chevron.up")
-          }
-          .buttonStyle(.borderless).disabled(index == 0)
-          .accessibilityLabel("Move \(stop.name) to a lower stop")
-          Button {
-            move(index, by: 1)
-          } label: {
-            Image(systemName: "chevron.down")
-          }
-          .buttonStyle(.borderless).disabled(index == levels.stops.count - 1)
-          .accessibilityLabel("Move \(stop.name) to a higher stop")
-          Button {
-            update { $0.remove(at: index) }
-          } label: {
-            Image(systemName: "minus.circle")
-          }
-          .buttonStyle(.borderless).disabled(levels.stops.count == 1)
-          .help("Remove this stop")
-          .accessibilityLabel("Remove \(stop.name)")
-        }
+        row(index, stop)
       }
       HStack {
         Button("Add a Stop", systemImage: "plus") {
@@ -1322,14 +1287,83 @@ private struct SoloLevelsSection: View {
     .fixedSize()
     .help("The model that answers at this stop")
   }
+  /// One stop: its word, its model, its effort on a slider, and a handle to drag it to another
+  /// place. Move Up and Move Down stay in the context menu and VoiceOver's actions.
+  private func row(_ index: Int, _ stop: MixRMember) -> some View {
+    let count = levels.stops.count
+    return HStack(spacing: 10) {
+      Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+        .frame(width: 16)
+        .help("Drag to put this stop somewhere else")
+        .accessibilityHidden(true)
+      Text(ChatLevels.word(for: index, of: count))
+        .editrFont(.caption).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
+      modelMenu(index, stop)
+        .frame(width: 170, alignment: .leading)
+      effortSlider(index, stop)
+      Spacer(minLength: 0)
+      Button {
+        update { $0.remove(at: index) }
+      } label: {
+        Image(systemName: "minus.circle")
+      }
+      .buttonStyle(.borderless).disabled(count == 1)
+      .help("Remove this stop")
+      .accessibilityLabel("Remove \(stop.name)")
+    }
+    .contentShape(Rectangle())
+    .draggable(String(index)) {
+      Text(stop.name).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+    }
+    .dropDestination(for: String.self) { items, _ in
+      guard let from = items.first.flatMap(Int.init), from != index, levels.stops.indices.contains(from) else { return false }
+      update { stops in stops.insert(stops.remove(at: from), at: index) }
+      return true
+    }
+    .contextMenu {
+      Button("Move Up") { move(index, by: -1) }.disabled(index == 0)
+      Button("Move Down") { move(index, by: 1) }.disabled(index == count - 1)
+    }
+    .accessibilityAction(named: "Move up") { if index > 0 { move(index, by: -1) } }
+    .accessibilityAction(named: "Move down") { if index < count - 1 { move(index, by: 1) } }
+  }
+
+  /// The stop's effort on a slider of the efforts its model offers. A stop left at the model's
+  /// default sits at medium until moved.
+  @ViewBuilder private func effortSlider(_ index: Int, _ stop: MixRMember) -> some View {
+    let efforts = MixRCatalog.efforts(for: stop)
+    if efforts.count > 1 {
+      let usual = efforts.firstIndex(of: "medium") ?? efforts.count / 2
+      HStack(spacing: 8) {
+        StyledSlider(
+          value: Binding(
+            get: { Double(efforts.firstIndex(of: stop.effort) ?? usual) },
+            set: { value in
+              let effort = efforts[min(max(Int(value.rounded()), 0), efforts.count - 1)]
+              if effort != stop.effort { update(animated: false) { $0[index].effort = effort } }
+            }),
+          range: 0...Double(efforts.count - 1), step: 1, label: "Effort for \(stop.name)",
+          valueLabel: stop.effort.isEmpty ? "Default" : stop.effort
+        )
+        .frame(width: 130)
+        .help("How hard \(stop.name) thinks at this stop")
+        Text(stop.effort.isEmpty ? "default" : stop.effort)
+          .editrFont(.callout).foregroundStyle(.secondary)
+          .frame(width: 56, alignment: .leading)
+      }
+    } else {
+      Text("No effort setting").editrFont(.caption).foregroundStyle(.tertiary)
+        .frame(width: 194, alignment: .leading)
+    }
+  }
   private func set(_ index: Int, _ member: MixRMember) { update { $0[index] = member } }
   private func move(_ index: Int, by offset: Int) {
     update { $0.swapAt(index, index + offset) }
   }
-  private func update(_ edit: (inout [MixRMember]) -> Void) {
+  private func update(animated: Bool = true, _ edit: (inout [MixRMember]) -> Void) {
     var stops = levels.stops
     edit(&stops)
-    withAnimation(reduced ? nil : theme.animation) { levels.set(stops) }
+    withAnimation(reduced || !animated ? nil : theme.animation) { levels.set(stops) }
   }
 }
 

@@ -1685,9 +1685,13 @@ struct SoloEffortSlider: View {
     HStack {
       Spacer(minLength: 0)
       Button { open.toggle() } label: {
-        HStack(spacing: 5) {
-          Text(model).foregroundStyle(theme.text)
-          Text(effortWord).foregroundStyle(.secondary).contentTransition(.interpolate)
+        // As wide as the widest stop, so the chip, and the popover anchored to it, stay put
+        // when the slider changes the model.
+        ZStack(alignment: .trailing) {
+          ForEach(0..<levels.stops.count, id: \.self) { stop in
+            chipText(model: levels.name(at: stop), effort: effortWord(stop)).hidden()
+          }
+          chipText(model: model, effort: room.soloLevel.map(effortWord) ?? "")
         }
         .editrFont(.callout).lineLimit(1)
         .padding(.horizontal, 12).padding(.vertical, 5)
@@ -1696,7 +1700,7 @@ struct SoloEffortSlider: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel("Model and effort: \(model), \(effortWord)")
+      .accessibilityLabel("Model and effort: \(model), \(room.soloLevel.map(effortWord) ?? "")")
       .help("Change the effort: each stop is a model and effort you choose in Settings › Chats")
       .popover(isPresented: $open, arrowEdge: .top) { panel }
     }
@@ -1708,37 +1712,57 @@ struct SoloEffortSlider: View {
   private var panel: some View {
     let stops = levels.stops
     let level = room.soloLevel
-    return VStack(spacing: 14) {
-      HStack(alignment: .top) {
-        Image(systemName: "bolt").foregroundStyle(.secondary).accessibilityHidden(true)
-        Spacer()
+    let retro = theme.style == .retro
+    return VStack(spacing: 12) {
+      ZStack {
+        HStack(alignment: .center) {
+          // EditR's own mark at the left, as hardware carries its maker's badge.
+          if retro {
+            PixelReader(unit: 1).accessibilityHidden(true)
+          } else {
+            Image(systemName: "gauge.with.dots.needle.67percent").foregroundStyle(.secondary).accessibilityHidden(true)
+          }
+          Spacer()
+          Button {
+            room.setSoloLevel(levels.startLevel)
+          } label: {
+            Label("Back to the usual stop", systemImage: "arrow.counterclockwise").labelStyle(.iconOnly)
+              .frame(width: 24, height: 24)
+              .overlay {
+                if retro { RoundedRectangle(cornerRadius: 3).strokeBorder(theme.hairline, lineWidth: 1) }
+              }
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain).foregroundStyle(.secondary)
+          .disabled(level == levels.startLevel)
+          .help("Back to the stop new chats start at")
+        }
         VStack(spacing: 2) {
-          Text(level.map { ChatLevels.word(for: $0, of: stops.count) } ?? "Custom")
-            .editrFont(.title3, weight: .semibold).foregroundStyle(theme.primary)
-            .contentTransition(.interpolate)
+          Group {
+            let word = level.map { ChatLevels.word(for: $0, of: stops.count) } ?? "Custom"
+            if retro {
+              Text(word.uppercased()).font(.custom(BundledFonts.mono, size: 20, relativeTo: .title3).weight(.bold))
+                .foregroundStyle(theme.text)
+            } else {
+              Text(word).editrFont(.title3, weight: .semibold).foregroundStyle(theme.primary)
+            }
+          }
+          .contentTransition(.identity)
           Button {
             open = false
             settingsPane = SettingsPane.chats.rawValue
             openSettings()
           } label: {
             HStack(spacing: 3) {
-              Text(detail(level)).contentTransition(.interpolate)
+              Text(detail(level))
               Image(systemName: "chevron.right").imageScale(.small)
             }
-            .editrFont(.callout).foregroundStyle(.secondary)
+            .editrFont(.callout).foregroundStyle(.secondary).lineLimit(1)
           }
           .buttonStyle(.plain)
           .help("Choose the model and effort for each stop in Settings › Chats")
         }
-        Spacer()
-        Button {
-          withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(levels.startLevel) }
-        } label: {
-          Label("Back to the usual stop", systemImage: "arrow.counterclockwise").labelStyle(.iconOnly)
-        }
-        .buttonStyle(.borderless).foregroundStyle(.secondary)
-        .disabled(level == levels.startLevel)
-        .help("Back to the stop new chats start at")
+        .padding(.horizontal, 30)
       }
       if stops.count > 1 {
         StyledSlider(
@@ -1747,10 +1771,12 @@ struct SoloEffortSlider: View {
             set: { value in
               let stop = levels.clamped(Int(value.rounded()))
               guard stop != room.soloLevel else { return }
-              withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(stop) }
+              // No animation around the change: only the slider moves, by its own rules.
+              room.setSoloLevel(stop)
             }),
           range: 0...Double(stops.count - 1), step: 1, label: "Effort",
           valueLabel: level.map { "\(ChatLevels.word(for: $0, of: stops.count)), \(detail($0))" } ?? "Not one of the stops",
+          marks: (0..<stops.count).map { ChatLevels.word(for: $0, of: stops.count) },
           active: room.live && !room.typing.isEmpty
         )
       } else {
@@ -1765,10 +1791,15 @@ struct SoloEffortSlider: View {
   private var model: String {
     room.soloLevel.map { levels.name(at: $0) } ?? room.soloMember?.name ?? "No AI"
   }
-  private var effortWord: String {
-    guard let level = room.soloLevel else { return "" }
+  private func effortWord(_ level: Int) -> String {
     let effort = levels.effort(at: level)
     return effort.isEmpty ? ChatLevels.word(for: level, of: levels.stops.count) : effort.capitalized
+  }
+  private func chipText(model: String, effort: String) -> some View {
+    HStack(spacing: 5) {
+      Text(model).foregroundStyle(theme.text)
+      Text(effort).foregroundStyle(.secondary)
+    }
   }
   /// The stop's model and its effort, such as "GPT-6.3 Astra · high".
   private func detail(_ level: Int?) -> String {
