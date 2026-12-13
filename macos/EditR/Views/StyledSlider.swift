@@ -315,7 +315,7 @@ struct StyledSlider: View {
   private func retroHeight(_ i: Int, usual: Int, tick: Int? = nil) -> CGFloat {
     if let tick, purpose == .amount { return i % 6 == tick % 6 ? 10 : 8 }
     let phase = tick ?? 0
-    switch purpose {
+    return switch purpose {
     case .level: (i + phase) % 2 == 0 ? 10 : 6
     case .amount: 8
     case .rate: i == usual ? 16 : (abs(i - usual - phase) % 4 == 0 ? 10 : 5)
