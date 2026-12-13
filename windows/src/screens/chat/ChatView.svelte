@@ -15,6 +15,7 @@
   import EffortSlider from "../../components/chat/EffortSlider.svelte";
   import MixRMark from "../../components/chat/MixRMark.svelte";
   import SaveChat from "../../components/chat/SaveChat.svelte";
+  import { brain } from "../../lib/brain.svelte";
   import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
   import Menu, { type MenuItem } from "../../components/Menu.svelte";
@@ -143,6 +144,7 @@
       <div class="title-line">
         <h1 class="t-title title">{title}</h1>
         <PermissionBadge />
+        <Button kind="subtle" icon="laptop" label="Computer Use" title="Computer Use for this chat" onclick={() => brain.openSettings("computer")} />
       </div>
       <div class="status t-callout secondary">
         {#if view.chat.onAir}<span class="on-air" aria-hidden="true"></span>{/if}

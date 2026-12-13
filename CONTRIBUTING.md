@@ -34,7 +34,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-windows.ps1
 
 `verify-windows.ps1` is `make verify` for Windows: Rust tests, fmt, Clippy with warnings as errors, the SQL resource tests, a release build, and the MCP and Atlas smoke tests against a frozen copy of `editr-engine.exe`, all in a temporary support folder. Then the app: `npm ci`, `svelte-check` with warnings as errors, the Vitest tests, fmt, Clippy and tests for `windows/src-tauri`, a release build without the installer, and a check that the engine beside the app is byte for byte the one tested. The app checks need Node.js 20 or newer. CI runs it on `windows-latest`.
 
-To include the two interactive Computer Use checks, use an unlocked Windows test desktop. They create temporary sample windows and never capture the desktop. From the repository root, run the following in a fresh PowerShell session. Without the opt-in variable, CI runs only the noninteractive checks for this feature.
+To include the interactive Computer Use checks and Direct stand-in tests, use an unlocked Windows test desktop. They create temporary sample windows, briefly register Ctrl+Alt+Esc and never capture the desktop. Use only the locally built fake_ai example for EDITR_TEST_DIRECT_FAKE. From the repository root, run the following in a fresh PowerShell session. Without the opt-in variable, CI runs only the noninteractive checks for this feature.
 
 ```powershell
 $base = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
@@ -42,7 +42,10 @@ $env:EDITR_SUPPORT_DIR = Join-Path $base 'support'
 $env:EDITR_HOOKS_HOME = Join-Path $base 'home'
 cargo build --manifest-path rust\Cargo.toml --locked -p editr-engine --bin editr-engine
 $env:EDITR_PREVIEW_TEST_ENGINE = (Resolve-Path rust\target\debug\editr-engine.exe).Path
+cargo build --manifest-path windows\src-tauri\Cargo.toml --locked --example fake_ai
+$env:EDITR_TEST_DIRECT_FAKE = (Resolve-Path windows\src-tauri\target\debug\examples\fake_ai.exe).Path
 cargo test --manifest-path windows\src-tauri\Cargo.toml --locked --lib computer:: -- --test-threads=1
+cargo test --manifest-path windows\src-tauri\Cargo.toml --locked --lib isolated_direct_turns
 ```
 
 To work on the app, run it against a throwaway support folder so it never touches your own memories:

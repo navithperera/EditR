@@ -1,5 +1,8 @@
 //! One approved window, one local preview. No desktop or input fallback.
 mod capture;
+pub(crate) mod direct;
+mod guard;
+mod trail;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use capture::Target;

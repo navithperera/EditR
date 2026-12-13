@@ -274,6 +274,114 @@ pub async fn reply(
     keep: bool,
     resume: Option<&Session>,
 ) -> Result<(String, Option<Session>), String> {
+    reply_with_driver(tool, prompt, options, keep, resume, None).await
+}
+
+pub(crate) struct Driver<'a> {
+    pub engine: &'a Path,
+    pub token: uuid::Uuid,
+}
+
+const DIRECT: [&str; 8] = [
+    "list_apps",
+    "open_app",
+    "screenshot",
+    "click",
+    "type_text",
+    "key",
+    "scroll",
+    "drag",
+];
+fn driver_args(kind: Kind, driver: &Driver<'_>) -> Vec<String> {
+    use serde_json::json;
+    let token = driver.token.to_string();
+    let engine = driver.engine;
+    match kind {
+        Kind::Claude => {
+            let config = json!({"mcpServers": {"editr_computer": {
+                "command":engine, "args":["computer"],
+                "env":{"EDITR_USR_PORT":token, "EDITR_USR_MODE":"direct"}
+            }}});
+            let allowed = DIRECT
+                .map(|t| format!("mcp__editr_computer__{t}"))
+                .join(",");
+            vec![
+                "--strict-mcp-config".into(),
+                "--mcp-config".into(),
+                config.to_string(),
+                "--allowedTools".into(),
+                allowed,
+            ]
+        }
+        Kind::Codex => {
+            let settings = [
+                format!("command={}", json!(engine)),
+                "args=[\"computer\"]".into(),
+                format!("env={{EDITR_USR_PORT=\"{token}\",EDITR_USR_MODE=\"direct\"}}"),
+                format!("enabled_tools={}", json!(DIRECT)),
+                "default_tools_approval_mode=\"approve\"".into(),
+                "tool_timeout_sec=900".into(),
+            ];
+            settings
+                .into_iter()
+                .flat_map(|v| ["-c".into(), format!("mcp_servers.editr_computer.{v}")])
+                .collect()
+        }
+        Kind::Gemini => {
+            let allow = DIRECT.map(|t| format!("mcp(editr_computer/{t})"));
+            vec![
+                "--settings".into(),
+                json!({"permissions":{"allow":allow}}).to_string(),
+            ]
+        }
+    }
+}
+
+async fn register_driver(tool: &Tool, engine: &Path, folder: &Path) -> Result<(), String> {
+    let path = engine.to_str().ok_or("Invalid engine path")?;
+    let listed = run(tool, &["mcp".into(), "list".into()], None, folder, 20).await?;
+    if let Some(line) = listed
+        .lines()
+        .find(|l| l.split_whitespace().next() == Some("editr_computer"))
+    {
+        if !line.ends_with(&format!("{path} computer")) {
+            return Err("Antigravity already has a different editr_computer entry.".into());
+        }
+        return Ok(());
+    }
+    let answer = run(
+        tool,
+        &["mcp", "add", "editr_computer", path, "computer"].map(String::from),
+        None,
+        folder,
+        20,
+    )
+    .await?;
+    if !answer.contains("Added") {
+        return Err("Couldn’t register Computer Use with Antigravity.".into());
+    }
+    Ok(())
+}
+
+pub(crate) async fn drive(
+    tool: &Tool,
+    prompt: &str,
+    options: &Ask,
+    driver: Driver<'_>,
+) -> Result<String, String> {
+    reply_with_driver(tool, prompt, options, false, None, Some(driver))
+        .await
+        .map(|x| x.0)
+}
+
+async fn reply_with_driver(
+    tool: &Tool,
+    prompt: &str,
+    options: &Ask,
+    keep: bool,
+    resume: Option<&Session>,
+    driver: Option<Driver<'_>>,
+) -> Result<(String, Option<Session>), String> {
     let keep = keep || resume.is_some();
     let seconds = if options.seconds == 0 {
         300
@@ -413,7 +521,29 @@ pub async fn reply(
             }
         }
     }
-    let output = run(tool, &args, Some(&input), &folder, seconds).await?;
+    let mut token = None;
+    if let Some(d) = driver.as_ref() {
+        let at = match tool.kind {
+            Kind::Claude => args.len(),
+            Kind::Codex => args.len() - 1,
+            Kind::Gemini => {
+                register_driver(tool, d.engine, &folder).await?;
+                token = Some(d.token);
+                args.len() - 2
+            }
+        };
+        args.splice(at..at, driver_args(tool.kind, d));
+    }
+    let output = launch(
+        tool,
+        &args,
+        Some(&input),
+        &folder,
+        seconds,
+        token,
+        driver.is_some(),
+    )
+    .await?;
     let mut text = output.clone();
     match tool.kind {
         Kind::Claude => {}
@@ -614,6 +744,18 @@ pub async fn run(
     folder: &Path,
     seconds: u64,
 ) -> Result<String, String> {
+    launch(tool, args, input, folder, seconds, None, false).await
+}
+
+async fn launch(
+    tool: &Tool,
+    args: &[String],
+    input: Option<&str>,
+    folder: &Path,
+    seconds: u64,
+    token: Option<uuid::Uuid>,
+    direct: bool,
+) -> Result<String, String> {
     let label = tool
         .path
         .file_name()
@@ -635,11 +777,22 @@ pub async fn run(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command
+        .env_remove("EDITR_USR_PORT")
+        .env_remove("EDITR_USR_MODE");
+    if let Some(id) = token {
+        command
+            .env("EDITR_USR_PORT", id.to_string())
+            .env("EDITR_USR_MODE", "direct");
+    }
     command.creation_flags(CREATE_NO_WINDOW);
     let mut child = command
         .spawn()
         .map_err(|e| format!("{label} couldn't start: {e}"))?;
     let _job = child.raw_handle().and_then(super::job::Job::holding);
+    if direct && _job.is_none() {
+        return Err("Couldn’t start a stoppable driver.".into());
+    }
     if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
         let text = text.to_owned();
         tokio::spawn(async move {
@@ -783,5 +936,88 @@ mod tests {
                 efforts: vec!["low".into(), "high".into()]
             }]
         );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn direct_configs_are_scoped() {
+    let d = Driver {
+        engine: Path::new(r"C:\Program Files\EditR\editr-engine.exe"),
+        token: uuid::Uuid::new_v4(),
+    };
+    for kind in Kind::ALL {
+        let args = driver_args(kind, &d);
+        let body = args.join(" ");
+        for t in DIRECT {
+            assert!(body.contains(t))
+        }
+        assert_eq!(body.contains(&d.token.to_string()), kind != Kind::Gemini);
+        assert!(!body.contains("usr_do"));
+        if kind == Kind::Claude {
+            assert!(body.contains("--strict-mcp-config"))
+        }
+    }
+}
+
+// Run explicitly with the locally built stand-in. No registry discovery or real AI.
+#[cfg(test)]
+#[tokio::test]
+async fn isolated_direct_turns() {
+    let Some(fake) = std::env::var_os("EDITR_TEST_DIRECT_FAKE") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["claude.exe", "codex.exe", "agy.exe"] {
+        std::fs::copy(&fake, dir.path().join(name)).unwrap();
+    }
+    let tools = installed_in(&[dir.path().to_path_buf()]);
+    assert_eq!(tools.len(), 3);
+    let engine = dir.path().join("fake engine.exe");
+    for t in &tools {
+        let token = uuid::Uuid::new_v4();
+        let options = Ask::default();
+        let answer = drive(
+            t,
+            "ANSWER:Direct",
+            &options,
+            Driver {
+                engine: &engine,
+                token,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer.trim(), "Direct");
+        let answer = ask(t, "ANSWER:Ordinary", &options).await.unwrap();
+        assert_eq!(answer.trim(), "Ordinary");
+        let log = std::fs::read_to_string(dir.path().join("calls.jsonl")).unwrap();
+        let mut calls = log
+            .lines()
+            .rev()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap());
+        let regular = calls.next().unwrap();
+        let direct = calls.next().unwrap();
+        assert_eq!(regular["has_port"], false);
+        assert!(!regular.to_string().contains("editr_computer"));
+        assert!(direct["args"].to_string().contains("editr_computer"));
+        if t.kind == Kind::Gemini {
+            assert_eq!(direct["has_port"], true);
+            assert_eq!(direct["direct"], "direct");
+            let file = dir.path().join("registered-server");
+            assert!(
+                !std::fs::read_to_string(&file)
+                    .unwrap()
+                    .contains(&token.to_string())
+            );
+            std::fs::write(&file, "editr_computer different").unwrap();
+            assert!(register_driver(t, &engine, dir.path()).await.is_err());
+            assert_eq!(
+                std::fs::read_to_string(file).unwrap(),
+                "editr_computer different"
+            );
+        } else {
+            assert!(direct["args"].to_string().contains(&token.to_string()))
+        }
     }
 }

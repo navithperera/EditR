@@ -28,9 +28,9 @@ use windows::{
 
 // WGC reports physical pixels. Avoid virtualized window rectangles even on a
 // worker inherited from a DPI-unaware host, then restore the worker's context.
-struct Physical(DPI_AWARENESS_CONTEXT);
+pub(super) struct Physical(DPI_AWARENESS_CONTEXT);
 impl Physical {
-    fn enter() -> Option<Self> {
+    pub(super) fn enter() -> Option<Self> {
         let old =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         (!old.is_invalid()).then_some(Self(old))
@@ -44,9 +44,9 @@ impl Drop for Physical {
     }
 }
 
-struct Apartment;
+pub(super) struct Apartment;
 impl Apartment {
-    fn start() -> Result<Self> {
+    pub(super) fn start() -> Result<Self> {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
         Ok(Self)
     }
@@ -72,7 +72,7 @@ pub(super) fn capabilities() -> Result<(bool, bool)> {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Target {
     handle: isize,
-    pid: u32,
+    pub(super) pid: u32,
     thread: u32,
     left: i32,
     top: i32,
@@ -80,7 +80,7 @@ pub(super) struct Target {
     bottom: i32,
     dpi: u32,
     monitor: [i32; 4],
-    sample: bool,
+    pub(super) sample: bool,
 }
 impl Target {
     pub(super) fn description(&self, width: u32, height: u32) -> String {
@@ -91,11 +91,64 @@ impl Target {
             self.dpi
         )
     }
-    fn hwnd(&self) -> HWND {
+    pub(super) fn hwnd(&self) -> HWND {
         HWND(self.handle as _)
     }
     pub(super) fn valid(&self) -> bool {
         inspect(self.hwnd(), self.sample).as_ref() == Some(self)
+    }
+}
+
+// A window can outlive a desktop switch. Reject inaccessible or secure desktops
+// before capture as well as before dispatch, even if the HWND is still valid.
+fn default_desktop(thread: u32) -> bool {
+    use windows::Win32::System::StationsAndDesktops::*;
+    fn ordinary(d: HDESK) -> bool {
+        let mut name = [0u16; 128];
+        unsafe {
+            GetUserObjectInformationW(
+                HANDLE(d.0),
+                UOI_NAME,
+                Some(name.as_mut_ptr().cast()),
+                size_of_val(&name) as u32,
+                None,
+            )
+            .is_ok()
+                && String::from_utf16_lossy(
+                    &name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())],
+                )
+                .eq_ignore_ascii_case("Default")
+        }
+    }
+    unsafe {
+        let Ok(input) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
+        else {
+            return false;
+        };
+        let ok = ordinary(input);
+        let _ = CloseDesktop(input);
+        ok && GetThreadDesktop(thread).is_ok_and(ordinary)
+    }
+}
+
+fn unelevated(process: HANDLE) -> bool {
+    use windows::Win32::Security::*;
+    let mut token = HANDLE::default();
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut size = 0;
+    unsafe {
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&mut elevation as *mut TOKEN_ELEVATION).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        );
+        let _ = CloseHandle(token);
+        ok.is_ok() && elevation.TokenIsElevated == 0
     }
 }
 
@@ -119,6 +172,15 @@ fn inspect(hwnd: HWND, sample: bool) -> Option<Target> {
             if pid == std::process::id() || name != "Notepad" {
                 return None;
             }
+            // GetWindowDisplayAffinity only supports layered windows.
+            let layered = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0;
+            let mut affinity = 0;
+            if !default_desktop(thread)
+                || (layered && GetWindowDisplayAffinity(hwnd, &mut affinity).is_err())
+                || affinity != 0
+            {
+                return None;
+            }
             let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = [0u16; 1024];
             let mut size = buf.len() as u32;
@@ -128,7 +190,11 @@ fn inspect(hwnd: HWND, sample: bool) -> Option<Target> {
                 PWSTR(buf.as_mut_ptr()),
                 &mut size,
             );
+            let ordinary = unelevated(proc);
             let _ = CloseHandle(proc);
+            if !ordinary {
+                return None;
+            }
             ok.ok()?;
             let path = String::from_utf16_lossy(&buf[..size as usize]).to_ascii_lowercase();
             if !(path == r"c:\windows\system32\notepad.exe"
@@ -309,6 +375,7 @@ fn covered_sample_keeps_its_pixels_and_rejects_a_move() {
     }
     let _apartment = Apartment::start().unwrap();
     let _dpi = Physical::enter().unwrap();
+    assert!(default_desktop(unsafe { GetCurrentThreadId() }));
     let base = sample().unwrap();
     let target = inspect(base.0, true).unwrap();
     let (_, w, h, first) = take(Some(target.clone())).unwrap();

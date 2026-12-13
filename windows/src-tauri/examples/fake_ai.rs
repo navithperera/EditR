@@ -56,10 +56,24 @@ fn main() {
         log,
         "{}",
         json!({"kind": kind, "args": args, "stdin": stdin, "cwd": cwd, "cwd_entries": entries,
+               "direct": std::env::var("EDITR_USR_MODE").ok(),
+               "has_port": std::env::var_os("EDITR_USR_PORT").is_some(),
                "explaining": std::env::var("EDITR_EXPLAINING").ok()})
     )
     .unwrap();
 
+    if kind == "agy" && args.first().is_some_and(|a| a == "mcp") {
+        let file = dir.join("registered-server");
+        match args.get(1).map(String::as_str) {
+            Some("list") => print!("{}", std::fs::read_to_string(file).unwrap_or_default()),
+            Some("add") => {
+                std::fs::write(file, args[2..].join(" ")).unwrap();
+                println!("Added");
+            }
+            _ => std::process::exit(2),
+        }
+        return;
+    }
     if kind == "codex" && args.first().map(String::as_str) == Some("debug") {
         println!(
             "{}",

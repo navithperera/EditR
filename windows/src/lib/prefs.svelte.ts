@@ -15,6 +15,8 @@ export const defaults = {
   bloomInterfaceFont: "",
   retroInterfaceFont: "",
   homeTiles: false,
+  usrStopStyle: "both",
+  usrPointer: true,
   editorMode: "Edit" as "Edit" | "Split" | "Preview",
   editorFont: "Monospaced" as "Monospaced" | "System",
   editorSize: 14,

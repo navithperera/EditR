@@ -2,7 +2,9 @@
 import { mount } from "svelte";
 import "./app.css";
 import App from "./App.svelte";
+import DirectBubble from "./DirectBubble.svelte";
 import Panel from "./Panel.svelte";
 
 const target = document.getElementById("app")!;
-export default new URLSearchParams(location.search).has("panel") ? mount(Panel, { target }) : mount(App, { target });
+const query = new URLSearchParams(location.search);
+export default query.has("direct") ? mount(DirectBubble, { target }) : query.has("panel") ? mount(Panel, { target }) : mount(App, { target });

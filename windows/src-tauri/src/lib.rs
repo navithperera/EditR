@@ -570,6 +570,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(state)
         .manage(computer::Preview::default())
+        .manage(computer::direct::Direct::default())
         .manage(dictation::Dictation::default())
         .invoke_handler(tauri::generate_handler![
             engine,
@@ -577,6 +578,12 @@ pub fn run() {
             computer::computer_permissions,
             computer::computer_preview,
             computer::computer_stop,
+            computer::direct::direct_info,
+            computer::direct::direct_start,
+            computer::direct::direct_status,
+            computer::direct::direct_answer,
+            computer::direct::direct_stop,
+            computer::direct::direct_test_stop,
             fonts::interface_fonts,
             fonts::add_font,
             fonts::font_data,
@@ -787,8 +794,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| match (window.label(), event) {
             // Windows' mode changed: the taskbar may have gone light or dark.
+            ("direct", WindowEvent::CloseRequested { .. }) => {
+                window.state::<computer::direct::Direct>().stop()
+            }
             ("main", WindowEvent::ThemeChanged(_)) => tray_icon(window.app_handle()),
             ("main", WindowEvent::CloseRequested { api, .. }) => {
+                window.state::<computer::direct::Direct>().close();
                 window.state::<computer::Preview>().stop();
                 // The tray panel is a hidden window, so closing the main window alone wouldn't end
                 // EditR: either keep running in the tray, or quit outright.

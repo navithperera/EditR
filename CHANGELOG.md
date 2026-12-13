@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows adds a first Direct mode for one open Notepad window. From Chat, open Computer Use, choose a driver and review what it will see. You can allow pointer actions once or for the chat. Typing and destructive edits ask again. Ctrl+Alt+Esc stops the turn. Try Test Stop Without an AI before sharing a window.
+
 - On Windows, Settings › Computer Use lets you preview a sample or one Notepad window after you approve a single screenshot. The image stays on this PC and clears when you leave the pane. No AI receives it. Clicking and typing are unavailable.
 
 - On Windows, pick an interface font for each style in Settings › General. Add a TrueType or OpenType font just for EditR, or choose Style default to reset it. The editor keeps its own font and size.

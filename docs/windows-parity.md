@@ -252,12 +252,19 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 
 ### Computer Use · C1
 
-- [x] Separate `editr-engine computer` server with just `screenshot`. The local preview starts a child with a one-use UUID on the same-user pipe. Changing rooms, cancelling, disconnecting or timing out ends the request. There is no driver or input role yet. Ordinary memory MCP keeps its 14 tools.
+- [x] Separate `editr-engine computer` server with just `screenshot` for preview sessions. The local preview starts a child with a one-use UUID on the same-user pipe. Changing rooms, cancelling, disconnecting or timing out ends the request. Preview sessions cannot drive or send input. Ordinary memory MCP keeps its 14 tools.
 - [x] **≠** Windows Graphics Capture targets one window. No desktop capture or desktop crop. A generated 420 × 180 sample produced identical JPEGs with and without an overlapping black window. Moving and resizing invalidated the original selection. Tests cover request and encoded reply limits, stale IDs and negative screen origins.
 - [x] Settings › Computer Use shows capture and UI Automation availability and asks before capture. Verified the sample prompt in the Windows app. The automated local MCP round trip returned a JPEG.
 - [x] Allow Once displayed only the Kingfisher sample at 420 × 180 physical pixels, 280 × 120 logical pixels and 144 DPI. Clear removed the image and dimensions.
 - [~] Local preview in Settings. **≠** Only the generated sample or one eligible Notepad window is selectable. Check Notepad with disposable content, denied access and multiple physical displays separately.
-- [ ] Chat drivers, additional approved apps, input, stop shortcut and action approvals follow in later phases.
+### Computer Use · C2
+
+- [x] Separate Direct tool list and one-turn settings for Claude Code, Codex and Gemini. The preview retains just `screenshot`. Checked expired MCP sessions and temporary stand-ins for all three drivers, including preserving a conflicting Antigravity registration. **≠** Registration uses the installed CLI only when starting a Gemini turn.
+- [~] Choose an eligible seat in the current chat. Share a window for a task, then review pointer or keyboard requests in the top window. The orange marker shows the requested location on the approval preview. **≠** The Windows allowlist currently covers only one open Notepad window. List and Open expose and activate that window. Other apps, including terminals and code editors, remain inaccessible. Launching arbitrary programs is blocked.
+- [~] Windows UI Automation checks the control and foreground window before and after approval. Pointer clicks, scroll, drag, Unicode typing and a limited set of editing keys use SendInput. Text, deletion, undo, redo, Enter, drag and non-left clicks always ask again. Paste, external submission and payment controls are unavailable. Live AI usage and input into real documents remain untested.
+- [x] Exclusive Ctrl+Alt+Esc registration and release, four stop displays, last-input clock changes, 500 cancelled approval cases, stale IDs, 1,000 rounds of malformed coordinates and a 256 KiB bounded event log. Only fixed events, timestamps, process and run IDs, elapsed time and working set enter the log.
+- [x] In Direct Lab, the chat shortcut opened Computer Use with the first eligible seat selected. Selecting a second stand-in changed the driver. Test Stop Without an AI hid EditR, showed the Stop window, and Ctrl+Alt+Esc returned to Settings with a Start and Stopped entry in the log.
+- [~] Verify on additional displays, with real CLI versions, physical takeover during input and full tray/quit scenarios. Broader app permissions, a travelling pointer and look-only windows are outstanding.
 
 ## 19. Permission requests
 

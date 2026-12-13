@@ -2,10 +2,52 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { message } from "../../lib/bridge";
-  import { stillCurrent, type Permissions, type Preview } from "../../lib/computer";
+  import { prefs } from "../../lib/prefs.svelte";
+  import { revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { chooseDriver, stopStyles, type DirectInfo, stillCurrent, type Permissions, type Preview } from "../../lib/computer";
   import Button from "../../components/Button.svelte";
   import Dialog from "../../components/Dialog.svelte";
   import Activity from "../../components/Activity.svelte";
+
+  let direct = $state<DirectInfo>();
+  let selected = $state("");
+  let task = $state("");
+  let consent = $state(false);
+  let running = $state(false);
+  let report = $state("");
+  const driver = $derived(direct && chooseDriver(direct, selected));
+
+  async function testStop() {
+    clear();
+    running = true;
+    try {
+      report = await invoke<string>("direct_test_stop", { style: prefs.values.usrStopStyle });
+    } catch (error) {
+      report = message(error);
+    } finally {
+      running = false;
+      await refresh();
+    }
+  }
+
+  async function start() {
+    if (!driver || !direct || !info?.notepad || running || !consent) return;
+    consent = false;
+    clear();
+    running = true;
+    report = "";
+    try {
+      report = await invoke<string>("direct_start", { task: {
+        room: direct.room, driver: driver.name, prompt: task, approved: info.notepad,
+        style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
+      } });
+    } catch (error) {
+      report = message(error);
+    } finally {
+      running = false;
+      await refresh();
+    }
+  }
 
   let info = $state<Permissions>();
   let result = $state<Preview>();
@@ -30,7 +72,8 @@
     const id = generation;
     info = undefined;
     try {
-      const status = await check();
+      const [status, seats] = await Promise.all([check(), invoke<DirectInfo>("direct_info")]);
+      if (id === generation) direct = seats;
       if (id === generation) info = status;
     } catch (error) {
       if (id === generation) issue = message(error);
@@ -39,7 +82,10 @@
 
   onMount(() => {
     void refresh();
-    return clear;
+    return () => {
+      clear();
+      if (running) void invoke("direct_stop");
+    };
   });
 
   async function capture() {
@@ -86,9 +132,58 @@
   {:else if !issue}
     <div role="status"><Activity /> Checking Windows…</div>
   {/if}
-  <p class="secondary">Read only. EditR cannot click or type. Each preview stays in memory on this PC and isn’t sent to an AI.</p>
-  <Button disabled={busy} onclick={refresh}>Check Again</Button>
+  <p class="secondary">Local previews stay on this PC. Direct sends the approved Notepad window to your chosen AI and asks before input.</p>
+  <Button disabled={busy || running} onclick={refresh}>Check Again</Button>
 </div>
+
+<h2 class="t-headline">Direct</h2>
+<div class="card stack">
+  {#if direct && driver}
+    <label class="option"><span title={direct.title}>Driver · {direct.title || "Current chat"}</span>
+      <select class="field grow" value={driver.name} onchange={(e) => (selected = e.currentTarget.value)}>
+        {#each direct.drivers as seat (seat.name)}
+          <option value={seat.name}>{seat.name}</option>
+        {/each}
+      </select>
+    </label>
+    <textarea maxlength="2000" class="field" placeholder="What should the AI do in Notepad?" aria-label="Direct task" rows="3" bind:value={task}></textarea>
+  {:else}
+    <p>Add Claude Code, Codex or Gemini to the current chat, then choose Check Again.</p>
+  {/if}
+  <p class="secondary">
+    {info?.notepad ? "One Notepad window is available." : "Open one Notepad window and choose Check Again."}
+    Only its text area accepts input. Stop with Ctrl+Alt+Esc or move the mouse during a task.
+  </p>
+  <label class="option"><span>Stop display</span>
+    <select class="field grow" value={prefs.values.usrStopStyle} onchange={(e) => prefs.set("usrStopStyle", e.currentTarget.value)}>
+      {#each Object.entries(stopStyles) as [key, title] (key)}
+        <option value={key}>{title}</option>
+      {/each}
+    </select>
+  </label>
+  <label><input type="checkbox" checked={prefs.values.usrPointer} onchange={(e) => prefs.set("usrPointer", e.currentTarget.checked)} /> Show the driver pointer</label>
+  {#if running}
+    <Button onclick={() => void invoke("direct_stop")}>Stop</Button>
+  {:else}
+    <Button disabled={busy} onclick={testStop}>Test Stop Without an AI</Button>
+    <Button kind="primary" disabled={!info?.supported || !info.automation || !info.notepad || !driver || !task.trim() || busy} onclick={() => (consent = true)}>Review Task…</Button>
+  {/if}
+  {#if report}<p class="selectable" role="status">{report}</p>{/if}
+  {#if direct?.log}<Button onclick={() => direct?.log && void revealItemInDir(direct.log)}>Show ComputerUse.log</Button>{/if}
+</div>
+
+{#if consent && driver}
+  <Dialog label="Share Notepad for this task?" onclose={() => (consent = false)}>
+    <h2 class="t-title2">Share Notepad with {driver.name}?</h2>
+    <p>{task}</p>
+    <p>The task and screenshots, including tab names, go to this AI. Its normal usage charges may apply. Close sensitive documents first. EditR steps aside until the turn ends.</p>
+    {#if driver.kind === "gemini"}<p>Antigravity will register the EditR computer server. It stays inactive outside approved runs.</p>{/if}
+    {#snippet footer()}
+      <Button onclick={() => (consent = false)}>Cancel</Button>
+      <Button kind="primary" onclick={start}>Share and Start</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 
 <h2 class="t-headline">Preview one window</h2>
 <div class="card stack">
@@ -119,7 +214,20 @@
 {/if}
 
 <style>
-  h2 { margin: 20px 0 8px; }
+  .option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .option span {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .option select { min-width: 0; }
+  .card p { overflow-wrap: anywhere; }
+  h2 { margin: 14px 0 4px; }
   .card { padding: 16px; }
   p { margin: 0; }
   img { max-width: 100%; max-height: 320px; object-fit: contain; }
