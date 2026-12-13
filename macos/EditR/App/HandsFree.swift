@@ -9,6 +9,13 @@ import FoundationModels
 /// choices it asks for; all of them can be answered by voice or with a click.
 @MainActor final class HandsFree: ObservableObject {
   static let shared = HandsFree()
+  /// The project Go Live's sessions are saved in. Chats in it are listed in Settings ›
+  /// Computer Use › Go Live history instead of the chat list.
+  nonisolated static let historyProject = "Go Live"
+  /// A saved Go Live session: in Go Live's project, or a "Hands-free" chat saved before it had one.
+  nonisolated static func isHistory(_ chat: SavedChat) -> Bool {
+    chat.project == historyProject || (chat.project.isEmpty && chat.title == "Hands-free")
+  }
 
   @Published private(set) var on = false
   @Published var issue = ""
@@ -159,6 +166,8 @@ import FoundationModels
       return
     }
     if room.chatTitle.isEmpty { room.chatTitle = "Hands-free" }
+    // Go Live's sessions keep their own history, in Settings › Computer Use, not in the chat list.
+    if room.chatProject.isEmpty { room.chatProject = Self.historyProject }
     UsRSession.shared.backgroundOverride = Self.background
     room.computerUse = mode
     self.room = room

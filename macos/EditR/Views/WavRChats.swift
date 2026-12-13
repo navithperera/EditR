@@ -40,7 +40,11 @@ struct SavedChatContent: Decodable, Sendable {
   private var brain: Brain { Brain.shared }
 
   /// Project names in use, alphabetically.
-  var projects: [String] { Set(chats.map(\.project)).filter { !$0.isEmpty }.sorted() }
+  var projects: [String] { Set(chats.map(\.project)).filter { !$0.isEmpty && $0 != HandsFree.historyProject }.sorted() }
+  /// The chats in the chat list: every saved chat except Go Live's sessions.
+  var listed: [SavedChat] { chats.filter { !HandsFree.isHistory($0) } }
+  /// Go Live's saved sessions, newest first, for Settings › Computer Use.
+  var goLiveHistory: [SavedChat] { chats.filter(HandsFree.isHistory) }
 
   func reload() async {
     guard brain.vault != nil else {
@@ -289,29 +293,26 @@ struct ChatPrompts: ViewModifier {
   }
 }
 
-/// Saved chats in the WavR list, grouped by project.
+/// Saved chats in projects, a section for each, after the chat list's Recents.
 struct SavedChatList: View {
+  let chats: [SavedChat]
   @ObservedObject var library: WavRLibrary
   @ObservedObject var hub: ChatHub
   @State private var renamingProject: String?
   @State private var projectName = ""
   var body: some View {
-    let groups = Dictionary(grouping: library.chats, by: \.project)
-    let names = groups.keys.sorted { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }
-
-    ForEach(names, id: \.self) { name in
+    let groups = Dictionary(grouping: chats.filter { !$0.project.isEmpty }, by: \.project)
+    ForEach(groups.keys.sorted(), id: \.self) { name in
       Section {
         ForEach(groups[name] ?? []) { chat in
           ChatRow(chat: chat, library: library, hub: hub)
         }
       } header: {
-        Text(name.isEmpty ? "Chats" : name)
+        Label(name, systemImage: "folder")
           .contextMenu {
-            if !name.isEmpty {
-              Button("Rename Project…", systemImage: "pencil") {
-                projectName = name
-                renamingProject = name
-              }
+            Button("Rename Project…", systemImage: "pencil") {
+              projectName = name
+              renamingProject = name
             }
           }
       }
@@ -333,54 +334,64 @@ struct SavedChatList: View {
   }
 }
 
-private struct ChatRow: View {
+/// A chat in the list, as in Claude Code: its title on one line, when it last changed, and a
+/// mark while it's open or working. Hovering shows × to delete it, after asking.
+struct ChatRow: View {
   let chat: SavedChat
   @ObservedObject var library: WavRLibrary
   @ObservedObject var hub: ChatHub
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var renaming = false
   @State private var newTitle = ""
   @State private var newProject = false
   @State private var projectName = ""
   @State private var deleting = false
+  @State private var hovering = false
   var body: some View {
     let open = hub.items.first { $0.room.chatID == chat.id }
-    HStack(spacing: 6) {
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 5) {
-          if let open {
-            Image(systemName: open.mode.symbol)
-              .foregroundStyle(open.room.onAir ? Color.teal : Color.secondary).editrFont(.caption)
-              .symbolEffect(.variableColor.iterative, options: .repeating, isActive: open.busy)
-          }
-          Text(open?.title ?? chat.title).editrFont(.headline).lineLimit(2)
-        }
-        Text(
-          ([open?.busy == true ? "Working…" : nil, chat.participants.isEmpty ? nil : chat.participants.joined(separator: ", "), ChatDates.when(chat.updated)]
-            .compactMap { $0 }).joined(separator: " · ")
-        ).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
+    let selected = open != nil && open?.id == hub.shown?.id
+    HStack(spacing: 8) {
+      Image(systemName: open?.mode.symbol ?? "bubble.left")
+        .foregroundStyle(open?.room.onAir == true ? Color.teal : Color.secondary)
+        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: open?.busy == true && !reduced)
+        .frame(width: 18)
+        .opacity(open == nil ? 0.55 : 1)
+        .help(open.map { $0.mode.title + " · open" } ?? "Saved")
+      VStack(alignment: .leading, spacing: 1) {
+        Text(open?.title ?? chat.title).lineLimit(1).truncationMode(.tail)
+        Text(subtitle(open)).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
       Spacer(minLength: 0)
-      if let open {
-        Button {
-          hub.close(open)
-        } label: {
-          Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-        }
-        .buttonStyle(.borderless)
-        .help("Close this chat. It stays in the list, saved.")
+      Button {
+        deleting = true
+      } label: {
+        Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          .frame(width: 18, height: 18).contentShape(Rectangle())
       }
+      .buttonStyle(.borderless)
+      .opacity(hovering || selected ? 1 : 0)
+      .accessibilityLabel("Delete \(chat.title)")
+      .help("Delete this chat")
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, 3)
     .contentShape(Rectangle())
+    .onHover { hovering = $0 }
     // Any chat opens to carry on, as in Claude Code: no difference between new and saved.
     .onTapGesture { Task { await library.open(chat.id, in: hub) } }
     .tag(open?.id)
-    .help("Open this chat")
     .contextMenu {
+      if let open {
+        Button("Close", systemImage: "xmark.circle") { hub.close(open) }
+        Divider()
+      }
       ChatMenuItems(chat: chat, library: library, renaming: $renaming, newTitle: $newTitle,
         newProject: $newProject, projectName: $projectName, deleting: $deleting)
     }
     .modifier(ChatPrompts(chat: chat, library: library, renaming: $renaming, newTitle: $newTitle,
       newProject: $newProject, projectName: $projectName, deleting: $deleting))
+  }
+  private func subtitle(_ open: ChatHub.Item?) -> String {
+    if let open, open.busy { return open.council.running ? "Council working…" : "Writing…" }
+    return ChatDates.when(chat.updated)
   }
 }

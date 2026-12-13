@@ -567,6 +567,7 @@ private struct ComputerUseSettings: View {
       } footer: {
         Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
+      GoLiveHistory()
       Section {
         ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
           LookerRow(local: local)
@@ -1336,5 +1337,57 @@ private struct SoloLevelsSection: View {
     var stops = levels.stops
     edit(&stops)
     withAnimation(reduced ? nil : theme.animation) { levels.set(stops) }
+  }
+}
+
+/// Go Live's saved sessions, kept out of the chat list: open one to carry on in Chat, or delete it.
+private struct GoLiveHistory: View {
+  @ObservedObject private var library = Brain.shared.chats
+  @State private var deleting: SavedChat?
+  var body: some View {
+    Section {
+      if library.goLiveHistory.isEmpty {
+        Text("Sessions you start with Go Live show here.").editrFont(.caption).foregroundStyle(.secondary)
+      }
+      ForEach(library.goLiveHistory) { chat in
+        HStack(spacing: 10) {
+          VStack(alignment: .leading, spacing: 1) {
+            Text(chat.title).lineLimit(1)
+            Text(ChatDates.when(chat.updated) + (chat.posts > 0 ? " · \(chat.posts) messages" : ""))
+              .editrFont(.caption).foregroundStyle(.secondary)
+          }
+          Spacer()
+          Button("Open") {
+            Task {
+              Brain.shared.area = .chat
+              await library.open(chat.id, in: Brain.shared.chat)
+              NSApp.activate()
+            }
+          }
+          .help("Carry on with this session in Chat")
+          Button {
+            deleting = chat
+          } label: {
+            Image(systemName: "trash")
+          }
+          .buttonStyle(.borderless)
+          .accessibilityLabel("Delete \(chat.title)")
+          .help("Delete this session")
+        }
+      }
+    } header: {
+      Text("Go Live history")
+    } footer: {
+      Text("Go Live sessions are saved here instead of in your chat list.")
+    }
+    .task { await library.reload() }
+    .confirmationDialog(
+      "Delete \u{201C}\(deleting?.title ?? "")\u{201D}?",
+      isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
+    ) { chat in
+      Button("Move to Trash", role: .destructive) { Task { await library.change(["delete", "--id", chat.id]) } }
+    } message: { _ in
+      Text("The session's file goes to the Trash, where you can still recover it.")
+    }
   }
 }
