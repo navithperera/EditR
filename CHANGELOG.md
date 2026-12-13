@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.6
 
 - Solo's model and effort sit in a chip under the message box, as in Claude Code. Click it for the effort slider, which names the stop and its model and effort, with a button back to the usual stop. Android matches.
 
