@@ -46,7 +46,7 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
 
 /// The models and effort levels each kind of member offers.
 enum MixRCatalog {
-  static let claudeModels = [("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+  static let claudeModels = [("", "Default"), ("fable", "Fable 5.2"), ("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku 5.5")]
   static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
   /// Codex's list, read from Codex itself when MixR opens.
   nonisolated(unsafe) static var codexModels: [(slug: String, name: String, efforts: [String])] = []

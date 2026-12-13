@@ -275,7 +275,7 @@ import SwiftUI
     precondition(abs(OKLCH.hue(r: 1, g: 0, b: 0) - 29.2) < 1)
     for dark in [false, true] {
       for style in [EditRStyle.folio, .bloom, .retro] {
-        let theme = Theme(style: style, dark: dark, accentRGB: 0x288680)
+        let theme = Theme(style: style, dark: dark, accentRGB: 0x288680, bloomRGB: 0x288680)
         for c in [theme.canvas, theme.surface, theme.text, theme.primary, theme.onPrimary] {
           let (r, g, b) = rgb(c)
           precondition(!(r > 0.999 && g > 0.999 && b > 0.999) && !(r < 0.001 && g < 0.001 && b < 0.001), "\(style) uses pure black or white")
@@ -283,7 +283,7 @@ import SwiftUI
       }
     }
     // Bloom's primary follows the seed's hue.
-    let seeded = rgb(Theme(style: .bloom, accentRGB: 0x2060D0).primary)
+    let seeded = rgb(Theme(style: .bloom, bloomRGB: 0x2060D0).primary)
     precondition(seeded.2 > seeded.0, "a blue seed gives a blue primary")
     precondition(EditRStyle.allCases.map(\.title) == ["Native", "Folio", "Bloom", "Retro"])
 
@@ -1023,7 +1023,7 @@ import SwiftUI
     let goLive = HandsFree.choices(
       installed: [.claude], local: ["holo-3.1-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
     let goLiveModels = goLive.map(\.name)
-    precondition(goLiveModels.contains("Claude Opus") && goLiveModels.contains("Claude Fable") && goLiveModels.contains("Claude Haiku"))
+    precondition(goLiveModels.contains("Claude Opus 5.5") && goLiveModels.contains("Claude Fable 5.2") && goLiveModels.contains("Claude Haiku 5.5"))
     precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.local(.medium)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
     precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("holo-3.1-4b")) && !goLive.contains(.lmStudio("holo-3.1-0.8b")))
     // Fast or Medium alone work On-Device; a planner on this Mac works in Hybrid.

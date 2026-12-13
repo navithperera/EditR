@@ -59,6 +59,7 @@ struct WindowTheme: ViewModifier {
   private var fonts = FontChoices()
   @AppStorage("appearance") private var appearance = "System"
   @AppStorage("accentRGB") private var accent = systemAccent
+  @AppStorage("bloomRGB") private var bloom = systemAccent
   @AppStorage("style") private var style = EditRStyle.native.rawValue
   @AppStorage("folioSansHeadings") private var sansHeadings = false
   @Environment(\.colorScheme) private var scheme
@@ -68,7 +69,7 @@ struct WindowTheme: ViewModifier {
     let dark = appearance == "Midnight" || (appearance == "System" && scheme == .dark)
     let selected = EditRStyle(rawValue: style) ?? .native
     let theme = Theme(style: selected, dark: dark, sansHeadings: sansHeadings, accentRGB: accent,
-                      increasedContrast: contrast == .increased, customFont: fonts.selection(for: selected).wrappedValue)
+                      bloomRGB: bloom, increasedContrast: contrast == .increased, customFont: fonts.selection(for: selected).wrappedValue)
     return content
       .progressViewStyle(EditRProgressStyle())
       .environment(\.theme, theme)
@@ -81,9 +82,15 @@ struct WindowTheme: ViewModifier {
 }
 struct AppearanceControls: View {
   @AppStorage("appearance") private var appearance = "System"
-  @AppStorage("accentRGB") private var accent = systemAccent
+  @AppStorage("accentRGB") private var nativeAccent = systemAccent
+  @AppStorage("bloomRGB") private var bloomSeed = systemAccent
   @AppStorage("style") private var style = EditRStyle.native.rawValue
   @AppStorage("folioSansHeadings") private var sansHeadings = false
+  /// Bloom and Native each keep their own colour.
+  private var accent: Int {
+    get { style == EditRStyle.bloom.rawValue ? bloomSeed : nativeAccent }
+    nonmutating set { if style == EditRStyle.bloom.rawValue { bloomSeed = newValue } else { nativeAccent = newValue } }
+  }
   var body: some View {
     StylePreviews(selection: $style)
     Picker("Appearance", selection: $appearance) {
@@ -127,7 +134,7 @@ struct StylePreviews: View {
   var body: some View {
     HStack(spacing: 8) {
       ForEach(EditRStyle.allCases) { style in
-        let theme = Theme(style: style, dark: scheme == .dark, sansHeadings: current.sansHeadings, accentRGB: current.accentRGB, customFont: fonts.selection(for: style).wrappedValue)
+        let theme = Theme(style: style, dark: scheme == .dark, sansHeadings: current.sansHeadings, accentRGB: current.accentRGB, bloomRGB: current.bloomRGB, customFont: fonts.selection(for: style).wrappedValue)
         Button {
           selection = style.rawValue
         } label: {

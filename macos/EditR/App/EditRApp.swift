@@ -56,6 +56,11 @@ struct EditRApp: App {
     if UserDefaults.standard.string(forKey: "appearance") == "Dusk" {
       UserDefaults.standard.set("Midnight", forKey: "appearance")
     }
+    // Bloom shared Native's colour until 0.6.8; it starts from that colour and then goes its own way.
+    let defaults = UserDefaults.standard
+    if defaults.object(forKey: "bloomRGB") == nil, let shared = defaults.object(forKey: "accentRGB") {
+      defaults.set(shared, forKey: "bloomRGB")
+    }
   }
   var body: some Scene {
     Window("EditR", id: "main") { AnyView(VaultHome().environmentObject(Brain.shared).modifier(WindowTheme())) }

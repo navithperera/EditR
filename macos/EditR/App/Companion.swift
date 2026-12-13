@@ -899,9 +899,14 @@ import Security
     return [
       "style": JSON(defaults.string(forKey: "style") ?? "native"),
       "appearance": JSON(defaults.string(forKey: "appearance") ?? "System"),
-      "accent": defaults.object(forKey: "accentRGB") == nil ? .null : JSON(defaults.integer(forKey: "accentRGB")),
+      "accent": accentJSON(defaults),
       "sansHeadings": JSON(defaults.bool(forKey: "folioSansHeadings")),
     ]
+  }
+  /// The colour of the style in use: Bloom keeps its own, apart from Native's.
+  private func accentJSON(_ defaults: UserDefaults) -> JSON {
+    let key = defaults.string(forKey: "style") == "bloom" ? "bloomRGB" : "accentRGB"
+    return defaults.object(forKey: key) == nil ? .null : JSON(defaults.integer(forKey: key))
   }
 
   /// Check an answer signed by the phone's answer key (ECDSA P-256 with SHA-256, DER).

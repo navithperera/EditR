@@ -45,8 +45,10 @@ struct Theme: Equatable {
   var dark = false
   /// Folio headings in the sans-serif instead of the serif.
   var sansHeadings = false
-  /// The seed for Bloom's tones and Native's accent: an sRGB colour, or -1 for the Mac's accent.
+  /// Native's accent: an sRGB colour, or -1 for the Mac's accent.
   var accentRGB = -1
+  /// The seed for Bloom's tones, set apart from Native's accent: an sRGB colour, or -1 for the Mac's accent.
+  var bloomRGB = -1
   var increasedContrast = false
   var customFont = ""
 
@@ -282,11 +284,11 @@ struct Theme: Equatable {
   // MARK: Colour helpers
 
   private func hex(_ rgb: Int) -> Color { Color(atlasRGB: rgb) }
-  /// The seed's hue in degrees, from the chosen accent or the Mac's.
+  /// The seed's hue in degrees, from Bloom's chosen colour or the Mac's accent.
   var seedHue: Double {
-    let ns = accentRGB < 0
+    let ns = bloomRGB < 0
       ? (NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue)
-      : NSColor(Color(atlasRGB: accentRGB)).usingColorSpace(.sRGB) ?? .systemBlue
+      : NSColor(Color(atlasRGB: bloomRGB)).usingColorSpace(.sRGB) ?? .systemBlue
     return OKLCH.hue(r: ns.redComponent, g: ns.greenComponent, b: ns.blueComponent)
   }
   /// A Material tone from the seed: lightness 0 (black) to 100 (white).
