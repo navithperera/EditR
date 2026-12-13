@@ -1233,16 +1233,42 @@ private struct SoloLevelsSection: View {
   @ObservedObject private var mixr = Brain.shared.mixr
   @Environment(\.theme) private var theme
   @Environment(\.accessibilityReduceMotion) private var reduced
+  /// The stop being dragged, how far the pointer has moved it, and where it would land.
+  @State private var dragFrom: Int?
+  @State private var dragY: CGFloat = 0
+  @State private var dragTo = 0
+  private let rowHeight: CGFloat = 44
   var body: some View {
+    let full = levels.stops.count >= ChatLevels.maxLevels
     Section {
-      ForEach(Array(levels.stops.enumerated()), id: \.offset) { index, stop in
-        row(index, stop)
+      // One list drawn here rather than a row each, so a dragged stop follows the pointer and the
+      // others slide aside to show where it will land.
+      VStack(spacing: 0) {
+        ForEach(Array(levels.stops.enumerated()), id: \.offset) { index, stop in
+          row(index, stop)
+            .frame(height: rowHeight)
+            .background {
+              if dragFrom == index {
+                RoundedRectangle(cornerRadius: theme.controlRadius).fill(theme.surfaceHigh)
+                  .overlay(RoundedRectangle(cornerRadius: theme.controlRadius).strokeBorder(theme.hairline, lineWidth: 1))
+                  .padding(.horizontal, -6)
+              }
+            }
+            .overlay(alignment: .bottom) {
+              if index < levels.stops.count - 1 && dragFrom == nil { Divider() }
+            }
+            .offset(y: shift(index))
+            .zIndex(dragFrom == index ? 1 : 0)
+        }
       }
       HStack {
         Button("Add a Stop", systemImage: "plus") {
           update { $0.append($0.last ?? ChatLevels.fallback[0]) }
         }
-        .disabled(levels.stops.count >= ChatLevels.maxLevels)
+        .disabled(full)
+        // Greyed at the most stops the slider takes, and says why.
+        .foregroundStyle(full ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+        .help(full ? "The slider takes up to \(ChatLevels.maxLevels) stops" : "Add a stop at the top of the slider")
         Spacer()
         if levels.custom {
           Button("Use Defaults") { withAnimation(reduced ? nil : theme.animation) { levels.reset(tools: mixr.tools) } }
@@ -1292,8 +1318,35 @@ private struct SoloLevelsSection: View {
   private func row(_ index: Int, _ stop: MixRMember) -> some View {
     let count = levels.stops.count
     return HStack(spacing: 10) {
-      Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-        .frame(width: 16)
+      Image(systemName: "line.3.horizontal").foregroundStyle(dragFrom == index ? .secondary : .tertiary)
+        .frame(width: 16, height: rowHeight)
+        .contentShape(Rectangle())
+        .pointerStyle(dragFrom == index ? .grabActive : .grabIdle)
+        .gesture(
+          DragGesture(minimumDistance: 1)
+            .onChanged { drag in
+              if dragFrom == nil {
+                dragFrom = index
+                dragTo = index
+              }
+              dragY = drag.translation.height
+              let to = min(max(index + Int((dragY / rowHeight).rounded()), 0), count - 1)
+              if to != dragTo {
+                withAnimation(reduced ? nil : theme.animation) { dragTo = to }
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+              }
+            }
+            .onEnded { _ in
+              let (from, to) = (index, dragTo)
+              var still = Transaction()
+              still.disablesAnimations = true
+              withTransaction(still) {
+                if from != to { update(animated: false) { stops in stops.insert(stops.remove(at: from), at: to) } }
+                dragFrom = nil
+                dragY = 0
+              }
+            }
+        )
         .help("Drag to put this stop somewhere else")
         .accessibilityHidden(true)
       Text(ChatLevels.word(for: index, of: count))
@@ -1312,20 +1365,22 @@ private struct SoloLevelsSection: View {
       .accessibilityLabel("Remove \(stop.name)")
     }
     .contentShape(Rectangle())
-    .draggable(String(index)) {
-      Text(stop.name).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-    }
-    .dropDestination(for: String.self) { items, _ in
-      guard let from = items.first.flatMap(Int.init), from != index, levels.stops.indices.contains(from) else { return false }
-      update { stops in stops.insert(stops.remove(at: from), at: index) }
-      return true
-    }
     .contextMenu {
       Button("Move Up") { move(index, by: -1) }.disabled(index == 0)
       Button("Move Down") { move(index, by: 1) }.disabled(index == count - 1)
     }
     .accessibilityAction(named: "Move up") { if index > 0 { move(index, by: -1) } }
     .accessibilityAction(named: "Move down") { if index < count - 1 { move(index, by: 1) } }
+  }
+
+  /// How far a row sits from its place during a drag: the dragged stop follows the pointer, and
+  /// the stops it passes move a row the other way.
+  private func shift(_ index: Int) -> CGFloat {
+    guard let from = dragFrom else { return 0 }
+    if index == from { return dragY }
+    if from < dragTo, index > from, index <= dragTo { return -rowHeight }
+    if from > dragTo, index >= dragTo, index < from { return rowHeight }
+    return 0
   }
 
   /// The stop's effort on a slider of the efforts its model offers. A stop left at the model's

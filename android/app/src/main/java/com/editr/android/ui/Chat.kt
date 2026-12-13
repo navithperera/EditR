@@ -7,8 +7,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -50,6 +48,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -335,17 +335,19 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.width(44.dp))
-                    AnimatedContent(
-                        stop, label = "solo stop", modifier = Modifier.weight(1f),
-                        transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
-                    ) { s ->
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            T(s?.word ?: "Custom", TextKind.Headline, color = theme.primary, maxLines = 1)
-                            T(
-                                s?.let { it.name + if (it.effort.isBlank()) "" else " · ${it.effort}" } ?: chat.solo.ifBlank { "Not on the slider" },
-                                TextKind.Footnote, color = theme.secondaryText, maxLines = 1,
-                            )
+                    // The name changes in place: nothing slides as the stop changes.
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val word = stop?.word ?: "Custom"
+                        if (theme.style == Style.Retro) {
+                            T(word.uppercase(), color = theme.text, maxLines = 1,
+                                style = theme.mono.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                        } else {
+                            T(word, TextKind.Headline, color = theme.primary, maxLines = 1)
                         }
+                        T(
+                            stop?.let { it.name + if (it.effort.isBlank()) "" else " · ${it.effort}" } ?: chat.solo.ifBlank { "Not on the slider" },
+                            TextKind.Footnote, color = theme.secondaryText, maxLines = 1,
+                        )
                     }
                     if (chat.level != chat.levelStart && enabled) {
                         IconButton(Icons.Rounded.Refresh, "Back to the usual stop", theme.secondaryText) { choose(chat.levelStart) }
@@ -370,6 +372,7 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
                         label = "Effort", valueLabel = stop?.let { "${it.word}, ${it.name}" } ?: "Not on the slider",
                         range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
                         purpose = SliderPurpose.Level, active = chat.busy, modifier = Modifier.fillMaxWidth(),
+                        marks = chat.levels.map { it.word },
                     )
                 } else {
                     T("Add stops in Settings › Chats on your ${Computer.word} to switch models here.", TextKind.Footnote, color = theme.secondaryText)

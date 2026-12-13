@@ -50,6 +50,8 @@ struct StyledSlider: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.isEnabled) private var enabled
   @FocusState private var focused: Bool
+  /// The arrow keys have moved this slider since it took focus.
+  @State private var keyed = false
 
   var body: some View {
     HStack(spacing: 8) {
@@ -138,14 +140,11 @@ struct StyledSlider: View {
     .frame(height: height)
     .frame(minWidth: 80)
     .focusable()
+    .focusEffectDisabled()
     .focused($focused)
-    .onKeyPress(.leftArrow) { nudge(-1); return .handled }
-    .onKeyPress(.rightArrow) { nudge(1); return .handled }
-    .overlay {
-      if focused {
-        RoundedRectangle(cornerRadius: theme.controlRadius + 2).stroke(theme.primary.opacity(0.5), lineWidth: 2).padding(-3)
-      }
-    }
+    .onKeyPress(.leftArrow) { keyed = true; nudge(-1); return .handled }
+    .onKeyPress(.rightArrow) { keyed = true; nudge(1); return .handled }
+    .onChange(of: focused) { if !focused { keyed = false } }
     .opacity(enabled ? 1 : 0.45)
     .onChange(of: value) { flash() }
     .animation(reduced ? nil : theme.animation, value: pressing)
@@ -164,6 +163,16 @@ struct StyledSlider: View {
   }
 
   // MARK: Geometry
+
+  /// Keyboard focus shows as a ring around the handle alone, never a border around the slider,
+  /// and only for the keyboard: after an arrow key, or always with Full Keyboard Access.
+  private var ringed: Bool {
+    focused && (keyed || NSApplication.shared.isFullKeyboardAccessEnabled)
+  }
+  private func ring(_ radius: CGFloat) -> some View {
+    RoundedRectangle(cornerRadius: radius + 2).strokeBorder(theme.primary, lineWidth: 2).padding(-3)
+      .opacity(ringed ? 1 : 0)
+  }
 
   private var height: CGFloat {
     switch theme.style {
@@ -255,6 +264,7 @@ struct StyledSlider: View {
       }
       RoundedRectangle(cornerRadius: 1).fill(ink)
         .frame(width: 3, height: 16)
+        .overlay(ring(1))
         .offset(x: min(max(x - 1.5, 0), width - 3))
     }
   }
@@ -286,6 +296,7 @@ struct StyledSlider: View {
       Capsule().fill(theme.primary)
         .frame(width: pressing ? 3 : 5, height: 28)
         .padding(.horizontal, pressing ? 4 : 3).background(theme.canvas, in: Capsule())
+        .overlay(ring(6))
         .offset(x: min(max(x - 5.5, -3), width - 8))
     }
     .clipShape(Rectangle())
@@ -341,6 +352,7 @@ struct StyledSlider: View {
           .frame(width: 2, height: 9).offset(y: 4)
       }
       .frame(width: 14, height: 26)
+      .overlay(ring(2))
       .offset(x: min(max((x - 7).rounded(), 0), width - 14))
     }
   }
@@ -375,6 +387,7 @@ struct StyledSlider: View {
         Rectangle().fill(theme.primary).frame(width: 2, height: 10)
       }
       .frame(width: 12, height: 20)
+      .overlay(ring(0))
       .offset(x: min(max(((x - 6) / pitch).rounded() * pitch, 0), width - 12))
     }
   }

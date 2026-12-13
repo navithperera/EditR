@@ -3,7 +3,9 @@
 ## 0.6.6
 
 - **Solo's effort slider reads like a fader.** Its stops are named by effort, Min · Low · Med · High · Max, and the words sit under the slider. The lowest stop is no longer called Fast, which suggested a fast mode the model may not have. The popover and the chip under the message box keep their place when the slider changes the model, and only the slider moves.
-- **Settings › Chats: drag stops into order**, by the handle at the left of each row (Move Up and Move Down are in the right-click menu). Each stop's effort is a slider of the efforts its model offers, and the rows line up in columns.
+- **Settings › Chats: drag stops into order** by the handle at the left of each row. The stop follows the pointer and the others slide aside to show where it will land; Move Up and Move Down are in the right-click menu. Each stop's effort is a slider of the efforts its model offers, and the rows line up in columns. Add a Stop greys out at five, the most the slider takes.
+- **No border around sliders.** Keyboard focus shows as a ring around the handle alone, after an arrow key or with Full Keyboard Access on.
+- **Android matches:** Retro's tray-and-cap fader, the stops' words under Solo's slider, and a stop name that changes in place instead of sliding.
 
 - Solo's model and effort sit in a chip under the message box, as in Claude Code. Click it for the effort slider, which names the stop and its model and effort, with a button back to the usual stop. Android matches.
 

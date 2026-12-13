@@ -4,7 +4,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -53,9 +57,10 @@ enum class SliderPurpose { Level, Amount, Rate }
  * A slider drawn in the app's style. Native keeps Material's slider in the system colours.
  * Folio draws a ruler: a fine rule, ticks and a slim marker, rust only for strength and tempo.
  * Bloom draws Material's thick tonal track and pill handle, filling a rate from its centre.
- * Retro draws DJ hardware on the pixel grid: a spectrum level meter for effort (a small
- * landmark, as Design/RETRO.md allows), an ink bar of cells for amounts and a pitch scale for
- * rates, with a square cap that steps from cell to cell and never glides. TalkBack, snapping and
+ * Retro draws DJ hardware on the pixel grid: a recessed tray of cells lit in the spectrum for
+ * effort (a small landmark, as Design/RETRO.md allows) or in ink for amounts, under a dark fader
+ * cap, and a pitch scale for rates; the cap steps from cell to cell and never glides. [marks]
+ * names the stops under the track, such as MIN · LOW · MED · HIGH · MAX. TalkBack, snapping and
  * the end-of-drag callback are the same in every style.
  *
  * [steps] counts the stops between the ends, as Material's slider does.
@@ -75,10 +80,12 @@ fun StyledSlider(
     low: String? = null,
     high: String? = null,
     active: Boolean = false,
+    marks: List<String> = emptyList(),
     onValueChangeFinished: () -> Unit = {},
 ) {
     val theme = LocalTheme.current
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (low != null) {
             T(low, TextKind.Caption, color = theme.secondaryText, maxLines = 1)
             Spacer(Modifier.width(8.dp))
@@ -100,6 +107,29 @@ fun StyledSlider(
         if (high != null) {
             Spacer(Modifier.width(8.dp))
             T(high, TextKind.Caption, color = theme.secondaryText, maxLines = 1)
+        }
+    }
+    if (marks.isNotEmpty()) Scale(marks, if (steps > 0) ((value - range.start) / ((range.endInclusive - range.start) / (steps + 1))).roundToInt() else null)
+    }
+}
+
+/** The stops' words under the track: Retro's mono eyebrow with dots between, small captions otherwise. */
+@Composable
+private fun Scale(marks: List<String>, current: Int?) {
+    val theme = LocalTheme.current
+    val retro = theme.style == Style.Retro
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        marks.forEachIndexed { i, mark ->
+            if (i > 0) {
+                Spacer(Modifier.weight(1f))
+                if (retro) {
+                    T("·", TextKind.Caption, color = theme.secondaryText)
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            val colour = if (i == current) theme.text else theme.secondaryText
+            if (retro) T(mark.uppercase(), color = colour, maxLines = 1, style = theme.eyebrow)
+            else T(mark, TextKind.Caption, color = colour, maxLines = 1)
         }
     }
 }
@@ -161,21 +191,26 @@ private fun Drawn(
     }
     val handle by animateFloatAsState(if (pressing && !reduced) 3f else 5f, label = "handle")
     val start = if (purpose == SliderPurpose.Rate) fractionOf(origin ?: (range.start + span / 2)) else 0f
+    // Retro's cap stops at the ends of its tray, so its centre runs half a cap in from each end.
+    val insetDp = if (retro && purpose != SliderPurpose.Rate) 7f else 0f
     val stops = if (steps in 0..10 && steps + 2 <= 12 && (steps > 0 || purpose == SliderPurpose.Level)) steps + 2 else null
     Canvas(
         modifier
-            .height(44.dp)
+            .height(if (retro && purpose != SliderPurpose.Rate) 32.dp else 44.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .pointerInput(enabled, range, steps) {
                 if (!enabled) return@pointerInput
-                detectTapGestures { change(snap(range.start + it.x / size.width * span)); finish() }
+                val inset = insetDp * density
+                detectTapGestures { change(snap(range.start + (it.x - inset) / (size.width - inset * 2) * span)); finish() }
             }
             .pointerInput(enabled, range, steps) {
                 if (!enabled) return@pointerInput
+                val inset = insetDp * density
+                val at = { x: Float -> snap(range.start + (x - inset) / (size.width - inset * 2) * span) }
                 detectHorizontalDragGestures(
                     onDragStart = {
                         pressing = true
-                        change(snap(range.start + it.x / size.width * span))
+                        change(at(it.x))
                     },
                     onDragEnd = {
                         pressing = false
@@ -185,7 +220,7 @@ private fun Drawn(
                         pressing = false
                         finish()
                     },
-                ) { pointer, _ -> change(snap(range.start + pointer.position.x / size.width * span)) }
+                ) { pointer, _ -> change(at(pointer.position.x)) }
             }
             .semantics {
                 contentDescription = label
@@ -201,7 +236,8 @@ private fun Drawn(
         when (theme.style) {
             Style.Folio -> folio(theme, shown, start, purpose, stops)
             Style.Bloom -> bloom(theme, shown, start, purpose, stops, handle)
-            else -> retroFader(theme, shown, start, purpose, stops, peak, if (pulsing) tick else null)
+            else -> if (purpose == SliderPurpose.Rate) retroFader(theme, shown, start, purpose, stops, peak, if (pulsing) tick else null)
+                else retroMeter(theme, shown, purpose, steps > 0, peak, if (pulsing) tick else null)
         }
     }
 }
@@ -262,7 +298,55 @@ private fun DrawScope.bloom(theme: Theme, f: Float, start: Float, purpose: Slide
     drawRoundRect(theme.primary, Offset(hx, mid - hh / 2), Size(hw, hh), CornerRadius(hw / 2))
 }
 
-/** DJ hardware on the pixel grid: cells on whole pixels and a square cap that lands on a cell. */
+/**
+ * A recessed tray of square cells under a dark fader cap, as on the Mac. Effort lights the cells
+ * in the spectrum, amounts in ink. While work runs, a dim cell travels through the lit ones.
+ */
+private fun DrawScope.retroMeter(theme: Theme, f: Float, purpose: SliderPurpose, stepped: Boolean, peak: Int, tick: Int?) {
+    val px = { d: Int -> d.dp.toPx().roundToInt().toFloat() }
+    val w = size.width
+    val mid = (size.height / 2).roundToInt().toFloat()
+    val pad = px(3)
+    val cell = px(7)
+    val gap = px(2)
+    val pitch = cell + gap
+    val inner = maxOf(w - pad * 2, pitch)
+    val count = maxOf(((inner + gap) / pitch).toInt(), 2)
+    val lead = ((inner - (count * pitch - gap)) / 2).toInt() + pad
+    val centre = { i: Int -> lead + i * pitch + cell / 2 }
+    val inset = px(7)
+    var x = inset + (w - inset * 2) * f
+    if (!stepped) x = centre(((x - lead - cell / 2) / pitch).roundToInt().coerceIn(0, count - 1))
+    val lit = (0 until count).count { centre(it) <= x + 0.5f }
+    val crest = if (tick != null && lit > 1) tick % lit else -1
+    val tray = px(18)
+    val corner = CornerRadius(px(3))
+    drawRoundRect(theme.hairline.copy(alpha = 0.35f), Offset(0f, mid - tray / 2), Size(w, tray), corner)
+    drawRoundRect(theme.hairline, Offset(0.5f, mid - tray / 2 + 0.5f), Size(w - 1f, tray - 1f), corner, style = Stroke(1.dp.toPx()))
+    val ch = px(12)
+    for (i in 0 until count) {
+        val on = i < lit
+        val peaked = !on && i < lit + peak
+        val ink = if (purpose == SliderPurpose.Level) PixelSpectrum.colors[minOf(5, i * 6 / count)] else theme.text
+        val colour = when {
+            on -> ink.copy(alpha = if (i == crest) 0.5f else 1f)
+            peaked -> ink.copy(alpha = 0.45f)
+            else -> theme.hairline
+        }
+        drawRect(colour, Offset(lead + i * pitch, mid - ch / 2), Size(cell, ch))
+    }
+    // The fader cap: a dark block with a lit groove, standing proud of the tray.
+    val cw = px(14)
+    val capH = px(26)
+    val cx = (x - cw / 2).roundToInt().toFloat().coerceIn(0f, w - cw)
+    drawRoundRect(theme.text, Offset(cx, mid - capH / 2), Size(cw, capH), CornerRadius(px(2)))
+    drawRect(
+        if (purpose == SliderPurpose.Level) PixelSpectrum.colors[3] else theme.canvas,
+        Offset(cx + cw / 2 - px(1), mid - capH / 2 + px(4)), Size(px(2), px(9)),
+    )
+}
+
+/** A pitch scale on the pixel grid: thin lines and a square cap that lands on a line. */
 private fun DrawScope.retroFader(theme: Theme, f: Float, start: Float, purpose: SliderPurpose, stops: Int?, peak: Int, tick: Int?) {
     val rate = purpose == SliderPurpose.Rate
     val px = { d: Int -> d.dp.toPx().roundToInt().toFloat() }
