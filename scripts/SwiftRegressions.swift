@@ -875,7 +875,7 @@ import SwiftUI
     precondition(UsRMode.crew.hasDriver && UsRMode.crew.tools.contains("crew_start") && !UsRMode.crew.tools.contains("click"))
     precondition(AICommand.computerNote(.crew).contains("crew_wait"))
     let crew: [UsRCrewMember] = [.cloud(.haiku, count: 3), .local]
-    precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 1", "Claude Haiku 2", "Claude Haiku 3", "This Mac"])
+    precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 5.5 #1", "Claude Haiku 5.5 #2", "Claude Haiku 5.5 #3", "This Mac"])
     let gigabyte: UInt64 = 1 << 30
     // 16 GB free: everything fits. 3.5 GB free: 1.5 GB above the reserve, room for one of each.
     precondition(UsRCrewMember.fitted(crew, room: UsRCrewMember.room(for: crew, available: 16 * gigabyte, localLoaded: false)) == crew)
@@ -1020,6 +1020,12 @@ import SwiftUI
     precondition(HandsFree.choices(in: "Done. I opened:\n- Safari\n- Mail") == [])
     precondition(HandsFree.choices(in: "Which?\n- only one") == [])
     precondition(HandsFree.choice == .command(.haiku) && HandsFree.mode == .direct && !HandsFree.background)
+    // Claude's model names carry the version Claude Code reports, read from its model ids.
+    precondition(ClaudeVersions.parse("claude-opus-5-5")! == ("opus", "5.5") && ClaudeVersions.parse("claude-haiku-5-5-20261001")! == ("haiku", "5.5"))
+    precondition(ClaudeVersions.parse("claude-opus-6[1m]")! == ("opus", "6") && ClaudeVersions.parse("claude-3-5-sonnet-20241022") == nil)
+    precondition(ClaudeVersions.newer("5.10", than: "5.5") && !ClaudeVersions.newer("4.5", than: "5.5") && ClaudeVersions.newer("6", than: "5.5"))
+    precondition(ClaudeVersions.modelIDs(#"{"type":"system","subtype":"init","model":"claude-opus-5-5"}"# + "\n" + #"{"type":"result","modelUsage":{"claude-haiku-5-5":{}}}"#) == ["claude-opus-5-5", "claude-haiku-5-5"])
+    precondition(UsRSession.Hands(kind: .claude, model: "haiku", name: "Claude Haiku").name == "Claude Haiku 5.5" && UsRSession.Hands.haiku == .init(kind: .claude, model: "haiku", name: "old"))
     let goLive = HandsFree.choices(
       installed: [.claude], local: ["holo-3.1-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
     let goLiveModels = goLive.map(\.name)

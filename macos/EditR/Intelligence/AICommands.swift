@@ -194,6 +194,7 @@ enum AICommand {
     switch tool.kind {
     case .claude:
       text = try UsageLimits.claudeAnswer(output)
+      ClaudeVersions.learn(from: output)
       if let reading = UsageLimits.claudeReading(output) {
         await MainActor.run { UsageLimits.shared.record(reading, for: .claude) }
       }

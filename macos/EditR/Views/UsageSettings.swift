@@ -113,6 +113,7 @@ struct UsageSettings: View {
         ["-p", "--tools", "", "--no-session-persistence", "--model", "haiku", "--output-format", "stream-json", "--verbose",
          "--", "Reply with just: ok"],
         in: folder, seconds: 60)
+      ClaudeVersions.learn(from: output)
       if let reading = UsageLimits.claudeReading(output) {
         limits.record(reading, for: .claude)
       } else {

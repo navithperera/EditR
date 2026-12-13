@@ -8,7 +8,7 @@
 - **Dictation as in Claude Code:** the outline microphone, and while it listens, a small meter of bars that follow your voice. Click it to stop.
 - **Settings › Usage** shows, in bars drawn in the window's style, each AI's plan and how much of its limits is used, with when each resets: Claude's and ChatGPT's 5-hour and weekly limits, and Antigravity's weekly one. Codex and Antigravity are asked directly, which runs no model and uses none of the limit; Codex also reports which plan you're on. Claude Code reports its use whenever it answers in EditR, and Check Now asks on demand with a one-word reply from its smallest model. All count your use anywhere, not just in EditR.
 - **Bloom and Native keep their own colours.** Choosing Bloom's seed colour no longer changes Native's accent, and the other way round. Bloom starts from the colour you had.
-- Claude models show their version: Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5.
+- Claude models show their version, such as Opus 5.5 and Haiku 5.5, in chats and in Computer Use. EditR reads it from Claude Code's replies, so the names follow when Claude Code moves to a newer model. Crew workers are numbered with # (Claude Haiku 5.5 #2).
 - Nothing new moves on an idle page or under Reduce Motion, and the marks redraw only while working or live.
 
 ## 0.6.7

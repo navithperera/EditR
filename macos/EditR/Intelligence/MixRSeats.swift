@@ -46,7 +46,10 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
 
 /// The models and effort levels each kind of member offers.
 enum MixRCatalog {
-  static let claudeModels = [("", "Default"), ("fable", "Fable 5.2"), ("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku 5.5")]
+  /// Named with the version Claude Code last reported for each, so they follow its newest models.
+  static var claudeModels: [(String, String)] {
+    [("", "Default")] + ClaudeVersions.families.map { ($0, ClaudeVersions.title($0)) }
+  }
   static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
   /// Codex's list, read from Codex itself when MixR opens.
   nonisolated(unsafe) static var codexModels: [(slug: String, name: String, efforts: [String])] = []
@@ -324,4 +327,71 @@ struct LMStudioSeat: MixRSeat {
 extension Array {
   /// nil for an empty array, so `??` can supply a fallback.
   var nilIfEmpty: Self? { isEmpty ? nil : self }
+}
+
+/// The version behind each of Claude Code's model names. EditR asks for "opus" or "haiku", which
+/// Claude Code takes to its newest model of that name; its replies say which model that was, such
+/// as claude-opus-5-5, and the version is kept from there. The fallbacks name the models current
+/// when this was written, until Claude Code has answered once.
+enum ClaudeVersions {
+  nonisolated static let families = ["fable", "opus", "sonnet", "haiku"]
+  nonisolated static let fallback = ["fable": "5.2", "opus": "5.5", "sonnet": "5.5", "haiku": "5.5"]
+  nonisolated private static let key = "claudeModelVersions"
+
+  /// "Opus 5.5" for "opus"; anything else as given.
+  nonisolated static func title(_ family: String) -> String {
+    guard families.contains(family) else { return family }
+    let name = family.prefix(1).uppercased() + family.dropFirst()
+    let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    guard let version = saved[family] ?? fallback[family] else { return name }
+    return name + " " + version
+  }
+
+  /// The family and version in a model id: ("opus", "5.5") for claude-opus-5-5 or
+  /// claude-opus-5-5-20261001, ("opus", "5") for claude-opus-5. Older ids such as
+  /// claude-3-5-sonnet name the version first and aren't read.
+  nonisolated static func parse(_ id: String) -> (family: String, version: String)? {
+    let base = id.lowercased().split(separator: "[").first ?? ""
+    let parts = base.split(separator: "-").map(String.init)
+    guard parts.count >= 3, parts[0] == "claude", families.contains(parts[1]),
+      parts[2].count <= 2, Int(parts[2]) != nil
+    else { return nil }
+    var version = parts[2]
+    if parts.count > 3, parts[3].count <= 2, Int(parts[3]) != nil { version += "." + parts[3] }
+    return (parts[1], version)
+  }
+
+  /// Every model id in Claude Code's stream-json output: the one it started with, and any in its usage.
+  nonisolated static func modelIDs(_ jsonl: String) -> [String] {
+    var ids: [String] = []
+    for line in jsonl.split(separator: "\n") where line.contains("\"model") {
+      guard let data = line.data(using: .utf8),
+        let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { continue }
+      if event["type"] as? String == "system", let model = event["model"] as? String { ids.append(model) }
+      if let usage = event["modelUsage"] as? [String: Any] { ids += usage.keys.sorted() }
+    }
+    return ids
+  }
+
+  /// Keeps the newest version seen for each family.
+  nonisolated static func learn(from jsonl: String) {
+    let defaults = UserDefaults.standard
+    var saved = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    var changed = false
+    for case let (family, version)? in modelIDs(jsonl).map(parse) where newer(version, than: saved[family]) {
+      saved[family] = version
+      changed = true
+    }
+    if changed { defaults.set(saved, forKey: key) }
+  }
+
+  nonisolated static func newer(_ version: String, than old: String?) -> Bool {
+    guard let old else { return true }
+    let a = version.split(separator: ".").compactMap { Int($0) }, b = old.split(separator: ".").compactMap { Int($0) }
+    for i in 0..<max(a.count, b.count) where (i < a.count ? a[i] : 0) != (i < b.count ? b[i] : 0) {
+      return (i < a.count ? a[i] : 0) > (i < b.count ? b[i] : 0)
+    }
+    return false
+  }
 }

@@ -262,12 +262,13 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   static func save(_ crew: [UsRCrewMember]) {
     UserDefaults.standard.set(try? JSONEncoder().encode(crew), forKey: key)
   }
-  /// Names for each worker: "Claude Haiku 1", "Claude Haiku 2", "This Mac".
+  /// Names for each worker: "Claude Haiku 5.5 #1", "Claude Haiku 5.5 #2", "This Mac". A saved
+  /// crew is named with Claude's current versions, and "#" keeps the copy apart from the version.
   static func workers(_ crew: [UsRCrewMember]) -> [(name: String, member: UsRCrewMember)] {
     crew.flatMap { member in
       (1...max(1, member.count)).map { index in
-        let base = member.isLocal ? "This Mac" : member.name
-        return (member.count > 1 ? "\(base) \(index)" : base, member)
+        let base = member.isLocal ? "This Mac" : member.hands?.name ?? member.name
+        return (member.count > 1 ? "\(base) #\(index)" : base, member)
       }
     }
   }
@@ -370,7 +371,19 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     var kind: AICommand.Kind
     var model: String
     var name: String
-    static let haiku = Hands(kind: .claude, model: "haiku", name: "Claude Haiku")
+    /// Claude's models are named with the version Claude Code last reported, whatever name was saved.
+    init(kind: AICommand.Kind, model: String, name: String) {
+      self.kind = kind
+      self.model = model
+      self.name = kind == .claude && ClaudeVersions.families.contains(model) ? "Claude " + ClaudeVersions.title(model) : name
+    }
+    /// The same AI and model, even if its version was learned in between.
+    static func == (a: Hands, b: Hands) -> Bool { a.kind == b.kind && a.model == b.model }
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(kind)
+      hasher.combine(model)
+    }
+    static var haiku: Hands { Hands(kind: .claude, model: "haiku", name: "Claude Haiku") }
     /// Its effort for Computer Use, from Settings; empty for its default.
     var effort: String { UsREffort.get(kind.rawValue, model) }
   }
@@ -432,7 +445,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// The lane this task acts in: a crew worker's own, or the main one.
   private var lane: UsRLane { UsRLaneContext.lane ?? mainLane }
   private var laneName: String { UsRLaneContext.lane?.name ?? actor }
-  /// "Claude Haiku 2: " before a crew worker's steps.
+  /// "Claude Haiku 5.5 #2: " before a crew worker's steps.
   private var laneTag: String { UsRLaneContext.lane.map { $0.name + ": " } ?? "" }
 
   private(set) var mode: UsRMode = .off
