@@ -179,8 +179,12 @@ import SwiftUI
     precondition((try? UsageLimits.claudeAnswer(stream)) == "ok")
     precondition((try? UsageLimits.claudeAnswer(#"{"type":"result","is_error":true,"result":"Not logged in"}"#)) == nil)
     let codex = UsageLimits.codexReading(
-      #"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1797140268},"secondary":{"used_percent":31.0,"window_minutes":10080,"resets_at":1797662449}}}}"#,
+      Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1797140268},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1797662449},"planType":"plus"}}}"#.utf8),
       seen: .now)
+    precondition(codex?.plan == .chatgptPlus)
+    let agy = UsageLimits.antigravityReading(
+      #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.75,"reset_time":"2026-12-13T09:35:00Z"}]},{"name":"Claude Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.5}]}]}}}"#)
+    precondition(agy?.weekly?.used == 0.25 && agy?.fiveHour == nil && agy?.others["Claude Models · Weekly Limit"]?.used == 0.5)
     precondition(codex?.fiveHour?.used == 0.12 && codex?.weekly?.used == 0.31)
     precondition(AICommand.codexThread("{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n{\"type\":\"turn.started\"}") == "t-1")
     let gem = try AICommand.geminiAnswer(#"{"conversation_id":"c-1","status":"SUCCESS","response":"Hi"}"#)

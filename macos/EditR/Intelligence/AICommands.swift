@@ -198,7 +198,7 @@ enum AICommand {
         await MainActor.run { UsageLimits.shared.record(reading, for: .claude) }
       }
     case .codex:
-      await UsageLimits.shared.refreshCodex()
+      await UsageLimits.shared.refresh(tool)
       if keep, resume == nil { newID = codexThread(output) }
       if let saved = try? String(contentsOf: answerFile, encoding: .utf8),
         !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -208,6 +208,7 @@ enum AICommand {
         throw Failure("Codex didn't answer.")
       }
     case .gemini:
+      await UsageLimits.shared.refresh(tool)
       if keep {
         let answer = try geminiAnswer(output)
         text = answer.text

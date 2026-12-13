@@ -5,8 +5,8 @@ import SwiftUI
 struct UsageSettings: View {
   @ObservedObject private var limits = UsageLimits.shared
   @State private var tools: [AICommand.Tool]?
-  @State private var checking = false
-  @State private var issue = ""
+  @State private var checking: Set<AICommand.Kind> = []
+  @State private var issue: [AICommand.Kind: String] = [:]
 
   var body: some View {
     Form {
@@ -23,46 +23,62 @@ struct UsageSettings: View {
       }
       Section {
       } footer: {
-        Text("Plans with limits count your use over five hours and over a week, wherever you use them. Claude Code reports its use each time it answers in EditR. Codex's figures come from its own logs on this Mac, so they include Codex used elsewhere. Nothing here is sent anywhere.")
+        Text("Plans with limits count your use over five hours and over a week, wherever you use them. Codex and Antigravity are asked each time this page opens and after they answer, which uses none of your limit. Claude Code reports its use each time it answers in EditR. Nothing here is sent anywhere.")
       }
     }
     .task {
       let found = await Task.detached { AICommand.installed() }.value
       tools = found
-      await limits.refreshCodex()
+      await withTaskGroup(of: Void.self) { group in
+        for tool in found where tool.kind != .claude { group.addTask { await limits.refresh(tool) } }
+      }
     }
   }
 
   @ViewBuilder private func section(_ tool: AICommand.Tool) -> some View {
     let plan = limits.plan(tool.kind)
+    let reported = limits.readings[tool.kind]?.plan
     Section {
-      Picker("Plan", selection: Binding(get: { plan }, set: { limits.setPlan($0, for: tool.kind) })) {
+      Picker(selection: Binding(get: { plan }, set: { limits.setPlan($0, for: tool.kind) })) {
         ForEach(UsageLimits.Plan.choices(tool.kind)) { Text($0.title).tag($0) }
+      } label: {
+        Text("Plan")
+        if let reported, reported == plan { Text("As \(tool.name) reports it") }
       }
       if plan == .apiKey {
         Text("API keys are billed for what you use, with no 5-hour or weekly limits.")
           .editrFont(.callout).foregroundStyle(.secondary)
-      } else if tool.kind == .gemini {
-        Text("Gemini doesn't tell other apps how much of its limits you've used. Antigravity shows it in its own settings.")
-          .editrFont(.callout).foregroundStyle(.secondary)
       } else if let reading = limits.readings[tool.kind] {
         if let window = reading.fiveHour { meter("5-hour limit", window) }
         if let window = reading.weekly { meter("Weekly limit", window) }
+        ForEach(reading.others.keys.sorted(), id: \.self) { name in meter(name, reading.others[name]!) }
+        if tool.kind == .gemini && reading.fiveHour == nil {
+          Text("Antigravity counts a weekly limit only, shared by its models.").editrFont(.caption).foregroundStyle(.secondary)
+        }
         Text("Last reported \(reading.seen, format: .relative(presentation: .named)).")
           .editrFont(.caption).foregroundStyle(.secondary)
       } else {
         Text(tool.kind == .claude
           ? "Nothing reported yet. Claude Code reports its use the next time it answers in a chat, or check now."
-          : "Nothing reported yet. Codex reports its use the next time it answers, here or anywhere on this Mac.")
+          : "Nothing reported yet. Try Refresh, and make sure \(tool.name) is signed in.")
           .editrFont(.callout).foregroundStyle(.secondary)
       }
-      if tool.kind == .claude && plan != .apiKey {
+      if plan != .apiKey {
         HStack {
-          Button(checking ? "Checking…" : "Check Now") { Task { await check(tool) } }
-            .disabled(checking)
-            .help("Asks Claude Code's smallest model to say “ok”, which uses a sliver of your limit, to read the latest figures.")
-          if !issue.isEmpty { Text(issue).editrFont(.caption).foregroundStyle(.orange) }
-        }
+          if tool.kind == .claude {
+            Button(checking.contains(.claude) ? "Checking…" : "Check Now") { Task { await check(tool) } }
+              .help("Asks Claude Code's smallest model to say “ok”, which uses a sliver of your limit, to read the latest figures.")
+          } else {
+            Button(checking.contains(tool.kind) ? "Refreshing…" : "Refresh") {
+              Task {
+                checking.insert(tool.kind)
+                await limits.refresh(tool)
+                checking.remove(tool.kind)
+              }
+            }.help("Asks \(tool.name) for its limits. This runs no model and uses none of your limit.")
+          }
+          if let issue = issue[tool.kind], !issue.isEmpty { Text(issue).editrFont(.caption).foregroundStyle(.orange) }
+        }.disabled(checking.contains(tool.kind))
       }
     } header: {
       Text(tool.name)
@@ -77,7 +93,7 @@ struct UsageSettings: View {
         Text(window.used, format: .percent.precision(.fractionLength(0))).monospacedDigit()
           .foregroundStyle(window.used >= 0.9 ? .orange : .secondary)
       }
-      ProgressView(value: window.used).tint(window.used >= 0.9 ? .orange : nil)
+      UsageBar(used: window.used)
       if let resets = window.resets {
         Text(resets > .now ? "Resets \(resets, format: .relative(presentation: .named))" : "Has reset since")
           .editrFont(.caption).foregroundStyle(.secondary)
@@ -87,9 +103,9 @@ struct UsageSettings: View {
   }
 
   private func check(_ tool: AICommand.Tool) async {
-    checking = true
-    issue = ""
-    defer { checking = false }
+    checking.insert(.claude)
+    issue[.claude] = nil
+    defer { checking.remove(.claude) }
     let folder = FileManager.default.temporaryDirectory
     do {
       let output = try await AICommand.run(
@@ -100,10 +116,73 @@ struct UsageSettings: View {
       if let reading = UsageLimits.claudeReading(output) {
         limits.record(reading, for: .claude)
       } else {
-        issue = "Claude Code didn't report its limits. An API key has none."
+        issue[.claude] = "Claude Code didn't report its limits. An API key has none."
       }
     } catch {
-      issue = error.localizedDescription
+      issue[.claude] = error.localizedDescription
+    }
+  }
+}
+
+/// How much of a limit is used, drawn as the window's style draws its sliders, but still.
+/// Native is the system's bar. Retro is a tray of whole cells in ink, lit red near the limit.
+/// Folio is a ruler: a fine rule marked in quarters with a rust line to a slim marker. Bloom is
+/// Material's linear indicator: a thick rounded fill, a gap, the tonal rest, and a stop dot.
+struct UsageBar: View {
+  let used: Double
+  @Environment(\.theme) private var theme
+  private var near: Bool { used >= 0.9 }
+
+  var body: some View {
+    switch theme.style {
+    case .retro: GeometryReader { retro($0.size.width) }.frame(height: 14)
+    case .folio: GeometryReader { folio($0.size.width) }.frame(height: 12)
+    case .bloom: GeometryReader { bloom($0.size.width) }.frame(height: 8)
+    default: ProgressView(value: used).tint(near ? .orange : nil)
+    }
+  }
+
+  private func retro(_ width: CGFloat) -> some View {
+    let cell: CGFloat = 6, gap: CGFloat = 2, inset: CGFloat = 3
+    let count = max(1, Int((width - inset * 2 + gap) / (cell + gap)))
+    let lit = Int((used * Double(count)).rounded(.up))
+    return ZStack(alignment: .leading) {
+      RoundedRectangle(cornerRadius: 3).fill(theme.hairline.opacity(0.35))
+        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(theme.hairline, lineWidth: 1))
+      HStack(spacing: gap) {
+        ForEach(0..<count, id: \.self) { i in
+          Rectangle().fill(i < lit ? (near ? PixelSpectrum.colors[5] : theme.text) : theme.hairline)
+            .frame(width: cell, height: 8)
+        }
+      }.offset(x: inset)
+    }
+  }
+
+  private func folio(_ width: CGFloat) -> some View {
+    let x = width * used
+    let ink = near ? Color.orange : theme.primary
+    return ZStack(alignment: .leading) {
+      Rectangle().fill(theme.hairline).frame(height: 1)
+      ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { t in
+        Rectangle().fill(theme.secondaryText.opacity(0.6)).frame(width: 1, height: 4)
+          .offset(x: min(width * t, width - 1))
+      }
+      Rectangle().fill(ink).frame(width: x, height: 1.5)
+      RoundedRectangle(cornerRadius: 1).fill(ink).frame(width: 3, height: 12)
+        .offset(x: min(max(x - 1.5, 0), width - 3))
+    }
+  }
+
+  private func bloom(_ width: CGFloat) -> some View {
+    let x = width * used
+    let gap: CGFloat = used > 0.005 && used < 0.995 ? 4 : 0
+    let fill = near ? Color.orange : theme.primary
+    return ZStack(alignment: .leading) {
+      Capsule().fill(theme.primaryContainer)
+        .frame(width: max(width - x - gap, 0)).offset(x: x + gap)
+      if used > 0.005 { Capsule().fill(fill).frame(width: max(x, 8)) }
+      // Material's stop indicator, where the track ends.
+      Circle().fill(fill).frame(width: 4, height: 4).offset(x: width - 6)
     }
   }
 }

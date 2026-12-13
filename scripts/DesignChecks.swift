@@ -120,6 +120,21 @@ import SwiftUI
         try frame(after: 0.3).representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name))
       }
     }
+    // Usage bars: a quarter, two thirds, and near the limit.
+    mount(VStack(spacing: 14) {
+      UsageBar(used: 0.25)
+      UsageBar(used: 0.66)
+      UsageBar(used: 0.95)
+    }.padding(20), width: 320, height: 120)
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      defaults.set(dark ? "Midnight" : "Daylight", forKey: "appearance")
+      for style in EditRStyle.allCases {
+        defaults.set(style.rawValue, forKey: "style")
+        try frame(after: 0.3).representation(using: .png, properties: [:])!
+          .write(to: output.appendingPathComponent("usage-\(style.rawValue)-\(dark ? "dark" : "light").png"))
+      }
+    }
     // The voice controls and thinking marks: Live off and on, dictation idle, and thinking.
     mount(HStack(spacing: 18) {
       LiveMark(on: false)
