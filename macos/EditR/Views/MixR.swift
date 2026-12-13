@@ -96,18 +96,15 @@ struct EffortSlider: View {
         Spacer()
         Text(budget.summary).editrFont(.caption).foregroundStyle(.secondary).monospacedDigit()
       }
-      Slider(value: Binding(get: { budget.level }, set: {
-        budget.mode = .simple
-        budget.level = $0
-      }), in: 0...1) {
-        Text("Council effort")
-      } minimumValueLabel: {
-        Text("Quick").editrFont(.caption)
-      } maximumValueLabel: {
-        Text("Thorough").editrFont(.caption)
+      HStack(spacing: 8) {
+        // Drawn in the window's style, as Solo's slider is.
+        StyledSlider(
+          value: Binding(get: { budget.level }, set: {
+            budget.mode = .simple
+            budget.level = $0
+          }), range: 0...1, label: "Council effort", valueLabel: "\(budget.levelName), \(budget.summary)",
+          low: .init(title: "Quick"), high: .init(title: "Thorough"))
       }
-      .labelsHidden()
-      .accessibilityValue("\(budget.levelName), \(budget.summary)")
       .help("More effort allows more rounds, time and usage")
       .onChange(of: budget.levelName) {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -133,12 +130,14 @@ struct MixRMore: View {
           Stepper("\(budget.rounds) \(budget.rounds == 1 ? "round" : "rounds") of discussion", value: $budget.rounds, in: 1...12)
           Text("Each round: the lead drafts, then every member checks it.").editrFont(.caption).foregroundStyle(.secondary)
         case .time:
-          Slider(value: $budget.minutes, in: 1...30, step: 1) { Text("Time limit") }
+          StyledSlider(
+            value: $budget.minutes, range: 1...30, step: 1, purpose: .amount, label: "Time limit",
+            valueLabel: "\(Int(budget.minutes)) minutes")
           Text("Up to \(Int(budget.minutes)) minutes, then the lead wraps up.").editrFont(.caption).foregroundStyle(.secondary)
         case .usage:
-          Slider(
+          StyledSlider(
             value: Binding(get: { log10(Double(budget.tokens)) }, set: { budget.tokens = Int(pow(10, $0) / 1000) * 1000 }),
-            in: 4...6.3) { Text("Usage") }
+            range: 4...6.3, purpose: .amount, label: "Usage", valueLabel: "About \(budget.tokens / 1000)k tokens")
           Text("About \(budget.tokens / 1000)k tokens across all members, estimated from the text sent and received. AI apps don't report exact usage.")
             .editrFont(.caption).foregroundStyle(.secondary)
         }

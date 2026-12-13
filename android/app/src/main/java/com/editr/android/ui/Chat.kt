@@ -10,12 +10,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.editr.android.data.ChatSummary
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
@@ -345,7 +341,7 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
         }
         Spacer(Modifier.width(10.dp))
         if (count > 1) {
-            Slider(
+            StyledSlider(
                 value = dragging ?: (chat.level ?: 0).toFloat(),
                 onValueChange = { value ->
                     if (value.roundToInt() != (dragging ?: (chat.level ?: -1).toFloat()).roundToInt()) {
@@ -358,12 +354,10 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
                     if (level != null && level != chat.level) choose(level)
                     dragging = null
                 },
-                valueRange = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Effort: ${stop?.name ?: "not on the slider"}" },
-                colors = SliderDefaults.colors(
-                    thumbColor = theme.primary, activeTrackColor = theme.primary, inactiveTrackColor = theme.secondaryContainer,
-                    activeTickColor = theme.onPrimary.copy(alpha = 0.6f), inactiveTickColor = theme.secondaryText.copy(alpha = 0.5f),
-                ),
+                label = "Effort", valueLabel = stop?.let { "${it.name}, ${it.word}" } ?: "Not on the slider",
+                range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
+                purpose = SliderPurpose.Level, low = "Fast", high = "Max",
+                modifier = Modifier.weight(1f),
             )
         }
     }

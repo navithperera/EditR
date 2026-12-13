@@ -1695,7 +1695,7 @@ struct SoloEffortSlider: View {
       .frame(minWidth: 140, alignment: .leading)
       .accessibilityElement(children: .combine)
       if stops.count > 1 {
-        Slider(
+        StyledSlider(
           value: Binding(
             get: { Double(level ?? levels.startLevel) },
             set: { value in
@@ -1703,16 +1703,10 @@ struct SoloEffortSlider: View {
               guard stop != room.soloLevel else { return }
               withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(stop) }
             }),
-          in: 0...Double(stops.count - 1), step: 1
-        ) {
-          Text("Effort")
-        } minimumValueLabel: {
-          Text("Fast").editrFont(.caption)
-        } maximumValueLabel: {
-          Text("Max").editrFont(.caption)
-        }
-        .labelsHidden()
-        .accessibilityValue(level.map { "\(levels.name(at: $0)), \(ChatLevels.word(for: $0, of: stops.count))" } ?? "Not one of the stops")
+          range: 0...Double(stops.count - 1), step: 1, label: "Effort",
+          valueLabel: level.map { "\(levels.name(at: $0)), \(ChatLevels.word(for: $0, of: stops.count))" } ?? "Not one of the stops",
+          low: .init(title: "Fast"), high: .init(title: "Max")
+        )
         .help("Effort: each stop is a model you choose in Settings › Chats. The next message goes to it.")
         .onChange(of: room.soloLevel) {
           NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)

@@ -599,16 +599,11 @@ private struct ComputerUseSettings: View {
             Spacer()
             Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
           }
-          Slider(
-            value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), in: 0...4, step: 1
-          ) {
-            Text("Pace")
-          } minimumValueLabel: {
-            Label("Careful", systemImage: "tortoise").labelStyle(.iconOnly).help("Careful: one step at a time")
-          } maximumValueLabel: {
-            Label("Fast", systemImage: "hare").labelStyle(.iconOnly).help("Fast: the whole task at once")
-          }
-          .labelsHidden()
+          StyledSlider(
+            value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), range: 0...4, step: 1,
+            purpose: .rate, origin: Double(UsRPace.balanced.level), label: "Pace", valueLabel: UsRPace(paceLevel).title,
+            low: .init(title: "Careful: one step at a time", symbol: "tortoise"),
+            high: .init(title: "Fast: the whole task at once", symbol: "hare"))
           Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
         }
         LabeledContent {
@@ -807,14 +802,10 @@ private struct ReplyVoiceSection: View {
       VStack(alignment: .leading, spacing: 4) {
         HStack {
           Text("Speed")
-          Slider(value: $rate, in: 0.8...1.3, step: 0.05) {
-            Text("Speed")
-          } minimumValueLabel: {
-            Image(systemName: "tortoise").help("Slower")
-          } maximumValueLabel: {
-            Image(systemName: "hare").help("Faster")
-          }
-          .labelsHidden()
+          StyledSlider(
+            value: $rate, range: 0.8...1.3, step: 0.05, purpose: .rate, origin: 1, label: "Speed",
+            valueLabel: rate.formatted(.number.precision(.fractionLength(2))) + " times",
+            low: .init(title: "Slower", symbol: "tortoise"), high: .init(title: "Faster", symbol: "hare"))
           Text(rate.formatted(.number.precision(.fractionLength(2))) + "×").monospacedDigit().foregroundStyle(.secondary)
         }
       }
@@ -863,13 +854,10 @@ private struct AtlasSettings: View {
         titled("Keep Orbit spinning after a drag", "Let go mid-drag and the globe carries on turning, slowing to a stop. Grab it or click a memory to stop it.")
       }
       LabeledContent("Momentum") {
-        Slider(value: $momentum, in: 0.1...1) {
-          Text("Momentum")
-        } minimumValueLabel: {
-          Text("Light")
-        } maximumValueLabel: {
-          Text("Heavy")
-        }.labelsHidden()
+        StyledSlider(
+          value: $momentum, range: 0.1...1, purpose: .rate, origin: 0.5, label: "Momentum",
+          valueLabel: momentum < 0.4 ? "Light" : momentum > 0.7 ? "Heavy" : "Medium",
+          low: .init(title: "Light"), high: .init(title: "Heavy"))
       }
       .disabled(!momentumOn)
       .help("Light stops soon after you let go; Heavy glides on for longer.")

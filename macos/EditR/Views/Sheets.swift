@@ -129,9 +129,9 @@ struct BridgeView: View {
           }
         }
         HStack {
-          Text("Shorter").editrFont(.caption).foregroundStyle(.secondary)
-          Slider(value: $tokens, in: 200...6000, step: 100)
-          Text("Longer").editrFont(.caption).foregroundStyle(.secondary)
+          StyledSlider(
+            value: $tokens, range: 200...6000, step: 100, purpose: .amount, label: "Summary length",
+            valueLabel: "about \(Int(tokens) * 3 / 4) words", low: .init(title: "Shorter"), high: .init(title: "Longer"))
           Text("about \(Int(tokens) * 3 / 4) words").monospacedDigit().frame(width: 110, alignment: .trailing)
         }
         ScrollView {
