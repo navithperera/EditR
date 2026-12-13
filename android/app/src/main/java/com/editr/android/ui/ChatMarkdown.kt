@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -242,14 +244,16 @@ fun ChatMessageBody(text: String, color: Color, style: TextStyle) {
 @Composable
 private fun CodeBlock(block: ChatMarkdown.Block.Code) {
     val theme = LocalTheme.current
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius.coerceAtMost(10.dp)))
             .background(theme.surfaceHigh).border(if (theme.ruled) 1.dp else 0.dp, theme.hairline, RoundedCornerShape(theme.controlRadius.coerceAtMost(10.dp))),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(block.language.ifBlank { "code" }, Modifier.weight(1f), style = theme.eyebrow, color = theme.secondaryText)
-            IconButton(Icons.Rounded.ContentCopy, "Copy code", theme.secondaryText) { clipboard.setText(AnnotatedString(block.text)) }
+            IconButton(Icons.Rounded.ContentCopy, "Copy code", theme.secondaryText) {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Code", block.text))
+            }
         }
         Text(
             block.text, Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 10.dp),

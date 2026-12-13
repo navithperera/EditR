@@ -98,6 +98,12 @@ fun SettingsScreen() {
                 settings.appearance,
             ) { v -> update { it.copy(appearance = v) } }
         }
+        ESection("Home") {
+            EChoice(
+                listOf(Triple(true, "Tiles", "Counts in a grid of cards"), Triple(false, "List", "One row for each kind of memory")),
+                settings.homeTiles,
+            ) { v -> update { it.copy(homeTiles = v) } }
+        }
         ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Increase contrast makes secondary text and rules as strong as body text. Wallpaper colours are for Bloom on Android 12 and later.") {
             EToggle("Easy reach", "The controls you use most, near your thumb", settings.easyReach) { on -> update { it.copy(easyReach = on) } }
             Divider()

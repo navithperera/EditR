@@ -1173,8 +1173,9 @@ import SwiftUI
       return ("\(member.name) here", session ?? AICommand.Session(id: member.name, folder: folder))
     }
     soloRoom.newChat(members: [], saveHistory: false, onAir: false, solo: true)
-    precondition(soloRoom.solo && soloRoom.soloLevel == 0 && soloRoom.members.map(\.name) == ["Claude Haiku"])
+    precondition(soloRoom.solo && soloRoom.soloLevel == 0 && soloRoom.members.isEmpty)
     soloRoom.say("Hi")
+    precondition(soloRoom.members.map(\.name) == ["Claude Haiku"])
     await soloRoom.replying?.value
     precondition(soloRoom.posts.map(\.sender) == ["You", "Claude Haiku"])
     precondition(soloPrompts.last!.contains("AI assistant") && !soloPrompts.last!.contains("group chat"))

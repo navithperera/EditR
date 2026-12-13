@@ -260,16 +260,21 @@ import SwiftUI
   // MARK: Solo
 
   /// Go Solo, or back to every AI taking part. Going Solo keeps a chat's only AI; with none, the
-  /// slider's stop joins; with several, they step aside and come back when the chat leaves Solo.
+  /// slider's stop joins with the first message; with several, they step aside for the slider's
+  /// stop and come back when the chat leaves Solo.
   func setSolo(_ on: Bool) {
     guard on != solo else { return }
     soloSwap?.cancel()
     soloSwap = nil
     if on {
       solo = true
-      if members.count == 1 {
+      switch members.count {
+      case 0:
+        // The slider's AI joins with the first message, so an untouched chat starts nothing.
+        soloLevel = ChatLevels.shared.startLevel
+      case 1:
         soloLevel = ChatLevels.shared.level(of: members[0].engine)
-      } else {
+      default:
         groupMembers = members
         swapSolo(to: ChatLevels.shared.startLevel)
       }
@@ -306,7 +311,7 @@ import SwiftUI
       soloSwap = nil
       if let soloLevel { swapSolo(to: soloLevel) }
     }
-    // Gone Solo before the chat opened, or its AI left: the slider's stop answers.
+    // A new Solo chat, or one whose AI left: the slider's stop answers.
     if members.isEmpty { swapSolo(to: soloLevel ?? ChatLevels.shared.startLevel) }
   }
   /// The AI that answers in Solo: the stop's model, in place of whoever answered before. The

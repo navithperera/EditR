@@ -31,6 +31,17 @@ object PixelSpectrum {
     val colors = listOf(0xFFBE00, 0xFF9B00, 0xFF7900, 0xFF5229, 0xE93621, 0xC91825).map { Color(0xFF000000 or it.toLong()) }
 }
 
+/** The six spectrum steps side by side: a small landmark beside Retro's section titles. */
+@Composable
+fun PixelSpectrumBar(modifier: Modifier = Modifier) {
+    Canvas(modifier.clearAndSetSemantics { }) {
+        val step = size.width / PixelSpectrum.colors.size
+        PixelSpectrum.colors.forEachIndexed { i, color ->
+            drawRect(color, Offset(i * step, 0f), Size(step + 0.5f, size.height))
+        }
+    }
+}
+
 private fun rgb(value: Int) = Color(0xFF000000 or value.toLong())
 
 /** Whether the phone's animations are off (Developer options or Remove animations). */

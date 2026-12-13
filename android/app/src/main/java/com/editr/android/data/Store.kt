@@ -35,6 +35,8 @@ data class Settings(
     val momentum: String = "medium",
     /** Easy reach: the controls you use most sit near the bottom of the screen. */
     val easyReach: Boolean = false,
+    /** Home shows memory kinds as tiles (true) or a list, as Home on the Mac can. */
+    val homeTiles: Boolean = true,
 )
 
 class Store(context: Context) {
@@ -66,6 +68,7 @@ class Store(context: Context) {
         orbitReversed = prefs.getBoolean("orbitReversed", false),
         momentum = prefs.getString("momentum", "medium")!!,
         easyReach = prefs.getBoolean("easyReach", false),
+        homeTiles = prefs.getBoolean("homeTiles", true),
     )
 
     fun update(change: (Settings) -> Settings) {
@@ -78,6 +81,7 @@ class Store(context: Context) {
             .putBoolean("notifyReview", s.notifyReview).putBoolean("background", s.background)
             .putBoolean("lock", s.lock).putBoolean("hideScreen", s.hideScreen).putBoolean("offline", s.offline)
             .putBoolean("orbitReversed", s.orbitReversed).putString("momentum", s.momentum).putBoolean("easyReach", s.easyReach)
+            .putBoolean("homeTiles", s.homeTiles)
             .apply()
         if (!s.offline) clearCache()
         _settings.value = s
