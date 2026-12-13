@@ -575,6 +575,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine,
             engine_path,
+            computer::steps::local_plan,
+            computer::direct::local_start,
             computer::computer_permissions,
             computer::computer_preview,
             computer::computer_stop,

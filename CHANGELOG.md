@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows Computer Use can review a list of local Notepad steps before you share the window. On-Device looks for controls and text on this PC. You can also choose a local vision finder. Unsupported commands stop the plan before input.
+
 - Windows adds Settings › Models. See what LM Studio has loaded, load or unload a model, choose one for startup or set up Fast and Medium vision models. Chat shows which local models are loaded. Direct remembers Computer Use effort separately for each driver model.
 
 - Windows adds a first Direct mode for one open Notepad window. From Chat, open Computer Use, choose a driver and review what it will see. You can allow pointer actions once or for the chat. Typing and destructive edits ask again. Ctrl+Alt+Esc stops the turn. Try Test Stop Without an AI before sharing a window.

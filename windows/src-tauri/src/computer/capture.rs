@@ -78,7 +78,7 @@ pub(super) struct Target {
     top: i32,
     right: i32,
     bottom: i32,
-    dpi: u32,
+    pub(super) dpi: u32,
     monitor: [i32; 4],
     pub(super) sample: bool,
 }

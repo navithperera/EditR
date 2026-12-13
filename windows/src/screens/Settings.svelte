@@ -9,7 +9,6 @@
   import AISettings from "./settings/AISettings.svelte";
   import AtlasSettings from "./settings/AtlasSettings.svelte";
   import ChangeSettings from "./settings/ChangeSettings.svelte";
-  import ComputerSettings from "./settings/ComputerSettings.svelte";
   import DevicesSettings from "./settings/DevicesSettings.svelte";
   import EditorSettings from "./settings/EditorSettings.svelte";
   import FolderSettings from "./settings/FolderSettings.svelte";
@@ -95,7 +94,13 @@
           <p role="alert">Couldn’t open Models. Reopen Settings to try again.</p>
         {/await}
       {:else if pane.id === "computer"}
-        <ComputerSettings />
+        {#await import("./settings/ComputerSettings.svelte")}
+          <p role="status">Opening Computer Use…</p>
+        {:then computer}
+          <computer.default />
+        {:catch}
+          <p role="alert">Couldn’t open Computer Use. Reopen Settings to try again.</p>
+        {/await}
       {:else if pane.id === "phones"}
         <DevicesSettings />
       {:else if pane.id === "dreamr"}

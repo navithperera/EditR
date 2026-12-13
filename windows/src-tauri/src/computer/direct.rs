@@ -378,6 +378,108 @@ impl Session<'_> {
         self.run.step("Waiting for the driver");
         ok("Done. Take a fresh screenshot to check.")
     }
+    async fn local(&mut self, plan: &steps::Plan, finder: &locate::Finder) -> ResultOf<String> {
+        use steps::Step;
+        let mut count = 0;
+        let mut report = Vec::new();
+        for (index, step) in plan.steps.iter().enumerate() {
+            self.run.ready()?;
+            let started = Instant::now();
+            let label = format!("Step {} of {}", index + 1, plan.steps.len());
+            self.run.step(&label);
+            match step {
+                Step::Wait(ms) => {
+                    tokio::time::sleep(Duration::from_millis(*ms)).await;
+                    report.push("Waited");
+                    continue;
+                }
+                Step::Open(name) => {
+                    self.execute("open_app", &json!({"name":name})).await?;
+                    report.push("Activated Notepad");
+                    continue;
+                }
+                _ => (),
+            }
+            loop {
+                self.run.ready()?;
+                let (w, h, jpeg) = self.shot().await?;
+
+                let (tool, args) = match step {
+                    Step::WaitFor(name) | Step::Until(_, name) => {
+                        if finder
+                            .find(&self.target, (w, h), &jpeg, name, false)
+                            .await?
+                            .is_some()
+                        {
+                            report.push("Found label");
+                            break;
+                        }
+                        if started.elapsed() > Duration::from_secs(20) {
+                            return Err("Stopped waiting for the label.");
+                        }
+                        if let Step::Until(n, _) = step {
+                            let (x, y) = finder
+                                .find(&self.target, (w, h), &jpeg, "", false)
+                                .await?
+                                .ok_or(locate::MISS)?;
+                            ("scroll", json!({"x":x,"y":y,"down":n,"right":0}))
+                        } else {
+                            tokio::time::sleep(Duration::from_millis(400)).await;
+                            continue;
+                        }
+                    }
+                    Step::Click(name, button, times) => {
+                        let (x, y) = finder
+                            .find(&self.target, (w, h), &jpeg, name, true)
+                            .await?
+                            .ok_or(locate::MISS)?;
+                        ("click", json!({"x":x,"y":y,"button":button,"count":times}))
+                    }
+                    Step::Scroll(n, region) => {
+                        let (x, y) = finder
+                            .find(&self.target, (w, h), &jpeg, region, false)
+                            .await?
+                            .ok_or(locate::MISS)?;
+                        ("scroll", json!({"x":x,"y":y,"down":n,"right":0}))
+                    }
+                    Step::Keys(keys) => ("key", json!({"keys":keys})),
+                    Step::Type(text) => ("type_text", json!({"text":text})),
+                    _ => return Err(BLOCKED),
+                };
+                count += 1;
+                if count > 50 {
+                    return Err("Stopped after 50 actions.");
+                }
+                self.frame = Some((w, h, jpeg.clone()));
+                self.execute(tool, &args).await?;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let (_, _, after) = self.shot().await?;
+                if after == jpeg {
+                    if matches!(step, Step::Until(..) | Step::Type(_)) {
+                        return Err(
+                            "Input was attempted. The window looks unchanged, so EditR stopped.",
+                        );
+                    }
+                    report.push("Attempted, no visible change");
+                } else {
+                    report.push("Window changed");
+                }
+                if !matches!(step, Step::Until(..)) {
+                    break;
+                }
+            }
+        }
+        let check = if plan.done.is_empty() {
+            String::new()
+        } else {
+            format!("\nCheck the result: {}", plan.done)
+        };
+        Ok(format!(
+            "{} input actions. {}{check}",
+            count,
+            report.join(" · ")
+        ))
+    }
     async fn serve(&mut self, mail: Arc<Mutex<Mail>>) -> ResultOf<String> {
         loop {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -524,6 +626,86 @@ pub(crate) async fn direct_start(
             answer = driver => answer.map_err(|_| "The driver failed. Check the AI and its Computer Use setup."),
         }
     }.await;
+    run.stopped.store(true, SeqCst);
+    restore(&window, &run);
+    run.log.record(match &result {
+        Ok(_) => Event::Finished,
+        Err(CANCEL) => Event::Stopped,
+        _ => Event::Failed,
+    });
+    d.active.lock().unwrap().take();
+    result
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct LocalTask {
+    prompt: String,
+    room: String,
+    approved: Value,
+    style: String,
+    pointer: bool,
+    finder: locate::Finder,
+}
+#[tauri::command]
+pub(crate) async fn local_start(
+    window: WebviewWindow,
+    app: State<'_, crate::App>,
+    chats: State<'_, Chats>,
+    d: State<'_, Direct>,
+    task: LocalTask,
+) -> ResultOf<String> {
+    if window.label() != "main" || chats.hub.shown().id != task.room {
+        return Err(BLOCKED);
+    }
+    let plan = steps::local_plan(task.prompt)?;
+    let target = capture::notepad().ok_or(BLOCKED)?;
+    if json!(target) != task.approved {
+        return Err(guard::STALE);
+    }
+    let run = Arc::new(Run::new(
+        &app.support,
+        "On-Device",
+        &task.style,
+        task.pointer,
+    ));
+    {
+        let mut active = d.active.lock().unwrap();
+        if active.is_some() {
+            return Err("Stop the current turn first.");
+        }
+        *active = Some(run.clone())
+    }
+    run.log.record(Event::Start);
+    let result = async {
+        let _key = StopKey::register(run.clone())?;
+        let bubble = show_bubble(&window)?;
+        guard::focus(&target)?;
+        window.hide().map_err(|_| CANCEL)?;
+        run.resume()?;
+        let mut session = Session {
+            run: run.clone(),
+            direct: &d,
+            room: task.room.clone(),
+            bubble,
+            target,
+            frame: None,
+        };
+        let stopped = async {
+            let start = Instant::now();
+            while run.ready().is_ok()
+                && chats.hub.shown().id == task.room
+                && start.elapsed() < Duration::from_secs(300)
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            run.stopped.store(true, SeqCst);
+        };
+        tokio::select! {biased;
+            _=stopped=>Err(CANCEL),
+            result=session.local(&plan,&task.finder)=>result,
+        }
+    }
+    .await;
     run.stopped.store(true, SeqCst);
     restore(&window, &run);
     run.log.record(match &result {

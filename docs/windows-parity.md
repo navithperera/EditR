@@ -273,6 +273,12 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Fast and Medium distinguish 0.8B, 4B and 4-bit quantization. Vision-only choices, legacy Quick, Thorough and Mage preferences, per-model Computer Use effort and the custom Medium reasoning option have fixture coverage. Finder proportions and the legacy 1920 × 1080 canvas are tested separately. Local execution and Crew use these settings in later phases.
 - [~] **≠** Windows recommends GGUF via LM Studio instead of MLX. Progress parsing and path checks use fixtures. Removal requires confirmation, an unloaded model and a single verified GGUF in the default model folder. Shared projectors, split weights, directories and reparse points are excluded. Real downloads, recycling, startup loading, inference and hardware pressure under actual model load still need validation.
 
+### Computer Use · C4
+
+- [x] Review local steps without sending input. The parser handles numbered actions, quoted punctuation, typed text and completion criteria. Invalid chains, unknown shortcuts and ambiguous targets are rejected. Tests include 1,000 malformed coordinates and checks for Fast correction and ambiguous snapping.
+- [x] Windows OCR on 56 generated nine-button images, seed 6513, light and dark, Segoe UI, Arial and Calibri at 96–192 DPI. 486/500 inside the target, 14 misses, no wrong controls, median 15 ms and p95 31 ms per image. This measures recognition on offscreen fixtures only.
+- [~] **≠** Only the approved Notepad editor is actionable. Windows UI Automation, local OCR and optional LM Studio vision finder share the Direct guard. No clipboard access, other apps, navigation, closing windows or model retry. Frames are compared after input and cannot prove the intended edit. Real finder accuracy, reasoning models, multi-monitor input and full end-to-end execution remain unverified.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

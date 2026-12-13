@@ -1,5 +1,8 @@
 <script lang="ts">
   import ModelEffort from "./ModelEffort.svelte";
+  import { describe, type Plan } from "../../lib/plan";
+  import { studio } from "../../lib/studio.svelte";
+  import { pickModel, executor, reasoningLevels } from "../../lib/models";
   import { effortFor } from "../../lib/models";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -18,6 +21,42 @@
   let running = $state(false);
   let report = $state("");
   const driver = $derived(direct && chooseDriver(direct, selected));
+
+  let localReport = $state("");
+  let localTask = $state("");
+  let plan = $state<Plan>();
+  let slot = $state<"none" | "fast" | "medium">("none");
+  const localModel = $derived(slot === "none" ? undefined : pickModel(studio.data?.models ?? [], slot,
+    slot === "fast" ? prefs.values["usrModel.holo"] : prefs.values["usrModel.medium"]));
+  const ready = $derived(slot === "none" || (localModel && executor(slot, localModel.key, prefs.values["usrReasons.medium"]) === "finder"));
+
+  async function review() {
+    localReport = "";
+    try {
+      plan = await invoke<Plan>("local_plan", { task: localTask });
+    } catch (error) {
+      localReport = message(error);
+    }
+  }
+  async function runLocal() {
+    if (!plan || !direct || !info?.notepad || running || !ready) return;
+    plan = undefined;
+    running = true;
+    clear();
+    try {
+      const key = localModel?.key ?? "";
+      localReport = await invoke<string>("local_start", { task: {
+        prompt: localTask, approved: info.notepad, room: direct.room,
+        style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
+        finder: { key, fast: slot === "fast", effort: effortFor(prefs.values.usrEfforts, "lmstudio", key, reasoningLevels) },
+      } });
+    } catch (error) {
+      localReport = message(error);
+    } finally {
+      running = false;
+      await refresh();
+    }
+  }
 
   async function testStop() {
     clear();
@@ -84,6 +123,7 @@
   }
 
   onMount(() => {
+    void studio.refresh();
     void refresh();
     return () => {
       clear();
@@ -138,6 +178,36 @@
   <p class="secondary">Local previews stay on this PC. Direct sends the approved Notepad window to your chosen AI and asks before input.</p>
   <Button disabled={busy || running} onclick={refresh}>Check Again</Button>
 </div>
+
+<h2 class="t-headline">On-Device</h2>
+<div class="card stack">
+  <p>Give steps for one open Notepad editor. Review them here before sharing the window. No cloud driver is used.</p>
+  <textarea class="field" rows="3" maxlength="2000" aria-label="On-Device steps" placeholder={'Type "Hello", then press Enter'} bind:value={localTask}></textarea>
+  <label class="option">Find targets
+    <select class="field" bind:value={slot}>
+      <option value="none">Windows controls and text</option>
+      <option value="fast">Also use Fast</option>
+      <option value="medium">Also use Medium</option>
+    </select>
+  </label>
+  {#if !ready}<p>Choose an installed finder in Settings › Models. Reasoning models cannot locate targets here.</p>{/if}
+  <Button disabled={running || busy || !localTask.trim() || !ready} onclick={review}>Review Steps…</Button>
+  {#if localReport}<p class="selectable" role="status">{localReport}</p>{/if}
+</div>
+
+{#if plan}
+  <Dialog label="Review local steps" onclose={() => (plan = undefined)}>
+    <h2 class="t-title2">Review local steps</h2>
+    <ol class="scroll">{#each plan.steps as step}<li>{describe(step)}</li>{/each}</ol>
+    {#if plan.done}<p>Check the result · {plan.done}</p>{/if}
+    <p>Allow screenshots of the entire Notepad window, including tab names, on this PC{localModel ? " with " + localModel.key : ""}? Stop with Ctrl+Alt+Esc.</p>
+    {#if !info?.notepad}<p>Open one Notepad window and choose Check Again to run these steps.</p>{/if}
+    {#snippet footer()}
+      <Button onclick={() => (plan = undefined)}>Cancel</Button>
+      <Button kind="primary" disabled={!direct || !info?.supported || !info.automation || !info.notepad || !ready} onclick={runLocal}>Allow and Start</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 
 <h2 class="t-headline">Direct</h2>
 <div class="card stack">
@@ -218,6 +288,7 @@
 {/if}
 
 <style>
+  ol { max-height: 36vh; overflow-wrap: anywhere; white-space: pre-wrap; }
   .option {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);

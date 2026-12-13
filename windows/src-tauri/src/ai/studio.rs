@@ -193,6 +193,43 @@ async fn ensure_with(addr: &str, key: &str, available: fn() -> u64) -> Result<St
         .unwrap_or_else(|| "The model changed while loading. Refresh and try again.".into()))
 }
 
+/// Send a single approved JPEG only to the loopback model server.
+pub(crate) async fn locate(
+    key: &str,
+    target: &str,
+    image: &[u8],
+    effort: &str,
+) -> Result<String, String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let _reservation = TURN.lock().await;
+    if inventory(ADDRESS)
+        .await?
+        .model(key)?
+        .capabilities
+        .as_ref()
+        .and_then(|c| c.vision)
+        != Some(true)
+    {
+        return Err("Choose an installed vision model in Settings.".into());
+    }
+    let id = ensure(ADDRESS, key).await?;
+    let prompt = format!(
+        "Localize an element on the GUI image according to the provided target and output a click position.\n * You must output a valid JSON following the format: {{\"x\": int, \"y\": int}}\n * The coordinates must be normalized between 0 and 1000.\n Your target is: {target}"
+    );
+    let mut request = json!({"model":id,"temperature":0,"max_tokens":128,"messages":[{"role":"user","content":[
+        {"type":"image_url","image_url":{"url":format!("data:image/jpeg;base64,{}",STANDARD.encode(image))}},
+        {"type":"text","text":prompt}
+    ]}]});
+    if matches!(effort, "low" | "medium" | "high") {
+        request["reasoning_effort"] = json!(effort)
+    }
+    let reply = api(ADDRESS, "/v1/chat/completions", Some(request), 90).await?;
+    reply["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("The vision model didn’t return a point.".into())
+}
+
 pub(super) async fn join(model: &str) -> Result<(), String> {
     if lmstudio::server_name(model) == "LM Studio" {
         let _reservation = TURN.lock().await;

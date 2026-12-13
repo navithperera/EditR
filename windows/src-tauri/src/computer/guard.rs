@@ -230,7 +230,7 @@ pub(super) fn focus(t: &Target) -> Check<()> {
     Ok(())
 }
 
-fn bounds(t: &Target, w: u32, h: u32) -> Check<RECT> {
+pub(super) fn bounds(t: &Target, w: u32, h: u32) -> Check<RECT> {
     let mut r = RECT::default();
     unsafe {
         DwmGetWindowAttribute(

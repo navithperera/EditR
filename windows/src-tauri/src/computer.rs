@@ -2,6 +2,8 @@
 mod capture;
 pub(crate) mod direct;
 mod guard;
+mod locate;
+pub(crate) mod steps;
 mod trail;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
