@@ -441,6 +441,18 @@ class AppModel(val app: Application) {
         return if (r.has("people")) com.editr.android.data.ChatMembers.from(r) else null
     }
 
+    /** Rename a chat open on the Mac (by its chat id) or a saved one (by its saved id). */
+    suspend fun renameChat(id: String, open: Boolean, title: String) {
+        companion.call(if (open) "chat.rename" else "saved.rename", JSONObject().put(if (open) "chat" else "id", id).put("title", title))
+        refreshChats()
+    }
+
+    /** Delete a chat: a saved one goes to the Trash on the Mac, and an open one closes there. */
+    suspend fun deleteChat(id: String, open: Boolean) {
+        companion.call(if (open) "chat.delete" else "saved.delete", JSONObject().put(if (open) "chat" else "id", id))
+        refreshChats()
+    }
+
     /** Continue a saved chat on the Mac; returns the open chat's id. */
     suspend fun continueChat(id: String): String {
         val o = companion.call("saved.continue", JSONObject().put("id", id)) as JSONObject

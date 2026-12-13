@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,8 +84,8 @@ import java.time.format.DateTimeFormatter
 /**
  * Chats as on the Mac: New chat and Search as rows at the top, then one Recents list, one line
  * a chat, with chats open on the Mac first and saved chats after, newest first; saved chats in
- * a project follow under the project's name. An open chat's ⋯ menu closes it on the Mac. Go Live
- * sessions are in Settings › History instead.
+ * a project follow under the project's name. Each chat's ⋯ menu renames or deletes it, and closes
+ * an open one, on the Mac. Go Live sessions are in Settings › History instead.
  */
 @Composable
 fun ChatList() {
@@ -99,12 +100,23 @@ fun ChatList() {
     val scope = rememberCoroutineScope()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<ChatTarget?>(null) }
+    var deleting by remember { mutableStateOf<ChatTarget?>(null) }
     LaunchedEffect(link) { if (link == Link.Online) runCatching { model.refreshChats() } }
+    fun change(what: String, action: suspend () -> Unit) {
+        scope.launch { runCatching { action() }.onFailure { model.notice(it.message ?: "Couldn't $what the chat.") } }
+    }
+    /** Rename… and Delete… for a chat, when this phone may change chats. */
+    fun menu(target: ChatTarget): List<Pair<String, () -> Unit>> =
+        if (!device.canPost || link != Link.Online) emptyList()
+        else listOf("Rename…" to { renaming = target }, "Delete…" to { deleting = target })
 
     val q = query.trim()
-    val open = chats.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+    // As on the Mac: an untouched new chat isn't listed, and a saved chat that's open is listed once.
+    val open = chats.filter { !it.untouched && (q.isEmpty() || it.title.contains(q, ignoreCase = true)) }
+    val openSaved = chats.map { it.savedId }.filter { it.isNotEmpty() }.toSet()
     // Go Live sessions are in Settings › History, as on the Mac, not in the chat list.
-    val kept = saved.filter { !it.isGoLive }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.project.contains(q, ignoreCase = true) }
+    val kept = saved.filter { !it.isGoLive && it.id !in openSaved }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.project.contains(q, ignoreCase = true) }
         .sortedByDescending { it.updated }
     val loose = kept.filter { it.project.isBlank() }
     val projects = kept.filter { it.project.isNotBlank() }.groupBy { it.project }
@@ -150,20 +162,67 @@ fun ChatList() {
                     else -> modeTitle(c.mode)
                 },
                 working = c.typing.isNotEmpty() || c.busy, live = true,
-                close = if (device.canPost) ({
-                    scope.launch {
-                        runCatching { model.changeChat("chat.close", c.id) }.onFailure { model.notice(it.message ?: "Couldn't close the chat.") }
-                    }
-                }) else null,
+                menu = ChatTarget(c.id, open = true, c.title, c.saved).let { target ->
+                    val items = menu(target)
+                    if (items.isEmpty()) items
+                    else listOf(items[0], "Close on your ${Computer.word}" to { change("close") { model.changeChat("chat.close", c.id) } }, items[1])
+                },
             ) { nav.go(Screen.Room(c.id)) }
         }
-        items(loose, key = { "saved:" + it.id }) { s -> ChatRow(s.title, shortDate(s.updated)) { nav.go(Screen.Saved(s.id)) } }
+        items(loose, key = { "saved:" + it.id }) { s ->
+            ChatRow(s.title, shortDate(s.updated), menu = menu(ChatTarget(s.id, open = false, s.title, saved = true))) { nav.go(Screen.Saved(s.id)) }
+        }
         projects.forEach { (project, list) ->
             item(key = "project:$project") { Eyebrow(project, Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)) }
-            items(list, key = { "saved:" + it.id }) { s -> ChatRow(s.title, shortDate(s.updated)) { nav.go(Screen.Saved(s.id)) } }
+            items(list, key = { "saved:" + it.id }) { s ->
+                ChatRow(s.title, shortDate(s.updated), menu = menu(ChatTarget(s.id, open = false, s.title, saved = true))) { nav.go(Screen.Saved(s.id)) }
+            }
         }
     }
+    renaming?.let { target ->
+        var title by remember(target) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { T("Rename chat", TextKind.Title3) },
+            text = { EField(title, { title = it }, "Chat name") },
+            confirmButton = {
+                EButton("Rename", {
+                    renaming = null
+                    change("rename") { model.renameChat(target.id, target.open, title.trim()) }
+                }, kind = ButtonKind.Primary, enabled = title.isNotBlank() && title.trim() != target.title)
+            },
+            dismissButton = { EButton("Cancel", { renaming = null }, kind = ButtonKind.Plain) },
+            containerColor = theme.surfaceHigh,
+        )
+    }
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { T("Delete \u201C${target.title}\u201D?", TextKind.Title3) },
+            text = {
+                T(
+                    when {
+                        !target.saved -> "It closes on your ${Computer.word} without being saved."
+                        target.open -> "It closes on your ${Computer.word} and moves to the Trash there, where you can still recover it."
+                        else -> "It moves to the Trash on your ${Computer.word}, where you can still recover it."
+                    },
+                    TextKind.Callout,
+                )
+            },
+            confirmButton = {
+                EButton("Delete", {
+                    deleting = null
+                    change("delete") { model.deleteChat(target.id, target.open) }
+                }, kind = ButtonKind.Danger)
+            },
+            dismissButton = { EButton("Cancel", { deleting = null }, kind = ButtonKind.Plain) },
+            containerColor = theme.surfaceHigh,
+        )
+    }
 }
+
+/** A chat the ⋯ menu acts on: open on the Mac (by chat id) or saved (by saved id). */
+private data class ChatTarget(val id: String, val open: Boolean, val title: String, val saved: Boolean)
 
 /** A row like a chat's, for New chat and Search. */
 @Composable
@@ -180,21 +239,21 @@ private fun ListRow(title: String, icon: androidx.compose.ui.graphics.vector.Ima
     }
 }
 
-/** One chat on one line: its title, then its state or date; an open chat has a dot and a ⋯ menu. */
+/** One chat on one line: its title, then its state or date, and a ⋯ menu; an open chat has a dot. */
 @Composable
 private fun ChatRow(
     title: String,
     detail: String,
     working: Boolean = false,
     live: Boolean = false,
-    close: (() -> Unit)? = null,
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
     onClick: () -> Unit,
 ) {
     val theme = LocalTheme.current
-    var menu by remember { mutableStateOf(false) }
+    var showing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius)).clickable(onClick = onClick)
-            .padding(start = 12.dp, end = if (close != null) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp).height(40.dp),
+            .padding(start = 12.dp, end = if (menu.isNotEmpty()) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(20.dp)) {
@@ -204,14 +263,16 @@ private fun ChatRow(
         T(title, TextKind.Body, Modifier.weight(1f), maxLines = 1)
         Spacer(Modifier.width(8.dp))
         T(detail, TextKind.Footnote, color = if (working) theme.primary else theme.secondaryText, maxLines = 1)
-        if (close != null) {
+        if (menu.isNotEmpty()) {
             Box {
-                IconButton(Icons.Rounded.MoreHoriz, "More for $title", theme.secondaryText) { menu = true }
-                DropdownMenu(menu, { menu = false }, containerColor = theme.surfaceHigh) {
-                    DropdownMenuItem(
-                        text = { T("Close on your ${Computer.word}", TextKind.Body) },
-                        onClick = { menu = false; close() },
-                    )
+                IconButton(Icons.Rounded.MoreHoriz, "More for $title", theme.secondaryText) { showing = true }
+                DropdownMenu(showing, { showing = false }, containerColor = theme.surfaceHigh) {
+                    menu.forEach { (label, act) ->
+                        DropdownMenuItem(
+                            text = { T(label, TextKind.Body, color = if (label.startsWith("Delete")) theme.danger else theme.text) },
+                            onClick = { showing = false; act() },
+                        )
+                    }
                 }
             }
         }

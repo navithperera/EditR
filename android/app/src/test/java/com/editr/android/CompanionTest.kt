@@ -36,6 +36,26 @@ class CompanionTest {
         assertNull(off.level)
     }
 
+    /** The chat list leaves out untouched chats and lists an open saved chat once; Go Live is in Settings. */
+    @Test
+    fun readsChatListFlags() {
+        val open = com.editr.android.data.ChatSummary.from(
+            org.json.JSONObject("""{"id":"a","title":"T","saved":true,"savedId":"s1","untouched":false}"""),
+        )
+        assertTrue(open.saved)
+        assertEquals("s1", open.savedId)
+        assertTrue(!open.untouched)
+        val fresh = com.editr.android.data.ChatSummary.from(org.json.JSONObject("""{"id":"b","title":"New chat","untouched":true}"""))
+        assertTrue(fresh.untouched)
+        assertEquals("", fresh.savedId)
+        // A Mac from before these fields lists every chat as before.
+        val older = com.editr.android.data.ChatSummary.from(org.json.JSONObject("""{"id":"c","title":"T"}"""))
+        assertTrue(!older.untouched && !older.saved)
+        assertTrue(com.editr.android.data.SavedChat("1", "Morning", "Go Live", "").isGoLive)
+        assertTrue(com.editr.android.data.SavedChat("2", "Hands-free", "", "").isGoLive)
+        assertTrue(!com.editr.android.data.SavedChat("3", "Hands-free", "Work", "").isGoLive)
+    }
+
     /** The Mac shows the same number: CompanionServer.pairingNumber hashes the same text. */
     @Test
     fun pairingNumberMatchesTheMac() {

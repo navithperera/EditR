@@ -643,6 +643,40 @@ import Security
         usr.respond(answer)
       }
       return await computerState(for: device, chat: nil, modes: false)
+    // Rename and delete, as the chat list's menu on the Mac does. A saved chat goes to the Trash,
+    // where it can still be recovered; an open chat that was never saved just closes.
+    case "chat.rename", "chat.delete", "saved.rename", "saved.delete":
+      guard device.chat == "post" else { throw Refused("This phone can read chats but not change them. Change that on your Mac in Settings › Devices.") }
+      let open: ChatHub.Item?
+      let savedID: String?
+      if method.hasPrefix("chat.") {
+        guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+        open = item
+        savedID = item.room.chatID
+      } else {
+        guard let id = p["id"]?.string, !id.isEmpty else { throw Refused("Choose a chat.") }
+        open = brain.chat.items.first { $0.room.chatID == id }
+        savedID = id
+      }
+      if method.hasSuffix(".rename") {
+        let title = p["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !title.isEmpty else { throw Refused("Give the chat a name.") }
+        if let savedID {
+          _ = try await brain.engine.run(["chats", "rename", "--id", savedID, "--title", title] + brain.guardArgs, as: JSON.self)
+        }
+        open?.room.chatTitle = title
+        await brain.chats.reload()
+        return ["renamed": true]
+      }
+      if let savedID {
+        _ = try await brain.engine.run(["chats", "delete", "--id", savedID] + brain.guardArgs, as: JSON.self)
+      }
+      if let open {
+        open.room.stop()
+        brain.chat.close(open)
+      }
+      await brain.chats.reload()
+      return ["deleted": true]
     case "saved.continue":
       guard device.chat == "post", let id = p["id"]?.string else { throw Refused("Choose a chat.") }
       let content = try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
@@ -827,6 +861,11 @@ import Security
       "level": item.room.soloLevel.map { JSON($0) } ?? .null,
       "levelStart": JSON(ChatLevels.shared.startLevel),
       "solo": .string(item.room.soloMember?.name ?? ""),
+      // The saved chat this is, if any: the phone lists it once, and says what Delete does.
+      "saved": JSON(item.room.chatID != nil),
+      "savedId": .string(item.room.chatID ?? ""),
+      // Nothing said and not saved: the Mac's chat list leaves it out, and so does the phone's.
+      "untouched": JSON(item.room.transcript.isEmpty && item.room.chatID == nil),
     ]
   }
   private static func post(_ p: WavRRoom.Post) -> JSON {

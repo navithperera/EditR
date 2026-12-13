@@ -116,6 +116,12 @@ data class ChatSummary(
     val levelStart: Int = 0,
     /** The AI answering in Solo. */
     val solo: String = "",
+    /** Whether the Mac has saved this chat; Delete sends a saved chat to the Trash. */
+    val saved: Boolean = false,
+    /** The saved chat this open chat is, so the list shows it once. Empty when unsaved. */
+    val savedId: String = "",
+    /** A new chat nobody has written in yet. The Mac keeps it out of Recents, and so does the phone. */
+    val untouched: Boolean = false,
 ) {
     val isSolo get() = mode == "solo"
 
@@ -131,6 +137,9 @@ data class ChatSummary(
                 level = if (o.has("level") && !o.isNull("level")) o.optInt("level") else null,
                 levelStart = o.optInt("levelStart", 0),
                 solo = o.strOrNull("solo") ?: "",
+                saved = o.optBoolean("saved"),
+                savedId = o.strOrNull("savedId") ?: "",
+                untouched = o.optBoolean("untouched"),
             )
         }
     }
