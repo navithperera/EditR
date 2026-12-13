@@ -200,6 +200,9 @@ public class PhoneClient {
     Matcher chatId = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(opened);
     check(chatId.find(), "chat.new opens a chat on the Mac");
     if (chatId.find(0)) {
+      // Group first, so posting below doesn't start a Solo AI's reply.
+      String group = c.call("chat.mode", "{\"chat\":" + quote(chatId.group(1)) + ",\"mode\":\"group\"}");
+      check(group.contains("\"mode\":\"group\"") && group.contains("\"council\":false"), "chat.mode switches a chat to Group");
       String said = c.call("chat.say", "{\"chat\":" + quote(chatId.group(1)) + ",\"text\":\"Hello from the phone\"}");
       check(said.contains("\"posted\":true"), "chat.say posts as the owner");
       boolean echoed = false;
@@ -223,6 +226,12 @@ public class PhoneClient {
       check(onAir.contains("\"onAir\":true") && onAir.contains("Room code"), "going on air from the phone gives an invite");
       String offAir = c.call("chat.onair", "{\"chat\":" + chat + ",\"on\":false}");
       check(offAir.contains("\"onAir\":false"), "and going off air takes it back");
+      String solo = c.call("chat.mode", "{\"chat\":" + chat + ",\"mode\":\"solo\"}");
+      check(solo.contains("\"mode\":\"solo\"") && solo.contains("\"levels\":[{"), "chat.mode switches to Solo and lists the effort slider's stops");
+      String level = c.call("chat.level", "{\"chat\":" + chat + ",\"level\":0}");
+      check(level.contains("\"level\":0"), "chat.level moves Solo's effort slider");
+      String council = c.call("chat.mode", "{\"chat\":" + chat + ",\"council\":true}");
+      check(council.contains("\"mode\":\"council\""), "a phone from before Solo still turns Council on");
     }
 
     // A permission request from Claude Code's hook, answered from the "phone".

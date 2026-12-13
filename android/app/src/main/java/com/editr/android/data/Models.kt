@@ -106,13 +106,37 @@ data class ChatSummary(
     val latest: Int,
     /** The chat's Computer Use mode: off, direct, hybrid, tandem, crew or onDevice. */
     val computerUse: String = "off",
+    /** solo, group or council. A Mac from before Solo sends only `council`. */
+    val mode: String = if (council) "council" else "group",
+    /** Solo's effort slider: its stops, lowest effort first, as set on the Mac. */
+    val levels: List<ChatLevel> = emptyList(),
+    /** The slider's stop, or null when the AI answering isn't one of them. */
+    val level: Int? = null,
+    /** The AI answering in Solo. */
+    val solo: String = "",
 ) {
+    val isSolo get() = mode == "solo"
+
     companion object {
-        fun from(o: JSONObject) = ChatSummary(
-            o.str("id"), o.str("title"), o.optBoolean("council"), o.optBoolean("live"), o.optBoolean("onAir"),
-            o.optBoolean("busy"), o.optJSONArray("members").strings(), o.optJSONArray("typing").strings(), o.optInt("latest"),
-            o.strOrNull("computerUse") ?: "off",
-        )
+        fun from(o: JSONObject): ChatSummary {
+            val council = o.optBoolean("council")
+            return ChatSummary(
+                o.str("id"), o.str("title"), council, o.optBoolean("live"), o.optBoolean("onAir"),
+                o.optBoolean("busy"), o.optJSONArray("members").strings(), o.optJSONArray("typing").strings(), o.optInt("latest"),
+                o.strOrNull("computerUse") ?: "off",
+                mode = o.strOrNull("mode") ?: if (council) "council" else "group",
+                levels = o.optJSONArray("levels").objects().map(ChatLevel::from),
+                level = if (o.has("level") && !o.isNull("level")) o.optInt("level") else null,
+                solo = o.strOrNull("solo") ?: "",
+            )
+        }
+    }
+}
+
+/** One stop on Solo's effort slider: the model that answers there and how hard it thinks. */
+data class ChatLevel(val name: String, val effort: String, val word: String) {
+    companion object {
+        fun from(o: JSONObject) = ChatLevel(o.str("name"), o.optString("effort"), o.optString("word"))
     }
 }
 

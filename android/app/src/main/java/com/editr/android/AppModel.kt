@@ -414,9 +414,20 @@ class AppModel(val app: Application) {
         return o.optString("id")
     }
 
-    suspend fun setCouncil(chat: String, on: Boolean) {
-        companion.call("chat.mode", JSONObject().put("chat", chat).put("council", on))
-        refreshChats()
+    /** Solo, Group or Council. `council` goes too, for a Mac from before Solo, which ignores `mode`. */
+    suspend fun setMode(chat: String, mode: String) {
+        changed(companion.call("chat.mode", JSONObject().put("chat", chat).put("mode", mode).put("council", mode == "council")))
+    }
+
+    /** Move Solo's effort slider: the next message goes to that stop's model. */
+    suspend fun setLevel(chat: String, level: Int) {
+        changed(companion.call("chat.level", JSONObject().put("chat", chat).put("level", level)))
+    }
+
+    /** One chat's new state, from the Mac's answer to a change. */
+    private fun changed(reply: Any?) {
+        val summary = (reply as? JSONObject)?.let(ChatSummary::from) ?: return
+        chats.value = chats.value.map { if (it.id == summary.id) summary else it }
     }
 
     /** Who is in a chat and what can join, as beside the chat on the Mac. */

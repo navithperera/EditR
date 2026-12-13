@@ -15,6 +15,27 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class CompanionTest {
+    /** Solo's mode and effort slider come from the Mac; a Mac from before Solo sends council alone. */
+    @Test
+    fun readsChatModes() {
+        val solo = com.editr.android.data.ChatSummary.from(
+            org.json.JSONObject(
+                """{"id":"a","title":"T","council":false,"mode":"solo","solo":"Claude Haiku","level":0,
+                "levels":[{"name":"Claude Haiku","effort":"","word":"Fast"},{"name":"Claude Opus","effort":"max","word":"Max"}]}""",
+            ),
+        )
+        assertTrue(solo.isSolo)
+        assertEquals(0, solo.level)
+        assertEquals(listOf("Claude Haiku", "Claude Opus"), solo.levels.map { it.name })
+        assertEquals("max", solo.levels[1].effort)
+        val old = com.editr.android.data.ChatSummary.from(org.json.JSONObject("""{"id":"b","title":"T","council":true}"""))
+        assertEquals("council", old.mode)
+        assertNull(old.level)
+        assertTrue(old.levels.isEmpty())
+        val off = com.editr.android.data.ChatSummary.from(org.json.JSONObject("""{"id":"c","title":"T","mode":"solo","level":null}"""))
+        assertNull(off.level)
+    }
+
     /** The Mac shows the same number: CompanionServer.pairingNumber hashes the same text. */
     @Test
     fun pairingNumberMatchesTheMac() {

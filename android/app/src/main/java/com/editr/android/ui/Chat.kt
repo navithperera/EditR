@@ -1,6 +1,23 @@
 package com.editr.android.ui
 
 import com.editr.android.data.Computer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.editr.android.data.ChatSummary
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +118,7 @@ fun ChatList() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             T(c.title, TextKind.Headline, Modifier.weight(1f, fill = false), maxLines = 1)
                             Spacer(Modifier.width(8.dp))
-                            EChip(if (c.council) "Council" else "Group", if (c.council) theme.tertiary else null)
+                            EChip(modeTitle(c.mode), if (c.mode == "council") theme.tertiary else if (c.isSolo) theme.primary else null)
                         }
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,14 +236,25 @@ fun RoomScreen(id: String) {
                         if (device.canPost) {
                             Spacer(Modifier.height(10.dp))
                             ESegmented(
-                                listOf(false to "Group", true to "Council"), chat.council,
-                                { on -> scope.launch { runCatching { model.setCouncil(id, on) } } }, Modifier.widthIn(max = 260.dp),
+                                modes.map { it to modeTitle(it) }, chat.mode,
+                                { mode ->
+                                    scope.launch {
+                                        runCatching { model.setMode(id, mode) }.onFailure { model.notice(it.message ?: "Couldn't change the mode.") }
+                                    }
+                                },
+                                Modifier.widthIn(max = 320.dp),
                             )
                             Spacer(Modifier.height(4.dp))
-                            T(
-                                if (chat.council) "The chat's AIs work it out together and answer as one." else "Each AI answers in turn. @Name one to hear only from it.",
-                                TextKind.Caption, color = theme.secondaryText,
-                            )
+                            AnimatedContent(chat.mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "mode") { mode ->
+                                T(
+                                    when (mode) {
+                                        "solo" -> "One AI answers. The effort slider picks its model."
+                                        "council" -> "The chat's AIs work it out together and answer as one."
+                                        else -> "Each AI answers in turn. @Name one to hear only from it."
+                                    },
+                                    TextKind.Caption, color = theme.secondaryText,
+                                )
+                            }
                         }
                     } else {
                         T("This chat was closed on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
@@ -243,8 +271,16 @@ fun RoomScreen(id: String) {
         }
         if (device.canPost && chat != null) {
             if (liveOn) LiveStrip(live)
+            AnimatedVisibility(chat.isSolo && chat.levels.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                SoloSlider(chat, enabled = link == Link.Online) { level ->
+                    scope.launch {
+                        runCatching { model.setLevel(id, level) }.onFailure { model.notice(it.message ?: "Couldn't change the model.") }
+                    }
+                }
+            }
             Composer(
                 draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council,
+                placeholder = if (chat.isSolo) "Message ${chat.levels.getOrNull(chat.level ?: -1)?.name ?: chat.solo.ifBlank { "the AI" }}…" else null,
                 live = liveOn, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
             ) {
                 val text = draft
@@ -256,6 +292,70 @@ fun RoomScreen(id: String) {
                     }
                 }
             }
+        }
+    }
+}
+
+private val modes = listOf("solo", "group", "council")
+
+private fun modeTitle(mode: String) = when (mode) {
+    "solo" -> "Solo"
+    "council" -> "Council"
+    else -> "Group"
+}
+
+/**
+ * Solo's effort slider above the message box, as on the Mac: each stop is a model set in
+ * Settings › Chats there, lowest effort first. The name changes in place as it moves, a tick
+ * marks each stop, and the Mac hears the stop when the slider is let go.
+ */
+@Composable
+private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Unit) {
+    val theme = LocalTheme.current
+    val haptics = LocalHapticFeedback.current
+    val count = chat.levels.size
+    var dragging by remember(chat.id) { mutableStateOf<Float?>(null) }
+    val shown = dragging?.roundToInt() ?: chat.level
+    val stop = shown?.let { chat.levels.getOrNull(it) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedContent(
+            stop?.name ?: chat.solo.ifBlank { "No AI" },
+            transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
+            label = "solo model", modifier = Modifier.widthIn(min = 112.dp),
+        ) { name ->
+            Column {
+                T(name, TextKind.Subheadline, color = theme.text, maxLines = 1)
+                T(
+                    stop?.let { s -> s.word + if (s.effort.isBlank()) "" else " · ${s.effort}" } ?: "Not on the slider",
+                    TextKind.Caption, color = theme.secondaryText, maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (count > 1) {
+            Slider(
+                value = dragging ?: (chat.level ?: 0).toFloat(),
+                onValueChange = { value ->
+                    if (value.roundToInt() != (dragging ?: (chat.level ?: -1).toFloat()).roundToInt()) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    dragging = value
+                },
+                onValueChangeFinished = {
+                    val level = dragging?.roundToInt()
+                    if (level != null && level != chat.level) choose(level)
+                    dragging = null
+                },
+                valueRange = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Effort: ${stop?.name ?: "not on the slider"}" },
+                colors = SliderDefaults.colors(
+                    thumbColor = theme.primary, activeTrackColor = theme.primary, inactiveTrackColor = theme.secondaryContainer,
+                    activeTickColor = theme.onPrimary.copy(alpha = 0.6f), inactiveTickColor = theme.secondaryText.copy(alpha = 0.5f),
+                ),
+            )
         }
     }
 }
@@ -301,6 +401,7 @@ private fun Composer(
     live: Boolean = false,
     onLive: (() -> Unit)? = null,
     steers: Boolean = false,
+    placeholder: String? = null,
     send: () -> Unit,
 ) {
     val theme = LocalTheme.current
@@ -317,6 +418,7 @@ private fun Composer(
             when {
                 council -> "Ask the council…"
                 steers -> "Message, or steer Computer Use"
+                placeholder != null -> placeholder
                 else -> "Message · @Name to address an AI"
             },
             Modifier.weight(1f), singleLine = false,
