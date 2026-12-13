@@ -334,8 +334,8 @@ struct SavedChatList: View {
   }
 }
 
-/// A chat in the list, as in Claude Code: its title on one line, when it last changed, and a
-/// mark while it's open or working. Hovering shows × to delete it, after asking.
+/// A chat in the list, as in Claude Code: its title on one line, with a mark while it's working;
+/// when it last changed is in its help. Hovering shows × to delete it, after asking.
 struct ChatRow: View {
   let chat: SavedChat
   @ObservedObject var library: WavRLibrary
@@ -351,15 +351,11 @@ struct ChatRow: View {
     let open = hub.items.first { $0.room.chatID == chat.id }
     let selected = open != nil && open?.id == hub.shown?.id
     HStack(spacing: 8) {
-      Image(systemName: open?.mode.symbol ?? "bubble.left")
-        .foregroundStyle(open?.room.onAir == true ? Color.teal : Color.secondary)
-        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: open?.busy == true && !reduced)
-        .frame(width: 18)
-        .opacity(open == nil ? 0.55 : 1)
-        .help(open.map { $0.mode.title + " · open" } ?? "Saved")
-      VStack(alignment: .leading, spacing: 1) {
-        Text(open?.title ?? chat.title).lineLimit(1).truncationMode(.tail)
-        Text(subtitle(open)).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Text(open?.title ?? chat.title).lineLimit(1).truncationMode(.tail)
+        .help(subtitle(open))
+      if open?.busy == true {
+        Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduced)
+          .foregroundStyle(.secondary).accessibilityLabel(subtitle(open))
       }
       Spacer(minLength: 0)
       Button {
@@ -373,7 +369,6 @@ struct ChatRow: View {
       .accessibilityLabel("Delete \(chat.title)")
       .help("Delete this chat")
     }
-    .padding(.vertical, 3)
     .contentShape(Rectangle())
     .onHover { hovering = $0 }
     // Any chat opens to carry on, as in Claude Code: no difference between new and saved.
@@ -392,6 +387,6 @@ struct ChatRow: View {
   }
   private func subtitle(_ open: ChatHub.Item?) -> String {
     if let open, open.busy { return open.council.running ? "Council working…" : "Writing…" }
-    return ChatDates.when(chat.updated)
+    return (open.map { $0.mode.title + " · " } ?? "") + "Updated " + ChatDates.when(chat.updated)
   }
 }

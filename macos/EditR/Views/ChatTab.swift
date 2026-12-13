@@ -1,38 +1,39 @@
 import SwiftUI
 
-/// The Chat tab's list, as in Claude Code: New Chat, a search field, then every chat in one list,
-/// newest first, with projects after. A chat not saved yet sits with the rest; an untouched new
-/// chat shows as New Chat itself. Go Live's sessions are kept in Settings › Computer Use instead.
+/// The Chat tab's list, as in Claude Code: New and Search as rows, then every chat as one line in
+/// Recents, newest first, with projects after. A chat not saved yet sits with the rest; an
+/// untouched new chat is the New row, selected. Go Live's sessions are kept in Settings › Computer Use instead.
 struct ChatList: View {
   @ObservedObject var chat: ChatHub
   @ObservedObject var library = Brain.shared.chats
-  @Environment(\.theme) private var theme
   @State private var search = ""
+  @FocusState private var searching: Bool
+  /// The New row's tag: selected while an untouched new chat is showing.
+  private static let newTag = UUID()
   var body: some View {
     // Open chats not saved yet: started ones, and any whose saving is off. Untouched ones are
-    // New Chat, highlighted while shown, rather than a row of their own.
+    // the New row, selected while shown, rather than a row of their own.
     let unsaved = chat.items.reversed().filter { item in
       !item.isUnused && !library.chats.contains { $0.id == item.room.chatID } && matches(item.title)
     }
     let saved = library.listed.filter { matches($0.title) || matches($0.project) }
     let recents = saved.filter { $0.project.isEmpty }
-    let fresh = chat.shown?.isUnused == true
-    List(selection: Binding(get: { chat.shown?.id }, set: { id in if let id { chat.selected = id } })) {
+    List(selection: Binding(
+      get: { chat.shown?.isUnused == true ? Self.newTag : chat.shown?.id },
+      set: { id in
+        if id == Self.newTag { chat.open() } else if let id { chat.selected = id }
+      })
+    ) {
       Section {
-        Button {
-          chat.open()
-        } label: {
-          Label("New Chat", systemImage: "square.and.pencil")
-            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        Label("New", systemImage: "plus").tag(Self.newTag)
+          .help("Start a chat. Several can run at once, each with its own AIs.")
+        Label {
+          TextField("Search", text: $search).textFieldStyle(.plain).focused($searching)
+            .accessibilityLabel("Search chats")
+        } icon: {
+          Image(systemName: "magnifyingglass")
         }
-        .buttonStyle(.borderless)
-        .padding(.vertical, 4).padding(.horizontal, 6)
-        .background(fresh ? theme.primaryContainer : .clear, in: RoundedRectangle(cornerRadius: theme.controlRadius, style: .continuous))
-        .foregroundStyle(fresh ? theme.onPrimaryContainer : theme.text)
-        .help("Start a chat. Several can run at once, each with its own AIs.")
-        TextField("Search chats", text: $search)
-          .textFieldStyle(.roundedBorder)
-          .accessibilityLabel("Search chats")
+        .onTapGesture { searching = true }
       }
       Section {
         ForEach(unsaved) { item in
@@ -68,14 +69,11 @@ private struct OpenChatRow: View {
   @State private var confirming = false
   var body: some View {
     HStack(spacing: 8) {
-      Image(systemName: item.mode.symbol)
-        .foregroundStyle(item.room.onAir ? Color.teal : Color.secondary)
-        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: item.busy && !reduced)
-        .frame(width: 18)
-        .help(item.mode.title + " mode")
-      VStack(alignment: .leading, spacing: 1) {
-        Text(item.title).lineLimit(1)
-        Text(status).editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Text(item.title).lineLimit(1).truncationMode(.tail)
+        .help(item.mode.title + " · " + status)
+      if item.busy {
+        Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduced)
+          .foregroundStyle(.secondary).accessibilityLabel(status)
       }
       Spacer(minLength: 0)
       Button {
@@ -89,7 +87,6 @@ private struct OpenChatRow: View {
       .accessibilityLabel("Delete \(item.title)")
       .help("Delete this chat")
     }
-    .padding(.vertical, 3)
     .onHover { hovering = $0 }
     .confirmationDialog("Delete \u{201C}\(item.title)\u{201D}?", isPresented: $confirming) {
       Button("Delete Chat", role: .destructive, action: close)
