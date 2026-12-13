@@ -369,7 +369,7 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
                         },
                         label = "Effort", valueLabel = stop?.let { "${it.word}, ${it.name}" } ?: "Not on the slider",
                         range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
-                        purpose = SliderPurpose.Level, modifier = Modifier.fillMaxWidth(),
+                        purpose = SliderPurpose.Level, active = chat.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     T("Add stops in Settings › Chats on your ${Computer.word} to switch models here.", TextKind.Footnote, color = theme.secondaryText)

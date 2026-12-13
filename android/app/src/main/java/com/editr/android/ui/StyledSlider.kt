@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -68,6 +74,7 @@ fun StyledSlider(
     enabled: Boolean = true,
     low: String? = null,
     high: String? = null,
+    active: Boolean = false,
     onValueChangeFinished: () -> Unit = {},
 ) {
     val theme = LocalTheme.current
@@ -88,7 +95,7 @@ fun StyledSlider(
                 ),
             )
         } else {
-            Drawn(value, onValueChange, onValueChangeFinished, label, valueLabel, range, steps, purpose, origin, enabled, track)
+            Drawn(value, onValueChange, onValueChangeFinished, label, valueLabel, range, steps, purpose, origin, enabled, active, track)
         }
         if (high != null) {
             Spacer(Modifier.width(8.dp))
@@ -109,6 +116,7 @@ private fun Drawn(
     purpose: SliderPurpose,
     origin: Float?,
     enabled: Boolean,
+    active: Boolean,
     modifier: Modifier,
 ) {
     val theme = LocalTheme.current
@@ -130,6 +138,28 @@ private fun Drawn(
         animationSpec = if (retro || reduced) androidx.compose.animation.core.snap<Float>() else androidx.compose.animation.core.tween<Float>(180),
         label = "slider",
     )
+    // Retro: a move lights three cells above the value, like a VU meter's peak, falling back one a
+    // tick; while work runs the lit cells dance at eight ticks a second. Bloom's handle narrows
+    // while held. Nothing moves when the phone's animations are off.
+    var peak by remember { mutableIntStateOf(0) }
+    var tick by remember { mutableIntStateOf(0) }
+    var pressing by remember { mutableStateOf(false) }
+    LaunchedEffect(value) {
+        if (!retro || reduced) return@LaunchedEffect
+        peak = 3
+        while (peak > 0) {
+            delay(125)
+            peak -= 1
+        }
+    }
+    val pulsing = active && retro && !reduced
+    LaunchedEffect(pulsing) {
+        while (pulsing) {
+            delay(125)
+            tick += 1
+        }
+    }
+    val handle by animateFloatAsState(if (pressing && !reduced) 3f else 5f, label = "handle")
     val start = if (purpose == SliderPurpose.Rate) fractionOf(origin ?: (range.start + span / 2)) else 0f
     val stops = if (steps in 0..10 && steps + 2 <= 12 && (steps > 0 || purpose == SliderPurpose.Level)) steps + 2 else null
     Canvas(
@@ -143,9 +173,18 @@ private fun Drawn(
             .pointerInput(enabled, range, steps) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
-                    onDragStart = { change(snap(range.start + it.x / size.width * span)) },
-                    onDragEnd = { finish() },
-                    onDragCancel = { finish() },
+                    onDragStart = {
+                        pressing = true
+                        change(snap(range.start + it.x / size.width * span))
+                    },
+                    onDragEnd = {
+                        pressing = false
+                        finish()
+                    },
+                    onDragCancel = {
+                        pressing = false
+                        finish()
+                    },
                 ) { pointer, _ -> change(snap(range.start + pointer.position.x / size.width * span)) }
             }
             .semantics {
@@ -161,8 +200,8 @@ private fun Drawn(
     ) {
         when (theme.style) {
             Style.Folio -> folio(theme, shown, start, purpose, stops)
-            Style.Bloom -> bloom(theme, shown, start, purpose, stops)
-            else -> retroFader(theme, shown, start, purpose, stops)
+            Style.Bloom -> bloom(theme, shown, start, purpose, stops, handle)
+            else -> retroFader(theme, shown, start, purpose, stops, peak, if (pulsing) tick else null)
         }
     }
 }
@@ -194,7 +233,7 @@ private fun DrawScope.folio(theme: Theme, f: Float, start: Float, purpose: Slide
 }
 
 /** Material's tonal track and pill handle with a gap of canvas around it. */
-private fun DrawScope.bloom(theme: Theme, f: Float, start: Float, purpose: SliderPurpose, stops: Int?) {
+private fun DrawScope.bloom(theme: Theme, f: Float, start: Float, purpose: SliderPurpose, stops: Int?, handle: Float) {
     val mid = size.height / 2
     val w = size.width
     val th = 14.dp.toPx()
@@ -215,16 +254,16 @@ private fun DrawScope.bloom(theme: Theme, f: Float, start: Float, purpose: Slide
             drawCircle(if (t <= f) theme.onPrimary else theme.primary, dot, Offset(th / 2 + (w - th) * t, mid))
         }
     }
-    val hw = 5.dp.toPx()
-    val gap = 3.dp.toPx()
-    val hx = (x - hw / 2).coerceIn(0f, w - hw)
+    val hw = handle.dp.toPx()
+    val gap = (3f + (5f - handle) / 2).dp.toPx()
+    val hx = (x - hw / 2).coerceIn(gap, w - hw - gap)
     val hh = 28.dp.toPx()
     drawRoundRect(theme.canvas, Offset(hx - gap, mid - hh / 2), Size(hw + gap * 2, hh), CornerRadius(hw))
     drawRoundRect(theme.primary, Offset(hx, mid - hh / 2), Size(hw, hh), CornerRadius(hw / 2))
 }
 
 /** DJ hardware on the pixel grid: cells on whole pixels and a square cap that lands on a cell. */
-private fun DrawScope.retroFader(theme: Theme, f: Float, start: Float, purpose: SliderPurpose, stops: Int?) {
+private fun DrawScope.retroFader(theme: Theme, f: Float, start: Float, purpose: SliderPurpose, stops: Int?, peak: Int, tick: Int?) {
     val rate = purpose == SliderPurpose.Rate
     val px = { d: Int -> d.dp.toPx().roundToInt().toFloat() }
     val cell = px(if (rate) 2 else 6)
@@ -236,18 +275,23 @@ private fun DrawScope.retroFader(theme: Theme, f: Float, start: Float, purpose: 
     val lo = minOf(f, start)
     val hi = maxOf(f, start)
     val usual = (start * (count - 1)).roundToInt()
+    val above = (hi * count).roundToInt()
+    val phase = tick ?: 0
     for (i in 0 until count) {
         val centre = (i + 0.5f) / count
         val lit = if (rate) i == usual || (centre >= lo && centre <= hi) else centre > lo && centre < hi
-        val colour: Color = if (!lit) theme.hairline else when (purpose) {
+        val peaked = !lit && !rate && i >= above && i < above + peak
+        val ink = when (purpose) {
             SliderPurpose.Level -> PixelSpectrum.colors[minOf(5, i * 6 / count)]
             SliderPurpose.Amount -> theme.text
             SliderPurpose.Rate -> theme.primary
         }
+        val colour: Color = if (lit) ink else if (peaked) ink.copy(alpha = 0.45f) else theme.hairline
+        val p = if (lit) phase else 0
         val h = when (purpose) {
-            SliderPurpose.Level -> px(if (i % 2 == 0) 10 else 6)
-            SliderPurpose.Amount -> px(8)
-            SliderPurpose.Rate -> px(if (i == usual) 16 else if (abs(i - usual) % 4 == 0) 10 else 5)
+            SliderPurpose.Level -> px(if ((i + p) % 2 == 0) 10 else 6)
+            SliderPurpose.Amount -> px(if (tick != null && lit && i % 6 == tick % 6) 10 else 8)
+            SliderPurpose.Rate -> px(if (i == usual) 16 else if (abs(i - usual - p) % 4 == 0) 10 else 5)
         }
         drawRect(colour, Offset(i * pitch, mid - (h / 2).roundToInt()), Size(cell, h))
     }

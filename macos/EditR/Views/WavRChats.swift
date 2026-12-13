@@ -43,7 +43,7 @@ struct SavedChatContent: Decodable, Sendable {
   var projects: [String] { Set(chats.map(\.project)).filter { !$0.isEmpty && $0 != HandsFree.historyProject }.sorted() }
   /// The chats in the chat list: every saved chat except Go Live's sessions.
   var listed: [SavedChat] { chats.filter { !HandsFree.isHistory($0) } }
-  /// Go Live's saved sessions, newest first, for Settings › Computer Use.
+  /// Go Live's saved sessions, for Settings › History.
   var goLiveHistory: [SavedChat] { chats.filter(HandsFree.isHistory) }
 
   func reload() async {
@@ -93,6 +93,21 @@ struct SavedChatContent: Decodable, Sendable {
       brain.error = error.localizedDescription
       return false
     }
+  }
+  /// Delete saved chats, as in Settings › History, and close any of them that are open.
+  func delete(_ ids: [String]) async {
+    for id in ids {
+      do {
+        _ = try await brain.engine.run(["chats", "delete", "--id", id] + brain.guardArgs, as: Ignored.self)
+      } catch {
+        brain.error = error.localizedDescription
+      }
+      if let open = brain.chat.items.first(where: { $0.room.chatID == id }) {
+        open.room.stop()
+        brain.chat.close(open)
+      }
+    }
+    await reload()
   }
   func change(_ args: [String]) async {
     do {
@@ -258,7 +273,7 @@ struct ChatMenuItems: View {
       }
     }
     Divider()
-    Button("Delete…", systemImage: "trash", role: .destructive) { deleting = true }
+    Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
   }
 }
 
@@ -285,10 +300,12 @@ struct ChatPrompts: ViewModifier {
           .disabled(projectName.trimmingCharacters(in: .whitespaces).isEmpty)
         Button("Cancel", role: .cancel) {}
       }
-      .confirmationDialog("Delete \u{201C}\(chat.title)\u{201D}?", isPresented: $deleting) {
-        Button("Move to Trash", role: .destructive) { Task { await library.change(["delete", "--id", chat.id]) } }
+      // Asked as an alert with Cancel and Delete, as Claude Code asks before deleting a session.
+      .alert("Delete chat?", isPresented: $deleting) {
+        Button("Cancel", role: .cancel) {}
+        Button("Delete", role: .destructive) { Task { await library.change(["delete", "--id", chat.id]) } }
       } message: {
-        Text("The chat's file goes to the Trash, where you can still recover it.")
+        Text("\u{201C}\(chat.title)\u{201D} will be moved to the Trash, where you can still recover it.")
       }
   }
 }
@@ -358,16 +375,22 @@ struct ChatRow: View {
           .foregroundStyle(.secondary).accessibilityLabel(subtitle(open))
       }
       Spacer(minLength: 0)
-      Button {
-        deleting = true
+      // A ⋯ menu on hover, as in Claude Code: the same items as the right-click menu.
+      Menu {
+        if let open {
+          Button("Close", systemImage: "xmark.circle") { hub.close(open) }
+          Divider()
+        }
+        ChatMenuItems(chat: chat, library: library, renaming: $renaming, newTitle: $newTitle,
+          newProject: $newProject, projectName: $projectName, deleting: $deleting)
       } label: {
-        Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-          .frame(width: 18, height: 18).contentShape(Rectangle())
+        Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          .frame(width: 20, height: 18).contentShape(Rectangle())
       }
-      .buttonStyle(.borderless)
+      .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
       .opacity(hovering || selected ? 1 : 0)
-      .accessibilityLabel("Delete \(chat.title)")
-      .help("Delete this chat")
+      .accessibilityLabel("Options for \(chat.title)")
+      .help("Rename, move or delete this chat")
     }
     .contentShape(Rectangle())
     .onHover { hovering = $0 }

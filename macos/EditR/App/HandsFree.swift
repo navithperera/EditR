@@ -166,7 +166,7 @@ import FoundationModels
       return
     }
     if room.chatTitle.isEmpty { room.chatTitle = "Hands-free" }
-    // Go Live's sessions keep their own history, in Settings › Computer Use, not in the chat list.
+    // Go Live's sessions keep their own history, in Settings › History, not in the chat list.
     if room.chatProject.isEmpty { room.chatProject = Self.historyProject }
     UsRSession.shared.backgroundOverride = Self.background
     room.computerUse = mode

@@ -88,6 +88,8 @@ struct MixRWorking: View {
 /// Keep the continuous budget and band feedback, with native keyboard and VoiceOver controls.
 struct EffortSlider: View {
   @Binding var budget: MixRBudget
+  /// The council is working, so Retro's meter pulses.
+  var working = false
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack {
@@ -103,7 +105,7 @@ struct EffortSlider: View {
             budget.mode = .simple
             budget.level = $0
           }), range: 0...1, label: "Council effort", valueLabel: "\(budget.levelName), \(budget.summary)",
-          low: .init(title: "Quick"), high: .init(title: "Thorough"))
+          low: .init(title: "Quick"), high: .init(title: "Thorough"), active: working)
       }
       .help("More effort allows more rounds, time and usage")
       .onChange(of: budget.levelName) {

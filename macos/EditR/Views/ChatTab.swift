@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Chat tab's list, as in Claude Code: New and Search as rows, then every chat as one line in
 /// Recents, newest first, with projects after. A chat not saved yet sits with the rest; an
-/// untouched new chat is the New row, selected. Go Live's sessions are kept in Settings › Computer Use instead.
+/// untouched new chat is the New row, selected. Go Live's sessions are kept in Settings › History instead.
 struct ChatList: View {
   @ObservedObject var chat: ChatHub
   @ObservedObject var library = Brain.shared.chats
@@ -76,22 +76,26 @@ private struct OpenChatRow: View {
           .foregroundStyle(.secondary).accessibilityLabel(status)
       }
       Spacer(minLength: 0)
-      Button {
-        confirming = true
+      Menu {
+        Button("Delete", systemImage: "trash", role: .destructive) { confirming = true }
       } label: {
-        Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-          .frame(width: 18, height: 18).contentShape(Rectangle())
+        Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          .frame(width: 20, height: 18).contentShape(Rectangle())
       }
-      .buttonStyle(.borderless)
+      .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
       .opacity(hovering ? 1 : 0)
-      .accessibilityLabel("Delete \(item.title)")
+      .accessibilityLabel("Options for \(item.title)")
       .help("Delete this chat")
     }
     .onHover { hovering = $0 }
-    .confirmationDialog("Delete \u{201C}\(item.title)\u{201D}?", isPresented: $confirming) {
-      Button("Delete Chat", role: .destructive, action: close)
+    .contextMenu {
+      Button("Delete", systemImage: "trash", role: .destructive) { confirming = true }
+    }
+    .alert("Delete chat?", isPresented: $confirming) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive, action: close)
     } message: {
-      Text("This chat isn't saved, so its messages can't be recovered.")
+      Text("\u{201C}\(item.title)\u{201D} isn't saved yet, so its messages can't be recovered.")
     }
   }
   private var status: String {

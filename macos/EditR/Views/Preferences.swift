@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, chats, computerUse, models, voice, phones, dreamr
+  case general, editor, folder, changes, search, ais, chats, history, computerUse, models, voice, phones, dreamr
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -14,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .search: "Search & Atlas"
     case .ais: "Connected AIs"
     case .chats: "Chats"
+    case .history: "History"
     case .computerUse: "Computer Use"
     case .models: "Models"
     case .voice: "Voice"
@@ -30,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .search: "magnifyingglass"
     case .ais: "point.3.connected.trianglepath.dotted"
     case .chats: "bubble.left.and.bubble.right"
+    case .history: "clock.arrow.circlepath"
     case .computerUse: "cursorarrow.rays"
     case .models: "cpu"
     case .voice: "waveform"
@@ -73,7 +75,7 @@ struct Preferences: View {
       List(selection: Binding(get: { currentPane }, set: { pane = $0.rawValue })) {
         entries([.general, .editor, .search])
         Section("Memories") { entries([.folder, .changes, .dreamr]) }
-        Section("Connections") { entries([.ais, .chats, .computerUse, .models, .voice, .phones]) }
+        Section("Connections") { entries([.ais, .chats, .history, .computerUse, .models, .voice, .phones]) }
       }.navigationSplitViewColumnWidth(190)
         .scrollContentBackground(theme.isNative ? .automatic : .hidden)
         .background(theme.isNative ? Color.clear : theme.surface)
@@ -87,6 +89,7 @@ struct Preferences: View {
         case .search: SearchSettings()
         case .ais: AISettings(notice: $notice)
         case .chats: ChatsSettings()
+        case .history: HistorySettings()
         case .computerUse: ComputerUseSettings()
         case .models: ModelsSettings()
         case .voice: VoiceSettings()
@@ -567,7 +570,6 @@ private struct ComputerUseSettings: View {
       } footer: {
         Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
-      GoLiveHistory()
       Section {
         ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
           LookerRow(local: local)
@@ -1328,54 +1330,159 @@ private struct SoloLevelsSection: View {
   }
 }
 
-/// Go Live's saved sessions, kept out of the chat list: open one to carry on in Chat, or delete it.
-private struct GoLiveHistory: View {
-  @ObservedObject private var library = Brain.shared.chats
-  @State private var deleting: SavedChat?
-  var body: some View {
-    Section {
-      if library.goLiveHistory.isEmpty {
-        Text("Sessions you start with Go Live show here.").editrFont(.caption).foregroundStyle(.secondary)
+/// Saved chats and Go Live sessions, each in its own list: open one to carry on, delete one, or
+/// clear everything from the past hour, day, week or month, or all time.
+private struct HistorySettings: View {
+  enum Kind: String, CaseIterable, Identifiable {
+    case chats, goLive
+    var id: String { rawValue }
+    var title: String { self == .chats ? "Chats" : "Go Live" }
+  }
+  enum Span: String, CaseIterable, Identifiable {
+    case hour, day, week, month, all
+    var id: String { rawValue }
+    var title: String {
+      switch self {
+      case .hour: "Past hour"
+      case .day: "Past 24 hours"
+      case .week: "Past 7 days"
+      case .month: "Past 4 weeks"
+      case .all: "All time"
       }
-      ForEach(library.goLiveHistory) { chat in
-        HStack(spacing: 10) {
-          VStack(alignment: .leading, spacing: 1) {
-            Text(chat.title).lineLimit(1)
-            Text(ChatDates.when(chat.updated) + (chat.posts > 0 ? " · \(chat.posts) messages" : ""))
-              .editrFont(.caption).foregroundStyle(.secondary)
-          }
-          Spacer()
-          Button("Open") {
-            Task {
-              Brain.shared.area = .chat
-              await library.open(chat.id, in: Brain.shared.chat)
-              NSApp.activate()
-            }
-          }
-          .help("Carry on with this session in Chat")
-          Button {
-            deleting = chat
-          } label: {
-            Image(systemName: "trash")
-          }
-          .buttonStyle(.borderless)
-          .accessibilityLabel("Delete \(chat.title)")
-          .help("Delete this session")
-        }
-      }
-    } header: {
-      Text("Go Live history")
-    } footer: {
-      Text("Go Live sessions are saved here instead of in your chat list.")
     }
-    .task { await library.reload() }
-    .confirmationDialog(
-      "Delete \u{201C}\(deleting?.title ?? "")\u{201D}?",
-      isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
-    ) { chat in
-      Button("Move to Trash", role: .destructive) { Task { await library.change(["delete", "--id", chat.id]) } }
-    } message: { _ in
-      Text("The session's file goes to the Trash, where you can still recover it.")
+    /// The oldest change that counts, or nil for all time.
+    var since: Date? {
+      switch self {
+      case .hour: Date.now.addingTimeInterval(-3600)
+      case .day: Date.now.addingTimeInterval(-86_400)
+      case .week: Date.now.addingTimeInterval(-7 * 86_400)
+      case .month: Date.now.addingTimeInterval(-28 * 86_400)
+      case .all: nil
+      }
     }
   }
+  enum Clear: String, CaseIterable, Identifiable {
+    case both, chats, goLive
+    var id: String { rawValue }
+    var title: String {
+      switch self {
+      case .both: "Chats and Go Live"
+      case .chats: "Chats only"
+      case .goLive: "Go Live only"
+      }
+    }
+  }
+  @ObservedObject private var library = Brain.shared.chats
+  @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var kind = Kind.chats
+  @State private var search = ""
+  @State private var deleting: SavedChat?
+  @State private var span = Span.day
+  @State private var clear = Clear.both
+  @State private var clearing = false
+
+  var body: some View {
+    Form {
+      Section {
+        Picker("Show", selection: $kind) {
+          ForEach(Kind.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        TextField("Search", text: $search, prompt: Text("Search by title or project"))
+        if shown.isEmpty {
+          Text(search.isEmpty ? (kind == .chats ? "Saved chats show here." : "Sessions you start with Go Live show here.") : "Nothing matches.")
+            .editrFont(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(shown) { chat in row(chat) }
+      } header: {
+        Text(kind == .chats ? "Chat history" : "Go Live history")
+      } footer: {
+        Text(kind == .chats ? "Every saved chat, newest first. The chat list in Chat shows the same chats."
+          : "Go Live sessions are saved here instead of in your chat list.")
+      }
+      Section {
+        Picker("Delete from", selection: $span) {
+          ForEach(Span.allCases) { Text($0.title).tag($0) }
+        }
+        Picker("Delete", selection: $clear) {
+          ForEach(Clear.allCases) { Text($0.title).tag($0) }
+        }
+        HStack {
+          Text(count == 1 ? "1 saved chat" : "\(count) saved chats").foregroundStyle(.secondary).monospacedDigit()
+            .contentTransition(.numericText())
+          Spacer()
+          Button("Delete History…", role: .destructive) { clearing = true }
+            .disabled(count == 0)
+        }
+      } header: {
+        Text("Delete history")
+      } footer: {
+        Text("Deleted chats go to the Trash, where you can still recover them. Chats you haven't saved yet aren't touched.")
+      }
+    }
+    .formStyle(.grouped)
+    .animation(reduced ? nil : theme.animation, value: kind)
+    .task { await library.reload() }
+    .alert("Delete chat?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { chat in
+      Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive) { Task { await library.delete([chat.id]) } }
+    } message: { chat in
+      Text("\u{201C}\(chat.title)\u{201D} will be moved to the Trash, where you can still recover it.")
+    }
+    .alert(count == 1 ? "Delete 1 chat?" : "Delete \(count) chats?", isPresented: $clearing) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive) { Task { await library.delete(toClear.map(\.id)) } }
+    } message: {
+      Text("\(clear.title), \(span.title.lowercased()), will be moved to the Trash. Open chats among them close.")
+    }
+  }
+
+  private func row(_ chat: SavedChat) -> some View {
+    HStack(spacing: 10) {
+      VStack(alignment: .leading, spacing: 1) {
+        Text(chat.title).lineLimit(1)
+        Text(([ChatDates.when(chat.updated)] + (chat.posts > 0 ? ["\(chat.posts) messages"] : [])
+          + (kind == .chats && !chat.project.isEmpty ? [chat.project] : [])).joined(separator: " · "))
+          .editrFont(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+      Spacer()
+      Button("Open") {
+        Task {
+          Brain.shared.area = .chat
+          await library.open(chat.id, in: Brain.shared.chat)
+          NSApp.activate()
+        }
+      }
+      .help("Carry on with this chat in Chat")
+      Button {
+        deleting = chat
+      } label: {
+        Image(systemName: "trash")
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Delete \(chat.title)")
+      .help("Delete this chat")
+    }
+  }
+
+  private var shown: [SavedChat] {
+    let list = (kind == .chats ? library.listed : library.goLiveHistory).sorted { $0.updated > $1.updated }
+    let q = search.trimmingCharacters(in: .whitespaces)
+    guard !q.isEmpty else { return list }
+    return list.filter { $0.title.localizedCaseInsensitiveContains(q) || $0.project.localizedCaseInsensitiveContains(q) }
+  }
+  private var toClear: [SavedChat] {
+    let pool: [SavedChat] = switch clear {
+    case .both: library.chats
+    case .chats: library.listed
+    case .goLive: library.goLiveHistory
+    }
+    guard let since = span.since else { return pool }
+    return pool.filter { chat in
+      guard let date = try? Date(chat.updated, strategy: .iso8601) else { return false }
+      return date >= since
+    }
+  }
+  private var count: Int { toClear.count }
 }

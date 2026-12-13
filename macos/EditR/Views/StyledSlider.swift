@@ -35,7 +35,15 @@ struct StyledSlider: View {
   var valueLabel: String = ""
   var low: End? = nil
   var high: End? = nil
+  /// Work is under way that this slider sets, such as an AI writing: Retro's meter pulses.
+  var active: Bool = false
   @Environment(\.theme) private var theme
+  @Environment(\.controlActiveState) private var windowState
+  /// Retro: cells above the value that light when it moves and fall back a step per tick.
+  @State private var peak = 0
+  @State private var falling: Task<Void, Never>?
+  /// Bloom: the handle narrows while held, as Material's does.
+  @State private var pressing = false
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.isEnabled) private var enabled
   @FocusState private var focused: Bool
@@ -71,13 +79,27 @@ struct StyledSlider: View {
   private var drawn: some View {
     GeometryReader { proxy in
       let width = proxy.size.width
-      track(width: width)
-        .frame(width: width, height: proxy.size.height)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0)
-            .onChanged { drag in set(fraction: drag.location.x / max(width, 1)) }
-        )
+      // Retro's meter moves only while work runs, at its eight ticks a second, and stops when
+      // the window is in the background or Reduce Motion is on. Nothing runs on an idle page.
+      Group {
+        if pulsing {
+          TimelineView(.periodic(from: .now, by: 0.125)) { context in
+            track(width: width, tick: Int(context.date.timeIntervalSinceReferenceDate * 8))
+          }
+        } else {
+          track(width: width, tick: nil)
+        }
+      }
+      .frame(width: width, height: proxy.size.height)
+      .contentShape(Rectangle())
+      .gesture(
+        DragGesture(minimumDistance: 0)
+          .onChanged { drag in
+            if !pressing { pressing = true }
+            set(fraction: drag.location.x / max(width, 1))
+          }
+          .onEnded { _ in pressing = false }
+      )
     }
     .frame(height: height)
     .frame(minWidth: 80)
@@ -91,6 +113,8 @@ struct StyledSlider: View {
       }
     }
     .opacity(enabled ? 1 : 0.45)
+    .onChange(of: value) { flash() }
+    .animation(reduced ? nil : theme.animation, value: pressing)
     // Retro steps from cell to cell with no gliding, as its pixel art does.
     .animation(reduced || theme.style == .retro ? nil : theme.animation, value: value)
     .accessibilityElement()
@@ -146,11 +170,29 @@ struct StyledSlider: View {
     value = min(max(value + by * amount, range.lowerBound), range.upperBound)
   }
 
-  @ViewBuilder private func track(width: CGFloat) -> some View {
+  private var pulsing: Bool {
+    active && theme.style == .retro && !reduced && windowState != .inactive
+  }
+  /// Retro: a move lights three cells above the value, like a VU meter's peak, which fall back
+  /// one a tick. Nothing moves under Reduce Motion.
+  private func flash() {
+    guard theme.style == .retro, !reduced else { return }
+    peak = 3
+    falling?.cancel()
+    falling = Task { @MainActor in
+      while peak > 0 {
+        try? await Task.sleep(for: .milliseconds(125))
+        guard !Task.isCancelled else { return }
+        peak -= 1
+      }
+    }
+  }
+
+  @ViewBuilder private func track(width: CGFloat, tick: Int?) -> some View {
     switch theme.style {
     case .folio: folio(width)
     case .bloom: bloom(width)
-    default: retro(width)
+    default: retro(width, tick: tick)
     }
   }
 
@@ -206,8 +248,8 @@ struct StyledSlider: View {
         }
       }
       Capsule().fill(theme.primary)
-        .frame(width: 5, height: 28)
-        .padding(.horizontal, 3).background(theme.canvas, in: Capsule())
+        .frame(width: pressing ? 3 : 5, height: 28)
+        .padding(.horizontal, pressing ? 4 : 3).background(theme.canvas, in: Capsule())
         .offset(x: min(max(x - 5.5, -3), width - 8))
     }
     .clipShape(Rectangle())
@@ -220,7 +262,7 @@ struct StyledSlider: View {
   /// Amount: an even bar of ink cells, with no spectrum, as settings and work surfaces are quiet.
   /// Rate: a pitch scale of thin lines lit in the action colour from the usual setting.
   /// The value itself is always said in words beside or in the label.
-  private func retro(_ width: CGFloat) -> some View {
+  private func retro(_ width: CGFloat, tick: Int?) -> some View {
     let rate = purpose == .rate
     let cell: CGFloat = rate ? 2 : 6
     let gap: CGFloat = rate ? 4 : 2
@@ -235,9 +277,12 @@ struct StyledSlider: View {
         ForEach(0..<count, id: \.self) { i in
           let centre = (Double(i) + 0.5) / Double(count)
           let lit = rate ? (i == usual || (centre >= lo && centre <= hi)) : (centre > lo && centre < hi)
+          // The peak above the value after a move, half lit, falling back a cell a tick.
+          let above = Int((hi * Double(count)).rounded())
+          let peaked = !lit && !rate && i >= above && i < above + peak
           Rectangle()
-            .fill(lit ? retroColour(i, of: count) : theme.hairline)
-            .frame(width: cell, height: retroHeight(i, usual: usual))
+            .fill(lit ? retroColour(i, of: count) : peaked ? retroColour(i, of: count).opacity(0.45) : theme.hairline)
+            .frame(width: cell, height: retroHeight(i, usual: usual, tick: lit ? tick : nil))
         }
       }
       .frame(height: 22, alignment: .center)
@@ -265,11 +310,15 @@ struct StyledSlider: View {
     case .rate: theme.primary
     }
   }
-  private func retroHeight(_ i: Int, usual: Int) -> CGFloat {
+  /// Cell heights. While work runs, a level meter's lit cells swap heights each tick, so the
+  /// meter dances like a DJ's; an amount bar's lit cells step up one at a time.
+  private func retroHeight(_ i: Int, usual: Int, tick: Int? = nil) -> CGFloat {
+    if let tick, purpose == .amount { return i % 6 == tick % 6 ? 10 : 8 }
+    let phase = tick ?? 0
     switch purpose {
-    case .level: i % 2 == 0 ? 10 : 6
+    case .level: (i + phase) % 2 == 0 ? 10 : 6
     case .amount: 8
-    case .rate: i == usual ? 16 : (abs(i - usual) % 4 == 0 ? 10 : 5)
+    case .rate: i == usual ? 16 : (abs(i - usual - phase) % 4 == 0 ? 10 : 5)
     }
   }
 }

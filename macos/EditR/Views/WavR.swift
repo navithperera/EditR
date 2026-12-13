@@ -1600,7 +1600,7 @@ struct ChatView: View {
       }
       if council.on {
         HStack(alignment: .center, spacing: 14) {
-          EffortSlider(budget: $mixr.budget)
+          EffortSlider(budget: $mixr.budget, working: council.running)
           Button {
             showMore.toggle()
           } label: {
@@ -1748,7 +1748,8 @@ struct SoloEffortSlider: View {
               withAnimation(reduced ? nil : theme.animation) { room.setSoloLevel(stop) }
             }),
           range: 0...Double(stops.count - 1), step: 1, label: "Effort",
-          valueLabel: level.map { "\(ChatLevels.word(for: $0, of: stops.count)), \(detail($0))" } ?? "Not one of the stops"
+          valueLabel: level.map { "\(ChatLevels.word(for: $0, of: stops.count)), \(detail($0))" } ?? "Not one of the stops",
+          active: room.live && !room.typing.isEmpty
         )
       } else {
         Text("Add stops in Settings › Chats to switch models here.")
