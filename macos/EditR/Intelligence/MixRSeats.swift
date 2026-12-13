@@ -167,6 +167,8 @@ struct LMStudioSeat: MixRSeat {
       let after = roster.lastIndex { $0.engine == .claude || $0.engine == .codex }.map { $0 + 1 } ?? 0
       roster.insert(Self.newGemini(), at: after)
     }
+    // Solo's effort slider follows the AIs found, until the owner sets its stops.
+    ChatLevels.shared.ensureDefaults(tools: tools)
   }
   /// Gemini's default seat: the first model Antigravity lists, at high effort.
   static func newGemini() -> MixRMember {
@@ -279,7 +281,7 @@ struct LMStudioSeat: MixRSeat {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty || !files.isEmpty, !running else { return }
     let room = self.room
-    if !room.live { room.newChat(members: [], saveHistory: true) }
+    if !room.live { room.newChat(members: [], saveHistory: true, solo: false) }
     // The chat so far, as the council's context: Group replies, invited AIs and earlier answers.
     let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" + WavRRoom.fileNote($0) }
       .joined(separator: "\n\n")

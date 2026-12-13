@@ -380,12 +380,26 @@ private struct AISettings: View {
   }
 }
 
-/// How new chats open.
+/// How new chats open, and the models on Solo's effort slider.
 private struct ChatsSettings: View {
   @AppStorage("chatsStartOnAir") private var startsOnAir = false
   @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
+  @AppStorage("chatDefaultMode") private var defaultMode = ChatMode.solo.rawValue
   var body: some View {
     Form {
+      Section {
+        Picker(selection: $defaultMode) {
+          ForEach(ChatMode.allCases) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("New chats start in", ChatMode(rawValue: defaultMode)?.summary ?? "")
+        }
+        .pickerStyle(.segmented)
+      } header: {
+        Text("Mode")
+      } footer: {
+        Text("Switch any chat between Solo, Group and Council at the top of the chat. Its messages stay.")
+      }
+      SoloLevelsSection()
       Section {
         Toggle(isOn: $searchesByDefault) {
           titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
@@ -1215,5 +1229,112 @@ private struct UsRStopPreview: View {
     .padding(.horizontal, 12).frame(height: 36)
     .background(Color.orange.gradient, in: Capsule())
     .accessibilityHidden(true)
+  }
+}
+
+/// The stops on Solo's effort slider: a model and effort for each, lowest first, and the stop new
+/// chats start on.
+private struct SoloLevelsSection: View {
+  @ObservedObject private var levels = ChatLevels.shared
+  @ObservedObject private var mixr = Brain.shared.mixr
+  @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  var body: some View {
+    Section {
+      ForEach(Array(levels.stops.enumerated()), id: \.offset) { index, stop in
+        HStack(spacing: 10) {
+          Text(ChatLevels.word(for: index, of: levels.stops.count))
+            .editrFont(.caption).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+          modelMenu(index, stop)
+          if !MixRCatalog.efforts(for: stop).isEmpty {
+            Picker("Effort", selection: Binding(get: { stop.effort }, set: { value in update { $0[index].effort = value } })) {
+              Text("Default").tag("")
+              ForEach(MixRCatalog.efforts(for: stop), id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden().fixedSize()
+            .help("How hard \(stop.name) thinks at this stop")
+          }
+          Spacer(minLength: 0)
+          Button {
+            move(index, by: -1)
+          } label: {
+            Image(systemName: "chevron.up")
+          }
+          .buttonStyle(.borderless).disabled(index == 0)
+          .accessibilityLabel("Move \(stop.name) to a lower stop")
+          Button {
+            move(index, by: 1)
+          } label: {
+            Image(systemName: "chevron.down")
+          }
+          .buttonStyle(.borderless).disabled(index == levels.stops.count - 1)
+          .accessibilityLabel("Move \(stop.name) to a higher stop")
+          Button {
+            update { $0.remove(at: index) }
+          } label: {
+            Image(systemName: "minus.circle")
+          }
+          .buttonStyle(.borderless).disabled(levels.stops.count == 1)
+          .help("Remove this stop")
+          .accessibilityLabel("Remove \(stop.name)")
+        }
+      }
+      HStack {
+        Button("Add a Stop", systemImage: "plus") {
+          update { $0.append($0.last ?? ChatLevels.fallback[0]) }
+        }
+        .disabled(levels.stops.count >= ChatLevels.maxLevels)
+        Spacer()
+        if levels.custom {
+          Button("Use Defaults") { withAnimation(reduced ? nil : theme.animation) { levels.reset(tools: mixr.tools) } }
+        }
+      }.buttonStyle(.borderless)
+      Picker("New chats start at", selection: Binding(get: { levels.startLevel }, set: { levels.start = $0 })) {
+        ForEach(Array(levels.stops.enumerated()), id: \.offset) { index, stop in
+          Text("\(ChatLevels.word(for: index, of: levels.stops.count)): \(stop.name)").tag(index)
+        }
+      }
+    } header: {
+      Text("Solo's effort slider")
+    } footer: {
+      Text("Lowest effort first. Moving the slider in a Solo chat hands the conversation to that stop's model, such as Claude Haiku for quick questions and Claude Opus at max effort for hard ones. Up to \(ChatLevels.maxLevels) stops.")
+    }
+    .task { await mixr.load() }
+  }
+
+  /// The models a stop can use: Claude, Codex and Gemini when installed, Apple Intelligence and
+  /// LM Studio's models.
+  private func modelMenu(_ index: Int, _ stop: MixRMember) -> some View {
+    Menu(stop.name) {
+      ForEach(mixr.tools, id: \.kind) { tool in
+        Menu(tool.kind == .gemini ? "Gemini" : tool.kind == .codex ? "Codex" : "Claude") {
+          ForEach(WavRModels.list(tool.kind), id: \.slug) { model in
+            Button(model.name) {
+              let engine: MixRMember.Engine = tool.kind == .claude ? .claude : tool.kind == .codex ? .codex : .gemini
+              set(index, MixRMember(engine: engine, model: model.slug, effort: stop.engine == engine ? stop.effort : ""))
+            }
+          }
+        }
+      }
+      Button("Apple Intelligence") { set(index, MixRMember(engine: .apple)) }
+      if !mixr.lmModels.isEmpty {
+        Menu("LM Studio") {
+          ForEach(mixr.lmModels, id: \.self) { model in
+            Button(model) { set(index, MixRMember(engine: .lmStudio, model: model)) }
+          }
+        }
+      }
+    }
+    .fixedSize()
+    .help("The model that answers at this stop")
+  }
+  private func set(_ index: Int, _ member: MixRMember) { update { $0[index] = member } }
+  private func move(_ index: Int, by offset: Int) {
+    update { $0.swapAt(index, index + offset) }
+  }
+  private func update(_ edit: (inout [MixRMember]) -> Void) {
+    var stops = levels.stops
+    edit(&stops)
+    withAnimation(reduced ? nil : theme.animation) { levels.set(stops) }
   }
 }

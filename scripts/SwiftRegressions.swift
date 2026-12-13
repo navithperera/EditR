@@ -1160,6 +1160,44 @@ import SwiftUI
     precondition(!WavRRoom.mentions("@Claude Opus #2 what next?", "Claude Opus"))
     precondition(WavRRoom.mentions("thanks @claude opus, and you", "Claude Opus"))
     precondition(!WavRRoom.mentions("@Claudette hi", "Claude"))
+    // Solo: one AI answers as the owner's assistant, the effort slider's stop picks which, a
+    // slider move takes effect by the next message, and adding a second AI makes it a Group.
+    let chatLevels = ChatLevels.shared
+    let (oldStops, oldCustom, oldStart) = (chatLevels.levels, chatLevels.custom, chatLevels.start)
+    chatLevels.set([MixRMember(engine: .claude, model: "haiku"), MixRMember(engine: .claude, model: "opus", effort: "max")])
+    chatLevels.start = 0
+    var soloPrompts: [String] = []
+    let soloRoom = WavRRoom(respond: { _, _, _, _ in preconditionFailure("command members converse") }) { member, prompt, session, _ in
+      soloPrompts.append(prompt)
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("editr-test-\(UUID().uuidString)")
+      return ("\(member.name) here", session ?? AICommand.Session(id: member.name, folder: folder))
+    }
+    soloRoom.newChat(members: [], saveHistory: false, onAir: false, solo: true)
+    precondition(soloRoom.solo && soloRoom.soloLevel == 0 && soloRoom.members.map(\.name) == ["Claude Haiku"])
+    soloRoom.say("Hi")
+    await soloRoom.replying?.value
+    precondition(soloRoom.posts.map(\.sender) == ["You", "Claude Haiku"])
+    precondition(soloPrompts.last!.contains("AI assistant") && !soloPrompts.last!.contains("group chat"))
+    soloRoom.setSoloLevel(1)
+    precondition(soloRoom.soloLevel == 1 && soloRoom.members.map(\.name) == ["Claude Haiku"])
+    soloRoom.say("Think harder")
+    precondition(soloRoom.members.count == 1
+      && soloRoom.members[0].engine == .command(kind: .claude, model: "opus", effort: "max", search: MixRMember.searchesByDefault))
+    await soloRoom.replying?.value
+    precondition(soloRoom.posts.last?.sender == "Claude Opus" && soloRoom.posts.count == 4)
+    // The newcomer starts from the recent chat, so the conversation carries on.
+    precondition(soloPrompts.last!.contains("Hi") && soloPrompts.last!.contains("Claude Haiku here"))
+    soloRoom.addSeat(.apple)
+    precondition(!soloRoom.solo && soloRoom.soloLevel == nil && soloRoom.members.count == 2)
+    soloRoom.setSolo(true)
+    precondition(soloRoom.solo && soloRoom.members.map(\.name) == ["Claude Haiku"])
+    soloRoom.setSolo(false)
+    precondition(!soloRoom.solo && Set(soloRoom.members.map(\.engine.kind)) == ["claude", "apple"])
+    soloRoom.stop()
+    precondition(!soloRoom.solo && soloRoom.members.isEmpty)
+    if oldCustom { chatLevels.set(oldStops) } else { chatLevels.reset(tools: []) }
+    chatLevels.start = oldStart
+
     var personas: [String] = []
     var resumed: [String] = []
     let team = WavRRoom(respond: { _, _, _, _ in preconditionFailure("command members converse") }) { member, prompt, session, _ in

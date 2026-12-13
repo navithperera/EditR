@@ -532,13 +532,28 @@ import Security
     case "chat.new":
       guard device.chat == "post" else { throw Refused("This phone can't start chats.") }
       let item = brain.chat.open()
-      if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+      if !item.room.live {
+        item.room.start(onAir: WavRRoom.startsOnAir)
+        if ChatMode.forNewChats == .solo { item.room.setSolo(true) }
+      }
       return chatSummary(item)
     case "chat.mode":
-      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let council = p["council"]?.bool else {
+      // "mode" is solo, group or council; phones from before Solo send "council" alone.
+      let wanted = p["mode"]?.string.flatMap(ChatMode.init(rawValue:)) ?? p["council"]?.bool.map { $0 ? ChatMode.council : .group }
+      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let mode = wanted else {
         throw Refused("Choose a chat.")
       }
-      item.council.on = council
+      guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then change the mode.") }
+      guard mode != .council || item.room.computerUse == .off else { throw Refused("Turn Computer Use off first: the council can't use your Mac.") }
+      if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+      item.mode = mode
+      return chatSummary(item)
+    case "chat.level":
+      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let level = p["level"]?.int else {
+        throw Refused("Choose a chat.")
+      }
+      guard item.mode == .solo else { throw Refused("The effort slider is for Solo chats.") }
+      item.room.setSoloLevel(level)
       return chatSummary(item)
     case "chat.members":
       guard device.chat != "off", let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
@@ -803,6 +818,14 @@ import Security
       "members": .array(item.room.participants.map { .string($0.name) }),
       "typing": .array(item.room.typing.sorted().map(JSON.string)),
       "latest": JSON(item.room.posts.last?.id ?? 0), "computerUse": .string(item.room.computerUse.rawValue),
+      // Solo: the mode, the slider's stops (lowest effort first) and where it is.
+      "mode": .string(item.mode.rawValue),
+      "levels": .array(ChatLevels.shared.stops.enumerated().map { index, stop in
+        JSON.object(["name": .string(stop.name), "effort": .string(stop.effort),
+          "word": .string(ChatLevels.word(for: index, of: ChatLevels.shared.stops.count))])
+      }),
+      "level": item.room.soloLevel.map { JSON($0) } ?? .null,
+      "solo": .string(item.room.soloMember?.name ?? ""),
     ]
   }
   private static func post(_ p: WavRRoom.Post) -> JSON {

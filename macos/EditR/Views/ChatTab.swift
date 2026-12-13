@@ -29,10 +29,10 @@ private struct OpenChatRow: View {
   let close: () -> Void
   var body: some View {
     HStack(spacing: 8) {
-      Image(systemName: item.council.on ? "circle.hexagongrid" : "bubble.left.and.bubble.right")
+      Image(systemName: item.mode.symbol)
         .foregroundStyle(item.room.onAir ? Color.teal : Color.secondary)
         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: item.busy && !reduced)
-        .help(item.council.on ? "Council mode" : "Group mode")
+        .help(item.mode.title + " mode")
       VStack(alignment: .leading, spacing: 1) {
         Text(item.title).lineLimit(1)
         Text(status).editrFont(.caption).foregroundStyle(.secondary)
@@ -50,6 +50,9 @@ private struct OpenChatRow: View {
     if item.council.running { return "Council working…" }
     if item.isUnused { return "New" }
     if !item.room.autosave { return "Not saved" }
+    if item.mode == .solo, let member = item.room.soloMember {
+      return member.name + (item.room.onAir ? " · on air" : "") + (item.room.autosave ? " · saving" : "")
+    }
     let people = "\(item.room.participants.count + 1) in the chat"
     return people + (item.room.onAir ? " · on air" : "") + (item.room.autosave ? " · saving" : "")
   }

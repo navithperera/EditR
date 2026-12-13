@@ -124,7 +124,8 @@ import FoundationModels
     let item = brain.chat.open()
     let room = item.room
     if !room.live { room.start(onAir: false) }
-    item.council.on = false
+    // Go Live picks its own driver, so the chat is a Group whatever new chats start as.
+    item.mode = .group
     let choice = Self.choice
     switch choice {
     case .command(let driver):

@@ -348,7 +348,7 @@ private struct ChatRow: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 5) {
           if let open {
-            Image(systemName: open.council.on ? "circle.hexagongrid" : "bubble.left.and.bubble.right")
+            Image(systemName: open.mode.symbol)
               .foregroundStyle(open.room.onAir ? Color.teal : Color.secondary).editrFont(.caption)
               .symbolEffect(.variableColor.iterative, options: .repeating, isActive: open.busy)
           }

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Solo chats.** Chat has a third mode beside Group and Council: **Solo · Group · Council**, with Solo the default for new chats. In Solo one AI answers as your assistant, as in Claude Code. An effort slider under the message box moves between models you choose in Settings › Chats, such as Claude Haiku for quick questions, a Codex model in the middle and Claude Opus at max effort for hard ones. The next message goes to the model you stop on, which picks up the conversation so far. Solo chats share folders, take files, use Computer Use and save to projects as any chat does. Adding a second AI turns a Solo chat into a Group, and a Group chat that goes Solo gets its AIs back when it leaves. Settings › Chats sets the mode new chats start in, the slider's stops (up to five, each a model and effort) and where the slider starts.
+- Phones show and change a chat's mode, including Solo, and move Solo's effort slider.
+
 ## 0.6.1
 
 - **Mac workspace.** Added Retro alongside Native, Folio and Bloom, a choice of Home tiles or lists, custom fonts and a combined Search & Atlas settings page.
