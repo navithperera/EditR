@@ -13,8 +13,8 @@ android {
         applicationId = "com.editr.android"
         minSdk = 30
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.6.6"
+        versionCode = 12
+        versionName = "0.6.7"
     }
 
     buildTypes {
