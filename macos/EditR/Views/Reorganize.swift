@@ -385,6 +385,9 @@ struct AIChoiceRows: View {
           if member.engine == .claude {
             Picker("Model", selection: binding(\.model)) {
               ForEach(MixRCatalog.claudeModels, id: \.0) { Text($0.1).tag($0.0) }
+              Section("More Models") {
+                ForEach(MixRCatalog.claudeOlderModels, id: \.0) { Text($0.1).tag($0.0) }
+              }
             }
           } else if member.engine == .gemini {
             Picker("Model", selection: binding(\.model)) {
@@ -395,7 +398,12 @@ struct AIChoiceRows: View {
             Picker("Model", selection: binding(\.model)) {
               Text("Default").tag("")
               ForEach(MixRCatalog.codexModels, id: \.slug) { Text($0.name).tag($0.slug) }
-              if !member.model.isEmpty && !MixRCatalog.codexModels.contains(where: { $0.slug == member.model }) {
+              if !MixRCatalog.codexOlderModels.isEmpty {
+                Section("More Models") {
+                  ForEach(MixRCatalog.codexOlderModels, id: \.slug) { Text($0.name).tag($0.slug) }
+                }
+              }
+              if !member.model.isEmpty && !(MixRCatalog.codexModels + MixRCatalog.codexOlderModels).contains(where: { $0.slug == member.model }) {
                 Text(member.model).tag(member.model)
               }
             }

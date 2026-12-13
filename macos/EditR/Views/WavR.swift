@@ -2038,9 +2038,7 @@ struct ChatMembers: View {
     Menu {
       ForEach(mixr.tools, id: \.kind) { tool in
         Menu(tool.kind == .gemini ? "Gemini" : tool.kind == .codex ? "Codex" : "Claude") {
-          ForEach(WavRModels.list(tool.kind), id: \.slug) { m in
-            Button(m.name) { room.addSeat(fresh(tool.kind, model: m.slug)) }
-          }
+          ModelButtons(kind: tool.kind) { room.addSeat(fresh(tool.kind, model: $0)) }
         }
       }
       if SystemLanguageModel.default.isAvailable {
@@ -2118,6 +2116,39 @@ enum WavRModels {
         ? [(slug: "", name: "Default")] : MixRCatalog.geminiModels.map { (slug: $0.slug, name: $0.name) }
     }
   }
+  /// Older models, kept under More Models so the newest come first.
+  static func older(_ kind: AICommand.Kind) -> [(slug: String, name: String)] {
+    switch kind {
+    case .claude: MixRCatalog.claudeOlderModels.map { (slug: $0.0, name: $0.1) }
+    case .codex: MixRCatalog.codexOlderModels.map { (slug: $0.slug, name: $0.name) }
+    case .gemini: []
+    }
+  }
+  /// A model's name from either list, its slug if neither has it.
+  static func name(_ kind: AICommand.Kind, _ slug: String) -> String {
+    (list(kind) + older(kind)).first { $0.slug == slug }?.name ?? (slug.isEmpty ? "Default" : slug)
+  }
+}
+
+/// The newest models as buttons, then the older ones in a More Models menu.
+struct ModelButtons: View {
+  let kind: AICommand.Kind
+  let choose: (String) -> Void
+  /// With Claude Code's note, such as "Fable 5.1 (Requires usage credits)".
+  private func label(_ m: (slug: String, name: String)) -> String {
+    guard kind == .claude, let note = MixRCatalog.claudeNote(m.slug) else { return m.name }
+    return "\(m.name) (\(note))"
+  }
+  var body: some View {
+    ForEach(WavRModels.list(kind), id: \.slug) { m in Button(label(m)) { choose(m.slug) } }
+    let older = WavRModels.older(kind)
+    if !older.isEmpty {
+      Divider()
+      Menu("More Models") {
+        ForEach(older, id: \.slug) { m in Button(label(m)) { choose(m.slug) } }
+      }
+    }
+  }
 }
 
 /// Model, effort and web search for an AI EditR runs in this chat. Changes apply from its next
@@ -2131,10 +2162,18 @@ private struct WavRMemberControls: View {
     VStack(alignment: .leading, spacing: 2) {
       switch member.engine {
       case .command(let kind, let model, let effort, let search):
-        Menu("Model: " + (WavRModels.list(kind).first { $0.slug == model }?.name ?? (model.isEmpty ? "Default" : model))) {
+        Menu("Model: " + WavRModels.name(kind, model)) {
           Picker("Model", selection: Binding(get: { model }, set: { room.setModel(member.name, $0) })) {
             ForEach(WavRModels.list(kind), id: \.slug) { Text($0.name).tag($0.slug) }
           }.pickerStyle(.inline).labelsHidden()
+          let older = WavRModels.older(kind)
+          if !older.isEmpty {
+            Menu("More Models") {
+              Picker("Model", selection: Binding(get: { model }, set: { room.setModel(member.name, $0) })) {
+                ForEach(older, id: \.slug) { Text($0.name).tag($0.slug) }
+              }.pickerStyle(.inline).labelsHidden()
+            }
+          }
         }
         .menuStyle(.borderlessButton).fixedSize().editrFont(.caption)
         .help("Which model \(member.name) uses. Changing it starts a new conversation.")

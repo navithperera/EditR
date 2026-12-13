@@ -1023,6 +1023,16 @@ import SwiftUI
     // Claude's model names carry the version Claude Code reports, read from its model ids.
     precondition(ClaudeVersions.parse("claude-opus-5-5")! == ("opus", "5.5") && ClaudeVersions.parse("claude-haiku-5-5-20261001")! == ("haiku", "5.5"))
     precondition(ClaudeVersions.parse("claude-opus-6[1m]")! == ("opus", "6") && ClaudeVersions.parse("claude-3-5-sonnet-20241022") == nil)
+    // Newest of each line first; the rest under More Models.
+    let codexSplit = MixRCatalog.newestFirst(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-luna"], slug: { $0 })
+    precondition(codexSplit.newest == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] && codexSplit.older == ["gpt-6.2-astra", "gpt-6.1-sol", "gpt-5.6-luna"])
+    // Claude Code's own list: main models by family, older ones by id, with notes and efforts.
+    let catalogJSON = #"{"catalog":{"config":{"models":[{"id":"claude-opus-5-5","name":"Opus 5.5","section":"main","runtime":{"family":"opus","effort_levels":["low","max"]}},{"id":"claude-fable-5-1","name":"Fable 5.1","section":"overflow","badge":{"message":"Requires usage credits"}},{"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","section":"overflow"}]}}}"#
+    let catalog = ClaudeCatalog.parse(Data(catalogJSON.utf8))!
+    precondition(catalog.main == [.init(slug: "opus", name: "Opus 5.5", note: nil, efforts: ["low", "max"])])
+    precondition(catalog.overflow.map(\.slug) == ["claude-fable-5-1", "claude-haiku-4-5-20251001"] && catalog.overflow[0].note == "Requires usage credits")
+    precondition(ClaudeCatalog.parse(Data("{}".utf8)) == nil)
+    precondition(ClaudeVersions.older.first == "claude-fable-5-1" && ClaudeVersions.older.contains("claude-opus-4-5") && ClaudeVersions.idTitle("claude-opus-4-5") == "Opus 4.5")
     precondition(ClaudeVersions.newer("5.10", than: "5.5") && !ClaudeVersions.newer("4.5", than: "5.5") && ClaudeVersions.newer("6", than: "5.5"))
     precondition(ClaudeVersions.modelIDs(#"{"type":"system","subtype":"init","model":"claude-opus-5-5"}"# + "\n" + #"{"type":"result","modelUsage":{"claude-haiku-5-5":{}}}"#) == ["claude-opus-5-5", "claude-haiku-5-5"])
     precondition(UsRSession.Hands(kind: .claude, model: "haiku", name: "Claude Haiku").name == "Claude Haiku 5.5" && UsRSession.Hands.haiku == .init(kind: .claude, model: "haiku", name: "old"))

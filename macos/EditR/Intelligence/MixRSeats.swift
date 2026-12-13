@@ -46,15 +46,48 @@ struct MixRMember: Codable, Identifiable, Equatable, Sendable {
 
 /// The models and effort levels each kind of member offers.
 enum MixRCatalog {
-  /// Named with the version Claude Code last reported for each, so they follow its newest models.
+  /// Claude Code's main models, named as its own picker names them. Each is chosen by its
+  /// family, such as "opus", so a choice follows Claude Code to the next version.
   static var claudeModels: [(String, String)] {
-    [("", "Default")] + ClaudeVersions.families.map { ($0, ClaudeVersions.title($0)) }
+    if let main = ClaudeCatalog.shared?.main, !main.isEmpty { return [("", "Default")] + main.map { ($0.slug, $0.name) } }
+    return [("", "Default")] + ClaudeVersions.families.map { ($0, ClaudeVersions.title($0)) }
   }
   static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
-  /// Codex's list, read from Codex itself when MixR opens.
+  /// Claude's models before the newest of each, for a More Models menu.
+  static var claudeOlderModels: [(String, String)] {
+    if let overflow = ClaudeCatalog.shared?.overflow { return overflow.map { ($0.slug, $0.name) } }
+    return ClaudeVersions.older.map { ($0, ClaudeVersions.idTitle($0)) }
+  }
+  /// What Claude Code notes beside a model, such as "Requires usage credits".
+  static func claudeNote(_ slug: String) -> String? {
+    ClaudeCatalog.shared?.all.first { $0.slug == slug }?.note
+  }
+  /// Codex's list, read from Codex itself when MixR opens: the newest of each line here, the
+  /// rest in `codexOlderModels` for a More Models menu.
   nonisolated(unsafe) static var codexModels: [(slug: String, name: String, efforts: [String])] = []
+  nonisolated(unsafe) static var codexOlderModels: [(slug: String, name: String, efforts: [String])] = []
   static func codexName(_ slug: String) -> String {
-    codexModels.first { $0.slug == slug }?.name ?? slug
+    (codexModels + codexOlderModels).first { $0.slug == slug }?.name ?? slug
+  }
+  /// Splits models into the newest of each line and the older ones, keeping their order. A line
+  /// is the slug without its version: gpt-6.2-sol and gpt-6.1-sol are both gpt-*-sol.
+  nonisolated static func newestFirst<M>(_ models: [M], slug: (M) -> String) -> (newest: [M], older: [M]) {
+    func parts(_ slug: String) -> (line: String, version: String) {
+      let tokens = slug.split(separator: "-").map(String.init)
+      let isVersion = { (t: String) in t.first?.isNumber == true && t.allSatisfy { $0.isNumber || $0 == "." } }
+      return (tokens.map { isVersion($0) ? "*" : $0 }.joined(separator: "-"), tokens.first(where: isVersion) ?? "")
+    }
+    var best: [String: String] = [:]
+    for model in models {
+      let p = parts(slug(model))
+      if best[p.line] == nil || ClaudeVersions.newer(p.version, than: best[p.line]) { best[p.line] = p.version }
+    }
+    var newest: [M] = [], older: [M] = [], kept = Set<String>()
+    for model in models {
+      let p = parts(slug(model))
+      if p.version == best[p.line], kept.insert(p.line).inserted { newest.append(model) } else { older.append(model) }
+    }
+    return (newest, older)
   }
   /// Gemini's models through Antigravity, read from `agy` when MixR opens.
   nonisolated(unsafe) static var geminiModels: [(slug: String, name: String, efforts: [String])] = []
@@ -65,8 +98,8 @@ enum MixRCatalog {
   }
   static func efforts(for member: MixRMember) -> [String] {
     switch member.engine {
-    case .claude: claudeEfforts
-    case .codex: codexModels.first { $0.slug == member.model }?.efforts ?? ["low", "medium", "high", "xhigh", "max"]
+    case .claude: ClaudeCatalog.shared?.all.first { $0.slug == member.model }?.efforts.nilIfEmpty ?? claudeEfforts
+    case .codex: (codexModels + codexOlderModels).first { $0.slug == member.model }?.efforts ?? ["low", "medium", "high", "xhigh", "max"]
     case .gemini:
       (geminiModels.first { $0.slug == member.model } ?? geminiModels.first)?.efforts.nilIfEmpty
         ?? ["low", "medium", "high", "xhigh", "max"]
@@ -145,7 +178,9 @@ struct LMStudioSeat: MixRSeat {
     }
     tools = await Task.detached { AICommand.installed() }.value
     if let codex = tools.first(where: { $0.kind == .codex }) {
-      MixRCatalog.codexModels = await AICommand.codexModels(codex)
+      let split = MixRCatalog.newestFirst(await AICommand.codexModels(codex), slug: \.slug)
+      MixRCatalog.codexModels = split.newest
+      MixRCatalog.codexOlderModels = split.older
     }
     if let gemini = tools.first(where: { $0.kind == .gemini }) {
       MixRCatalog.geminiModels = await AICommand.geminiModels(gemini)
@@ -337,10 +372,41 @@ enum ClaudeVersions {
   nonisolated static let families = ["fable", "opus", "sonnet", "haiku"]
   nonisolated static let fallback = ["fable": "5.2", "opus": "5.5", "sonnet": "5.5", "haiku": "5.5"]
   nonisolated private static let key = "claudeModelVersions"
+  nonisolated private static let olderKey = "claudeOlderModels"
+  /// Older models Claude Code answered with when this was written; the ones it replaces later
+  /// are added as it reports newer ones.
+  nonisolated static let knownOlder = ["claude-opus-5", "claude-sonnet-5", "claude-fable-5-1", "claude-fable-5", "claude-opus-4-5", "claude-haiku-4-5"]
+
+  /// Model ids older than the newest of each family, newest first within each family.
+  nonisolated static var older: [String] {
+    let saved = UserDefaults.standard.stringArray(forKey: olderKey) ?? []
+    var seen = Set<String>()
+    let ids = (saved + knownOlder).filter { id in
+      guard let p = parse(id), seen.insert(id).inserted else { return false }
+      return newer(current(p.family), than: p.version)
+    }
+    return families.flatMap { family in
+      ids.filter { parse($0)?.family == family }.sorted { newer(parse($0)!.version, than: parse($1)!.version) }
+    }
+  }
+  /// The newest version of a family Claude Code has reported, or the fallback.
+  nonisolated static func current(_ family: String) -> String {
+    (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[family] ?? fallback[family] ?? ""
+  }
+  /// "Opus 4.5" for claude-opus-4-5.
+  nonisolated static func idTitle(_ id: String) -> String {
+    guard let p = parse(id) else { return id }
+    return p.family.prefix(1).uppercased() + p.family.dropFirst() + " " + p.version
+  }
+  /// The id for a family and version: claude-opus-4-5 for ("opus", "4.5").
+  nonisolated static func id(_ family: String, _ version: String) -> String {
+    "claude-\(family)-" + version.replacingOccurrences(of: ".", with: "-")
+  }
 
   /// "Opus 5.5" for "opus"; anything else as given.
   nonisolated static func title(_ family: String) -> String {
     guard families.contains(family) else { return family }
+    if let name = ClaudeCatalog.shared?.main.first(where: { $0.slug == family })?.name { return name }
     let name = family.prefix(1).uppercased() + family.dropFirst()
     let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
     guard let version = saved[family] ?? fallback[family] else { return name }
@@ -379,11 +445,18 @@ enum ClaudeVersions {
     let defaults = UserDefaults.standard
     var saved = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     var changed = false
+    var older = defaults.stringArray(forKey: olderKey) ?? []
     for case let (family, version)? in modelIDs(jsonl).map(parse) where newer(version, than: saved[family]) {
+      // The version it replaces moves to More Models.
+      let replaced = saved[family] ?? fallback[family]
+      if let replaced, !older.contains(id(family, replaced)) { older.append(id(family, replaced)) }
       saved[family] = version
       changed = true
     }
-    if changed { defaults.set(saved, forKey: key) }
+    if changed {
+      defaults.set(saved, forKey: key)
+      defaults.set(older, forKey: olderKey)
+    }
   }
 
   nonisolated static func newer(_ version: String, than old: String?) -> Bool {
@@ -393,5 +466,67 @@ enum ClaudeVersions {
       return (i < a.count ? a[i] : 0) > (i < b.count ? b[i] : 0)
     }
     return false
+  }
+}
+
+/// Claude Code's own model list, as its model picker shows it: the main models, the older ones
+/// it lists under them, each with its name, any note and its effort levels. Claude Code keeps it
+/// in ~/.claude/cache/model-catalog and refreshes it itself; EditR only reads it, and falls back
+/// to `ClaudeVersions` when it's missing or its shape changes.
+struct ClaudeCatalog: Sendable {
+  struct Model: Sendable, Equatable {
+    /// What EditR passes to --model: the family for a main model, the full id for an older one.
+    var slug: String
+    var name: String
+    var note: String?
+    var efforts: [String]
+  }
+  var main: [Model]
+  var overflow: [Model]
+  var all: [Model] { main + overflow }
+
+  nonisolated(unsafe) private static var cache: (read: Date, catalog: ClaudeCatalog?)?
+  /// The list, read again at most every 30 seconds.
+  nonisolated static var shared: ClaudeCatalog? {
+    if let cache, Date.now.timeIntervalSince(cache.read) < 30 { return cache.catalog }
+    let catalog = load()
+    cache = (.now, catalog)
+    return catalog
+  }
+
+  nonisolated static func load(
+    folder: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/cache/model-catalog")
+  ) -> ClaudeCatalog? {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    // Claude Code's own list ends in -cc.json; the desktop app's in -ccd.json.
+    let newest = files.filter { $0.lastPathComponent.hasSuffix("-cc.json") }.max {
+      let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      return a < b
+    }
+    guard let newest, let data = try? Data(contentsOf: newest) else { return nil }
+    return parse(data)
+  }
+
+  nonisolated static func parse(_ data: Data) -> ClaudeCatalog? {
+    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let models = ((root["catalog"] as? [String: Any])?["config"] as? [String: Any])?["models"] as? [[String: Any]]
+    else { return nil }
+    var main: [Model] = [], overflow: [Model] = []
+    for m in models {
+      guard let id = m["id"] as? String, let name = m["name"] as? String else { continue }
+      let runtime = m["runtime"] as? [String: Any]
+      let efforts = runtime?["effort_levels"] as? [String] ?? []
+      let note = (m["badge"] as? [String: Any])?["message"] as? String
+      if m["section"] as? String == "main" {
+        // Chosen by family, so it follows Claude Code's newest of that family.
+        let family = runtime?["family"] as? String ?? ClaudeVersions.parse(id)?.family
+        let slug = family.map { ClaudeVersions.families.contains($0) ? $0 : id } ?? id
+        main.append(Model(slug: slug, name: name, note: note, efforts: efforts))
+      } else {
+        overflow.append(Model(slug: id, name: name, note: note, efforts: efforts))
+      }
+    }
+    return main.isEmpty ? nil : ClaudeCatalog(main: main, overflow: overflow)
   }
 }

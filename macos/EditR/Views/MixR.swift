@@ -250,13 +250,12 @@ private struct MixRMemberRow: View {
   @ViewBuilder private var modelMenu: some View {
     switch member.engine {
     case .claude:
-      Menu("Model: " + (MixRCatalog.claudeModels.first { $0.0 == member.model }?.1 ?? member.model)) {
-        ForEach(MixRCatalog.claudeModels, id: \.0) { m in Button(m.1) { member.model = m.0 } }
+      Menu("Model: " + WavRModels.name(.claude, member.model)) {
+        ModelButtons(kind: .claude) { member.model = $0 }
       }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption).help("Which Claude model takes part")
     case .codex:
       Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.codexName(member.model))) {
-        Button("Default") { member.model = "" }
-        ForEach(MixRCatalog.codexModels, id: \.slug) { m in Button(m.name) { member.model = m.slug } }
+        ModelButtons(kind: .codex) { member.model = $0 }
       }.menuStyle(.borderlessButton).fixedSize().editrFont(.caption).help("Which ChatGPT model Codex uses")
     case .gemini:
       Menu("Model: " + (member.model.isEmpty ? "Default" : MixRCatalog.geminiName(member.model))) {

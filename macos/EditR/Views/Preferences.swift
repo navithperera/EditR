@@ -1297,11 +1297,9 @@ private struct SoloLevelsSection: View {
     Menu(stop.name) {
       ForEach(mixr.tools, id: \.kind) { tool in
         Menu(tool.kind == .gemini ? "Gemini" : tool.kind == .codex ? "Codex" : "Claude") {
-          ForEach(WavRModels.list(tool.kind), id: \.slug) { model in
-            Button(model.name) {
-              let engine: MixRMember.Engine = tool.kind == .claude ? .claude : tool.kind == .codex ? .codex : .gemini
-              set(index, MixRMember(engine: engine, model: model.slug, effort: stop.engine == engine ? stop.effort : ""))
-            }
+          ModelButtons(kind: tool.kind) { slug in
+            let engine: MixRMember.Engine = tool.kind == .claude ? .claude : tool.kind == .codex ? .codex : .gemini
+            set(index, MixRMember(engine: engine, model: slug, effort: stop.engine == engine ? stop.effort : ""))
           }
         }
       }
