@@ -120,6 +120,38 @@ import SwiftUI
         try frame(after: 0.3).representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name))
       }
     }
+    // The voice controls and thinking marks: Live off and on, dictation idle, and thinking.
+    mount(HStack(spacing: 18) {
+      LiveMark(on: false)
+      LiveMark(on: true, level: 0.6)
+      DictationMark(listening: false)
+      ThinkingMark(tint: nil)
+    }.padding(20), width: 360, height: 80)
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      defaults.set(dark ? "Midnight" : "Daylight", forKey: "appearance")
+      for style in EditRStyle.allCases {
+        defaults.set(style.rawValue, forKey: "style")
+        try frame(after: 0.3).representation(using: .png, properties: [:])!
+          .write(to: output.appendingPathComponent("voice-\(style.rawValue)-\(dark ? "dark" : "light").png"))
+      }
+    }
+    // Their motion: twelve frames a style, about a second and a half, in Daylight.
+    window.appearance = NSAppearance(named: .aqua)
+    defaults.set("Daylight", forKey: "appearance")
+    window.orderFront(nil)
+    for style in EditRStyle.allCases where style != .native {
+      defaults.set(style.rawValue, forKey: "style")
+      let url = output.appendingPathComponent("voice-\(style.rawValue).gif")
+      let gif = CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, 12, nil)!
+      CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+      for i in 0..<12 {
+        CGImageDestinationAddImage(gif, frame(after: i == 0 ? 0.4 : 0.125).cgImage!,
+          [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.125]] as CFDictionary)
+      }
+      precondition(CGImageDestinationFinalize(gif))
+    }
+    window.orderBack(nil)
     defaults.set("retro", forKey: "style")
     mount(VStack(spacing: 24) {
       StylePreviews(selection: .constant("retro"))

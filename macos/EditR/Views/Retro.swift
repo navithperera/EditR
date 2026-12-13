@@ -104,6 +104,10 @@ struct EditRProgressStyle: ProgressViewStyle {
         HStack(spacing: 8) { PixelActivity(); configuration.label }
           .accessibilityElement(children: .combine).accessibilityValue("In progress")
       }
+    } else if configuration.fractionCompleted == nil && (theme.style == .folio || theme.style == .bloom) {
+      // Work with no measure of progress shows the style's thinking mark.
+      HStack(spacing: 8) { ThinkingMark(compact: true); configuration.label }
+        .accessibilityElement(children: .combine).accessibilityValue("In progress")
     } else {
       ProgressView(configuration).progressViewStyle(.automatic)
     }

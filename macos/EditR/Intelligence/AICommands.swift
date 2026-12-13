@@ -118,6 +118,8 @@ enum AICommand {
       // never gives. Nothing else is turned on.
       // Folders add Glob and Grep, Claude Code's other read-only tools, to find things in them.
       arguments = ["-p", "--tools", claudeTools(webSearch: webSearch, files: staged != nil, folders: !folders.isEmpty)]
+      // Its events, not only the answer, so the plan's 5-hour and weekly use can be read too.
+      arguments += ["--output-format", "stream-json", "--verbose"]
       // Computer Use: EditR's computer server for this turn only, through a port the app
       // opens now and closes after. Its tools are pre-approved here because the app's guard
       // asks the owner itself; no other MCP server is loaded.
@@ -191,8 +193,12 @@ enum AICommand {
     var text = output
     switch tool.kind {
     case .claude:
-      break
+      text = try UsageLimits.claudeAnswer(output)
+      if let reading = UsageLimits.claudeReading(output) {
+        await MainActor.run { UsageLimits.shared.record(reading, for: .claude) }
+      }
     case .codex:
+      await UsageLimits.shared.refreshCodex()
       if keep, resume == nil { newID = codexThread(output) }
       if let saved = try? String(contentsOf: answerFile, encoding: .utf8),
         !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

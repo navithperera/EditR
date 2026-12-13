@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, chats, history, computerUse, models, voice, phones, dreamr
+  case general, editor, folder, changes, search, ais, usage, chats, history, computerUse, models, voice, phones, dreamr
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -13,6 +13,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "AI Changes"
     case .search: "Search & Atlas"
     case .ais: "Connected AIs"
+    case .usage: "Usage"
     case .chats: "Chats"
     case .history: "History"
     case .computerUse: "Computer Use"
@@ -30,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: "checkmark.shield"
     case .search: "magnifyingglass"
     case .ais: "point.3.connected.trianglepath.dotted"
+    case .usage: "gauge.with.dots.needle.33percent"
     case .chats: "bubble.left.and.bubble.right"
     case .history: "clock.arrow.circlepath"
     case .computerUse: "cursorarrow.rays"
@@ -75,7 +77,7 @@ struct Preferences: View {
       List(selection: Binding(get: { currentPane }, set: { pane = $0.rawValue })) {
         entries([.general, .editor, .search])
         Section("Memories") { entries([.folder, .changes, .dreamr]) }
-        Section("Connections") { entries([.ais, .chats, .history, .computerUse, .models, .voice, .phones]) }
+        Section("Connections") { entries([.ais, .usage, .chats, .history, .computerUse, .models, .voice, .phones]) }
       }.navigationSplitViewColumnWidth(190)
         .scrollContentBackground(theme.isNative ? .automatic : .hidden)
         .background(theme.isNative ? Color.clear : theme.surface)
@@ -88,6 +90,7 @@ struct Preferences: View {
         case .changes: ChangeSettings(notice: $notice)
         case .search: SearchSettings()
         case .ais: AISettings(notice: $notice)
+        case .usage: UsageSettings()
         case .chats: ChatsSettings()
         case .history: HistorySettings()
         case .computerUse: ComputerUseSettings()

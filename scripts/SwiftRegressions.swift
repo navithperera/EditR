@@ -167,6 +167,21 @@ import SwiftUI
     precondition(MixRReview.parse("Looks fine.\n{\"score\": 5, \"ready\": true}") == MixRReview(contribution: "Looks fine.", score: 5, ready: true))
     precondition(MixRReview.parse("No JSON here").score == 3)
     // Web search and resumable conversations: Codex's thread ID and Antigravity's JSON answer.
+    // Plan limits: Claude Code's stream-json events and a line of Codex's session log.
+    let stream = #"""
+      {"type":"system","subtype":"init"}
+      {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.66,"resetsAt":1797140400},"seven_day":{"utilization":0.25,"resetsAt":1797616800}}}}
+      {"type":"result","subtype":"success","is_error":false,"result":"ok"}
+      """#
+    let claude = UsageLimits.claudeReading(stream)
+    precondition(claude?.fiveHour?.used == 0.66 && claude?.weekly?.used == 0.25)
+    precondition(claude?.weekly?.resets == Date(timeIntervalSince1970: 1797616800))
+    precondition((try? UsageLimits.claudeAnswer(stream)) == "ok")
+    precondition((try? UsageLimits.claudeAnswer(#"{"type":"result","is_error":true,"result":"Not logged in"}"#)) == nil)
+    let codex = UsageLimits.codexReading(
+      #"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1797140268},"secondary":{"used_percent":31.0,"window_minutes":10080,"resets_at":1797662449}}}}"#,
+      seen: .now)
+    precondition(codex?.fiveHour?.used == 0.12 && codex?.weekly?.used == 0.31)
     precondition(AICommand.codexThread("{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n{\"type\":\"turn.started\"}") == "t-1")
     let gem = try AICommand.geminiAnswer(#"{"conversation_id":"c-1","status":"SUCCESS","response":"Hi"}"#)
     precondition(gem.text == "Hi" && gem.conversation == "c-1")

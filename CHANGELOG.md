@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Thinking marks for every style.** While an AI thinks, Folio rules a fine rust line with a slim nib, then lets the ink fade and rules the next; Bloom turns and morphs a scalloped shape in a tonal circle. Native keeps its dots and Retro its pixel crest. Work with no measure of progress in Folio and Bloom shows the same marks.
+- **The Live button in each style, with a pulsing red dot while on air.** Retro is a camera's tally light: a pixel record dot and LIVE in mono, which pulses at its eight ticks a second and throws a ring of pixels outward. Folio is a fine-ruled pill that fills with rust, its red dot swelling with a ring spreading like ink. Bloom springs open into a pill with a pulsing dot, bars that follow your voice, and a glow that swells as you speak. Native keeps the waveform.
+- **Dictation as in Claude Code:** the outline microphone, and while it listens, a small meter of bars that follow your voice. Click it to stop.
+- **Settings › Usage** shows each AI's plan and how much of its 5-hour and weekly limits is used, with when each resets. Pick your plan for each AI. Claude Code reports its use whenever it answers in EditR, and Check Now reads it on demand. Codex's figures come from its own logs on this Mac, so they count Codex used anywhere. Gemini doesn't report its limits to other apps.
+- Nothing new moves on an idle page or under Reduce Motion, and the marks redraw only while working or live.
+
 ## 0.6.7
 
 - **Solo's effort slider reads like a fader.** Its stops are named by effort, Min · Low · Med · High · Max, and the words sit under the slider. The lowest stop is no longer called Fast, which suggested a fast mode the model may not have. The popover and the chip under the message box keep their place when the slider changes the model, and only the slider moves.

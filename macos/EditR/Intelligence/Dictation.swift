@@ -19,6 +19,9 @@ enum SpeechPermission {
   @Published private(set) var listening = false
   /// What has been heard since listening started.
   @Published private(set) var text = ""
+  /// The microphone's level while listening, for the meter in the dictation button. It lives
+  /// apart so only the meter redraws as it changes, not everything that watches dictation.
+  let meter = LevelMeter()
   @Published var issue = ""
   private var engine: AVAudioEngine?
   private let feed = Feed()
@@ -92,8 +95,13 @@ enum SpeechPermission {
   private func startMicrophone(_ take: @escaping @Sendable (AVAudioPCMBuffer) -> Void) -> Bool {
     let engine = AVAudioEngine()
     let input = engine.inputNode
-    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable buffer, _ in
+    let meter = Meter()
+    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { @Sendable [weak self] buffer, _ in
       take(buffer)
+      // Every other buffer is plenty for a meter, and keeps the main thread quiet.
+      guard meter.due(), let data = buffer.floatChannelData?[0] else { return }
+      let level = VoiceActivity.level(Array(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength))))
+      Task { @MainActor in if let self, self.listening { self.meter.level = level } }
     }
     engine.prepare()
     do { try engine.start() } catch {
@@ -197,5 +205,23 @@ enum SpeechPermission {
     request = nil
     recognizer = nil
     listening = false
+    meter.level = 0
   }
+
+  /// Counts buffers on the audio thread, so the meter updates on every other one.
+  private final class Meter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func due() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      count += 1
+      return count % 2 == 0
+    }
+  }
+}
+
+/// A microphone level, 0 to 1, published on its own for a meter.
+@MainActor final class LevelMeter: ObservableObject {
+  @Published var level: Float = 0
 }

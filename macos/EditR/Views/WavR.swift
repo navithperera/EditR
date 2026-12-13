@@ -1563,11 +1563,7 @@ struct ChatView: View {
           if !dictation.listening { beforeSpeech = room.draft }
           dictation.toggle()
         } label: {
-          Image(systemName: dictation.listening ? "mic.fill" : "mic")
-            .editrFont(.title3)
-            .foregroundStyle(dictation.listening ? .red : .secondary)
-            .symbolEffect(.pulse, options: .repeating, isActive: dictation.listening && !reduced)
-            .frame(width: 30, height: 30)
+          DictationButtonFace(dictation)
         }.buttonStyle(.plain)
           .help(dictation.listening ? "Stop listening" : "Speak your message. EditR listens until you press this again.")
           .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
@@ -1576,10 +1572,7 @@ struct ChatView: View {
           if dictation.listening { dictation.stop() }
           liveVoice.toggle(room)
         } label: {
-          Image(systemName: "waveform.circle.fill").font(.system(size: 26))
-            .foregroundStyle(liveVoice.on && liveVoice.room === room ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: liveVoice.on && liveVoice.room === room && !reduced)
-            .frame(width: 30, height: 30)
+          LiveMark(on: liveVoice.on && liveVoice.room === room, level: liveVoice.level)
         }.buttonStyle(.plain)
           .help(liveVoice.on ? "End Live" : "Live: talk with the chat out loud. Each thing you say is sent when you pause, and replies are read aloud. While Computer Use runs, you can steer it as it works.")
           .accessibilityLabel(liveVoice.on ? "End Live voice" : "Start Live voice")
@@ -1889,14 +1882,7 @@ private struct WavRTyping: View {
   var body: some View {
     HStack(spacing: 8) {
       WavRAvatar(name: name, onDevice: true, size: 28)
-      if theme.style == .retro {
-        PixelActivity(writing: true)
-      } else {
-        Image(systemName: "ellipsis").editrFont(.title3).foregroundStyle(WavRColor.of(name))
-          .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduced)
-          .padding(.horizontal, 12).padding(.vertical, 6)
-          .background(WavRColor.of(name).opacity(0.14), in: Capsule())
-      }
+      ThinkingMark(tint: WavRColor.of(name))
       Text("\(name) is writing…").editrFont(.caption).foregroundStyle(.secondary)
     }
   }
