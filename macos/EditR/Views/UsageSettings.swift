@@ -125,12 +125,14 @@ struct UsageSettings: View {
 }
 
 /// How much of a limit is used, drawn as the window's style draws its sliders, but still.
-/// Native is the system's bar. Retro is a tray of whole cells in ink, lit red near the limit.
-/// Folio is a ruler: a fine rule marked in quarters with a rust line to a slim marker. Bloom is
+/// Native is the system's bar. Retro is a tray of whole cells, each lit in its place on a ramp
+/// from white through yellow to red, like a level meter. Folio is a ruler: a fine rule marked
+/// in quarters, ruled in rust as far as is used. Bloom is
 /// Material's linear indicator: a thick rounded fill, a gap, the tonal rest, and a stop dot.
 struct UsageBar: View {
   let used: Double
   @Environment(\.theme) private var theme
+  @Environment(\.colorScheme) private var scheme
   private var near: Bool { used >= 0.9 }
 
   var body: some View {
@@ -151,11 +153,21 @@ struct UsageBar: View {
         .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(theme.hairline, lineWidth: 1))
       HStack(spacing: gap) {
         ForEach(0..<count, id: \.self) { i in
-          Rectangle().fill(i < lit ? (near ? PixelSpectrum.colors[5] : theme.text) : theme.hairline)
+          Rectangle().fill(i < lit ? ramp(Double(i) / Double(max(count - 1, 1))) : theme.hairline)
             .frame(width: cell, height: 8)
         }
       }.offset(x: inset)
     }
+  }
+
+  /// White, then the spectrum's yellow halfway, then its red. On a light page the white is a
+  /// pale cream, so the first cells still show against the tray.
+  private func ramp(_ t: Double) -> Color {
+    let white = scheme == .dark ? 0xFFFFFF : 0xE6D3A3
+    let (from, to, f) = t < 0.5 ? (white, 0xFFBE00, t * 2) : (0xFFBE00, 0xC91825, (t - 0.5) * 2)
+    func part(_ c: Int, _ shift: Int) -> Double { Double((c >> shift) & 0xFF) / 255 }
+    func mix(_ shift: Int) -> Double { part(from, shift) + (part(to, shift) - part(from, shift)) * f }
+    return Color(red: mix(16), green: mix(8), blue: mix(0))
   }
 
   private func folio(_ width: CGFloat) -> some View {
@@ -168,8 +180,6 @@ struct UsageBar: View {
           .offset(x: min(width * t, width - 1))
       }
       Rectangle().fill(ink).frame(width: x, height: 1.5)
-      RoundedRectangle(cornerRadius: 1).fill(ink).frame(width: 3, height: 12)
-        .offset(x: min(max(x - 1.5, 0), width - 3))
     }
   }
 
