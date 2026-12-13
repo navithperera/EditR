@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -109,7 +110,7 @@ fun MindMap(map: List<MapNode>, links: List<Pair<String, String>>, selected: Str
     }
 
     Canvas(
-        modifier.fillMaxSize()
+        modifier.fillMaxSize().clipToBounds()
             .semantics { contentDescription = "Memory map, ${map.size} categories" }
             .atlasGestures(view, density, spin = false, scope = scope) { point ->
                 val hit = spots.filter { it.leaf }.minByOrNull { val p = at(it); hypot(p.x - point.x, p.y - point.y) }

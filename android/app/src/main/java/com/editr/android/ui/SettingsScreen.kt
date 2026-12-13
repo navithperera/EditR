@@ -27,6 +27,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -46,6 +49,9 @@ fun SettingsScreen() {
     val device by model.device.collectAsState()
     val link by model.link.collectAsState()
     val macName by model.macName.collectAsState()
+    val saved by model.saved.collectAsState()
+    val nav = LocalNav.current
+    LaunchedEffect(link) { if (link == Link.Online && device.chat != "off") runCatching { model.refreshChats() } }
     var forgetting by remember { mutableStateOf(false) }
     var pendingNotify by remember { mutableStateOf<((Settings) -> Settings)?>(null) }
 
@@ -136,6 +142,23 @@ fun SettingsScreen() {
             EToggle("Changes to review", "When a change waits in the Review Queue", settings.notifyReview) { on -> notify({ it.copy(notifyReview = on) }, on) }
             Divider()
             EToggle("Stay connected in the background", null, settings.background) { on -> update { it.copy(background = on) } }
+        }
+        if (device.chat != "off") {
+            val goLive = saved.filter { it.isGoLive }.sortedByDescending { it.updated }
+            ESection("Go Live history", "Hands-free sessions are saved here, as on your ${Computer.word}, instead of in the chat list.") {
+                if (goLive.isEmpty()) {
+                    T(
+                        if (link == Link.Online) "Sessions you start with Go Live show here." else "Connect to your ${Computer.word} to see them.",
+                        TextKind.Footnote, Modifier.padding(16.dp), color = theme.secondaryText,
+                    )
+                }
+                goLive.forEachIndexed { i, s ->
+                    if (i > 0) Divider()
+                    ERow(s.title, s.updated.take(10), onClick = { nav.go(Screen.Saved(s.id)) }) {
+                        Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
+                    }
+                }
+            }
         }
         ESection("Privacy") {
             EToggle(

@@ -66,6 +66,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +80,12 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/**
+ * Chats as on the Mac: New chat and Search as rows at the top, then one Recents list, one line
+ * a chat, with chats open on the Mac first and saved chats after, newest first; saved chats in
+ * a project follow under the project's name. An open chat's ⋯ menu closes it on the Mac. Go Live
+ * sessions are in Settings › History instead.
+ */
 @Composable
 fun ChatList() {
     val theme = LocalTheme.current
@@ -87,73 +97,133 @@ fun ChatList() {
     val device by model.device.collectAsState()
     val link by model.link.collectAsState()
     val scope = rememberCoroutineScope()
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(link) { if (link == Link.Online) runCatching { model.refreshChats() } }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val q = query.trim()
+    val open = chats.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+    // Go Live sessions are in Settings › History, as on the Mac, not in the chat list.
+    val kept = saved.filter { !it.isGoLive }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.project.contains(q, ignoreCase = true) }
+        .sortedByDescending { it.updated }
+    val loose = kept.filter { it.project.isBlank() }
+    val projects = kept.filter { it.project.isNotBlank() }.groupBy { it.project }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (device.chat == "off") {
             item { Empty("Chats are off for this phone", "Turn them on for this phone on your ${Computer.word} in Settings › Devices.") }
             return@LazyColumn
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow("Open on your ${Computer.word}", Modifier.weight(1f).padding(start = 4.dp))
-                if (device.canPost) {
-                    EButton("New Chat", {
-                        scope.launch {
-                            runCatching { model.newChat() }.onSuccess { nav.go(Screen.Room(it)) }
-                                .onFailure { model.notice(it.message ?: "Couldn't start a chat.") }
-                        }
-                    }, kind = ButtonKind.Plain, icon = Icons.Rounded.Add, enabled = link == Link.Online)
+        if (device.canPost) {
+            item(key = "new") {
+                ListRow("New chat", Icons.Rounded.Add, enabled = link == Link.Online) {
+                    scope.launch {
+                        runCatching { model.newChat() }.onSuccess { nav.go(Screen.Room(it)) }
+                            .onFailure { model.notice(it.message ?: "Couldn't start a chat.") }
+                    }
                 }
             }
         }
-        if (chats.isEmpty()) item { Empty(if (link == Link.Online) "No chats are open" else "Offline", "Chats live in EditR on your ${Computer.word} while it's open.") }
-        items(chats, key = { it.id }) { c ->
-            ECard(Modifier.fillMaxWidth(), onClick = { nav.go(Screen.Room(c.id)) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            T(c.title, TextKind.Headline, Modifier.weight(1f, fill = false), maxLines = 1)
-                            Spacer(Modifier.width(8.dp))
-                            EChip(modeTitle(c.mode), if (c.mode == "council") theme.tertiary else if (c.isSolo) theme.primary else null)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Faces(c.members)
-                            Spacer(Modifier.width(8.dp))
-                            T(
-                                when {
-                                    c.typing.isNotEmpty() -> "${c.typing.joinToString()} writing…"
-                                    c.busy -> "Working…"
-                                    c.onAir -> "On air"
-                                    c.members.isEmpty() -> "No AIs yet"
-                                    else -> c.members.joinToString()
-                                },
-                                TextKind.Footnote, color = if (c.typing.isNotEmpty() || c.busy) theme.primary else theme.secondaryText, maxLines = 1,
-                            )
-                        }
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
-                }
+        item(key = "search") {
+            if (searching) {
+                EField(query, { query = it }, "Search chats", Modifier.padding(vertical = 4.dp), leading = Icons.Rounded.Search)
+            } else {
+                ListRow("Search", Icons.Rounded.Search) { searching = true }
             }
         }
-        if (saved.isNotEmpty()) {
-            item { Eyebrow("Saved chats", Modifier.padding(start = 4.dp, top = 10.dp)) }
-            saved.groupBy { it.project.ifBlank { "Other" } }.forEach { (project, list) ->
-                item(key = "project:$project") {
-                    ESection(project) {
-                        list.forEachIndexed { i, s ->
-                            if (i > 0) Divider()
-                            ERow(s.title, s.updated.take(10), onClick = { nav.go(Screen.Saved(s.id)) }) {
-                                Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
-                            }
-                        }
+        item(key = "recents") { Eyebrow("Recents", Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)) }
+        if (open.isEmpty() && loose.isEmpty() && projects.isEmpty()) {
+            item(key = "none") {
+                T(
+                    if (q.isNotEmpty()) "Nothing matches." else if (link == Link.Online) "No chats yet. Start one with New chat." else "Offline. Chats live in EditR on your ${Computer.word}.",
+                    TextKind.Footnote, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = theme.secondaryText,
+                )
+            }
+        }
+        items(open, key = { "open:" + it.id }) { c ->
+            ChatRow(
+                c.title,
+                when {
+                    c.typing.isNotEmpty() -> "Writing…"
+                    c.busy -> "Working…"
+                    c.onAir -> "On air"
+                    else -> modeTitle(c.mode)
+                },
+                working = c.typing.isNotEmpty() || c.busy, live = true,
+                close = if (device.canPost) ({
+                    scope.launch {
+                        runCatching { model.changeChat("chat.close", c.id) }.onFailure { model.notice(it.message ?: "Couldn't close the chat.") }
                     }
+                }) else null,
+            ) { nav.go(Screen.Room(c.id)) }
+        }
+        items(loose, key = { "saved:" + it.id }) { s -> ChatRow(s.title, shortDate(s.updated)) { nav.go(Screen.Saved(s.id)) } }
+        projects.forEach { (project, list) ->
+            item(key = "project:$project") { Eyebrow(project, Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)) }
+            items(list, key = { "saved:" + it.id }) { s -> ChatRow(s.title, shortDate(s.updated)) { nav.go(Screen.Saved(s.id)) } }
+        }
+    }
+}
+
+/** A row like a chat's, for New chat and Search. */
+@Composable
+private fun ListRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    val theme = LocalTheme.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius)).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (enabled) theme.text else theme.secondaryText, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        T(title, TextKind.Body, color = if (enabled) theme.text else theme.secondaryText, maxLines = 1)
+    }
+}
+
+/** One chat on one line: its title, then its state or date; an open chat has a dot and a ⋯ menu. */
+@Composable
+private fun ChatRow(
+    title: String,
+    detail: String,
+    working: Boolean = false,
+    live: Boolean = false,
+    close: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val theme = LocalTheme.current
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius)).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = if (close != null) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp).height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(20.dp)) {
+            if (live) Box(Modifier.size(7.dp).clip(CircleShape).background(if (working) theme.primary else theme.secondaryText.copy(alpha = 0.6f)))
+        }
+        Spacer(Modifier.width(12.dp))
+        T(title, TextKind.Body, Modifier.weight(1f), maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        T(detail, TextKind.Footnote, color = if (working) theme.primary else theme.secondaryText, maxLines = 1)
+        if (close != null) {
+            Box {
+                IconButton(Icons.Rounded.MoreHoriz, "More for $title", theme.secondaryText) { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = theme.surfaceHigh) {
+                    DropdownMenuItem(
+                        text = { T("Close on your ${Computer.word}", TextKind.Body) },
+                        onClick = { menu = false; close() },
+                    )
                 }
             }
         }
     }
 }
+
+/** "13 Dec" for a saved chat's ISO date, or the date as given. */
+private fun shortDate(iso: String): String =
+    runCatching {
+        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM"))
+    }.getOrElse { iso.take(10) }
 
 @Composable
 private fun Faces(names: List<String>) {

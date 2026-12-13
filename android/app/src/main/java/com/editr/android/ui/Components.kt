@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.GlassStyle
@@ -267,10 +268,16 @@ fun <T> ESegmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) ->
                 Modifier.weight(1f).clip(outer).background(bg).clickable { onSelect(value) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label, style = theme.font(TextKind.Subheadline, androidx.compose.ui.text.font.FontWeight.SemiBold),
-                    color = if (on && theme.style == Style.Bloom) theme.onPrimaryContainer else if (on) theme.text else theme.secondaryText,
-                    maxLines = 1,
+                // Equal segments can be narrower than a word such as "Canopy" on a phone held
+                // upright: the label steps down in size rather than being cut off.
+                val style = theme.font(TextKind.Subheadline, androidx.compose.ui.text.font.FontWeight.SemiBold)
+                androidx.compose.foundation.text.BasicText(
+                    label, style = style,
+                    color = { if (on && theme.style == Style.Bloom) theme.onPrimaryContainer else if (on) theme.text else theme.secondaryText },
+                    maxLines = 1, softWrap = false,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                        minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp,
+                    ),
                 )
             }
         }

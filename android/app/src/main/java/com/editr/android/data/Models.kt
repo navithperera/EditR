@@ -208,6 +208,9 @@ data class ComputerState(
 }
 
 data class SavedChat(val id: String, val title: String, val project: String, val updated: String) {
+    /** A saved Go Live session, as on the Mac: in Go Live's project, or an older "Hands-free" chat. */
+    val isGoLive: Boolean get() = project == "Go Live" || (project.isBlank() && title == "Hands-free")
+
     companion object {
         fun from(o: JSONObject) = SavedChat(
             o.str("id"), o.str("title"), o.strOrNull("project") ?: "", o.strOrNull("updated") ?: o.str("saved"),
