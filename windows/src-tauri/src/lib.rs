@@ -5,6 +5,7 @@
 pub mod ai;
 mod appearance;
 pub mod companion;
+mod computer;
 mod dictation;
 pub mod engine;
 mod fonts;
@@ -568,10 +569,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(computer::Preview::default())
         .manage(dictation::Dictation::default())
         .invoke_handler(tauri::generate_handler![
             engine,
             engine_path,
+            computer::computer_permissions,
+            computer::computer_preview,
+            computer::computer_stop,
             fonts::interface_fonts,
             fonts::add_font,
             fonts::font_data,
@@ -784,6 +789,7 @@ pub fn run() {
             // Windows' mode changed: the taskbar may have gone light or dark.
             ("main", WindowEvent::ThemeChanged(_)) => tray_icon(window.app_handle()),
             ("main", WindowEvent::CloseRequested { api, .. }) => {
+                window.state::<computer::Preview>().stop();
                 // The tray panel is a hidden window, so closing the main window alone wouldn't end
                 // EditR: either keep running in the tray, or quit outright.
                 let app = window.state::<App>();

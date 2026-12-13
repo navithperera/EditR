@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Windows, Settings › Computer Use lets you preview a sample or one Notepad window after you approve a single screenshot. The image stays on this PC and clears when you leave the pane. No AI receives it. Clicking and typing are unavailable.
+
 - On Windows, pick an interface font for each style in Settings › General. Add a TrueType or OpenType font just for EditR, or choose Style default to reset it. The editor keeps its own font and size.
 - Press Ctrl+1, Ctrl+2 or Ctrl+3 for Home, Atlas or Chat on Windows. Open Details to see links and earlier versions with the side panel closed. Review marks added and removed lines with + and −. You can retry a failed preview or a search on a linked computer.
 

@@ -250,6 +250,15 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [~] Avatars drawn in code (pixel critter for Claude, knot for ChatGPT, prompt for Codex, sparkle for Gemini, arch for Antigravity); **≠** the Apple Intelligence avatar uses Apple's logo, which can't be used on Windows; the on-device model gets the on-device mark local models have.
 - [x] Toolbar: hide or show the chat list (sidebar) and the AIs beside the chat (panel).
 
+### Computer Use · C1
+
+- [x] Separate `editr-engine computer` server with just `screenshot`. The local preview starts a child with a one-use UUID on the same-user pipe. Changing rooms, cancelling, disconnecting or timing out ends the request. There is no driver or input role yet. Ordinary memory MCP keeps its 14 tools.
+- [x] **≠** Windows Graphics Capture targets one window. No desktop capture or desktop crop. A generated 420 × 180 sample produced identical JPEGs with and without an overlapping black window. Moving and resizing invalidated the original selection. Tests cover request and encoded reply limits, stale IDs and negative screen origins.
+- [x] Settings › Computer Use shows capture and UI Automation availability and asks before capture. Verified the sample prompt in the Windows app. The automated local MCP round trip returned a JPEG.
+- [x] Allow Once displayed only the Kingfisher sample at 420 × 180 physical pixels, 280 × 120 logical pixels and 144 DPI. Clear removed the image and dimensions.
+- [~] Local preview in Settings. **≠** Only the generated sample or one eligible Notepad window is selectable. Check Notepad with disposable content, denied access and multiple physical displays separately.
+- [ ] Chat drivers, additional approved apps, input, stop shortcut and action approvals follow in later phases.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

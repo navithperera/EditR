@@ -9,6 +9,7 @@
   import AISettings from "./settings/AISettings.svelte";
   import AtlasSettings from "./settings/AtlasSettings.svelte";
   import ChangeSettings from "./settings/ChangeSettings.svelte";
+  import ComputerSettings from "./settings/ComputerSettings.svelte";
   import DevicesSettings from "./settings/DevicesSettings.svelte";
   import EditorSettings from "./settings/EditorSettings.svelte";
   import FolderSettings from "./settings/FolderSettings.svelte";
@@ -26,6 +27,7 @@
     { id: "atlas", title: "Atlas", icon: "globe" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
     { id: "local", title: "On-Device AI", icon: "cpu" },
+    { id: "computer", title: "Computer Use", icon: "laptop" },
     { id: "phones", title: "Devices", icon: "devices" },
     { id: "dreamr", title: "DreamR", icon: "moon" },
   ];
@@ -83,6 +85,8 @@
         <AISettings bind:notice />
       {:else if pane.id === "local"}
         <LocalAISettings />
+      {:else if pane.id === "computer"}
+        <ComputerSettings />
       {:else if pane.id === "phones"}
         <DevicesSettings />
       {:else if pane.id === "dreamr"}

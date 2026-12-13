@@ -1042,6 +1042,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "ttf-parser",
+ "uuid",
  "whisper-rs",
  "windows",
 ]
