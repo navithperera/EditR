@@ -36,11 +36,12 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** EditR's three looks, as on the Mac: Native (Liquid Glass), Folio and Bloom (Material You). */
+/** EditR's four looks, as on the Mac: Native (Liquid Glass), Folio, Bloom (Material You) and Retro. */
 enum class Style(val title: String, private val about: String) {
-    Native("Native", "Like EditR on your %s: system fonts, Liquid Glass bars and your %s's accent colour."),
-    Folio("Folio", "Warm editorial minimalism: parchment paper, serif headings, crisp hairlines and earthy accents."),
-    Bloom("Bloom", "Material You: soft tonal colours from your wallpaper or accent, rounded pills and lively motion."),
+    Native("Native", "Like EditR on your %s: system type, Liquid Glass bars and your %s's accent colour."),
+    Folio("Folio", "Warm paper, fine rules and a choice of serif or sans headings."),
+    Bloom("Bloom", "Rounded controls and tonal surfaces from your wallpaper or your %s's colour."),
+    Retro("Retro", "Graphic type, crisp edges and stepped pixel illustrations."),
     ;
 
     /** Read when shown, so it names the computer this phone is paired with. */
@@ -71,11 +72,31 @@ data class Theme(
     val sansHeadings: Boolean,
     /** Glass falls back to solid frosted fills when transparency is reduced or blur is unavailable. */
     val glass: Boolean,
+    /** Decorative swatches can carry more colour than foreground text (Folio's and Retro's orange). */
+    val swatch: Color = primary,
 ) {
     val isNative get() = style == Style.Native
-    val controlRadius: Dp get() = if (style == Style.Bloom) 20.dp else if (style == Style.Folio) 8.dp else 12.dp
-    val cardRadius: Dp get() = if (style == Style.Bloom) 24.dp else if (style == Style.Folio) 12.dp else 16.dp
-    val containerRadius: Dp get() = if (style == Style.Bloom) 28.dp else 18.dp
+    /** Folio and Retro draw fine rules around controls and cards instead of fills alone. */
+    val ruled get() = style == Style.Folio || style == Style.Retro
+    val controlRadius: Dp get() = when (style) {
+        Style.Bloom -> 20.dp
+        Style.Folio -> 6.dp
+        Style.Retro -> 3.dp
+        Style.Native -> 12.dp
+    }
+    val cardRadius: Dp get() = when (style) {
+        Style.Bloom -> 24.dp
+        Style.Folio -> 10.dp
+        Style.Retro -> 3.dp
+        Style.Native -> 16.dp
+    }
+    val containerRadius: Dp get() = when (style) {
+        Style.Bloom -> 28.dp
+        Style.Retro -> 3.dp
+        else -> 18.dp
+    }
+    /** Pills where the style has them; Folio's and Retro's controls keep their small corners. */
+    val pillRadius: Dp get() = if (ruled) controlRadius else 999.dp
 
     fun kind(type: String): Color = kinds[type] ?: secondaryText
 
@@ -91,13 +112,21 @@ data class Theme(
             Style.Folio -> if (heading && !sansHeadings) {
                 TextStyle(fontFamily = Fonts.serif, fontSize = size * 1.08f, fontWeight = weight ?: FontWeight.Medium, letterSpacing = (-0.4).sp)
             } else {
+                // The Mac sets Folio's sans in Helvetica Neue; the phone's own sans is closest.
                 TextStyle(
-                    fontFamily = Fonts.sans, fontSize = size,
+                    fontFamily = FontFamily.SansSerif, fontSize = size,
                     fontWeight = weight ?: if (heading || kind == TextKind.Headline) FontWeight.SemiBold else FontWeight.Normal,
                     letterSpacing = if (heading) (-0.4).sp else 0.sp,
                     lineHeight = if (kind == TextKind.Body) size * 1.6f else TextUnit.Unspecified,
                 )
             }
+            // Graphic type: medium prose and bold headings, as Avenir Next is on the Mac.
+            Style.Retro -> TextStyle(
+                fontFamily = FontFamily.SansSerif, fontSize = size,
+                fontWeight = weight ?: if (heading || kind == TextKind.Headline) FontWeight.Bold else FontWeight.Medium,
+                letterSpacing = if (heading) (-0.4).sp else 0.sp,
+                lineHeight = if (kind == TextKind.Body) size * 1.5f else TextUnit.Unspecified,
+            )
             Style.Bloom -> TextStyle(
                 fontFamily = Fonts.sans, fontSize = size,
                 fontWeight = weight ?: if (heading || kind == TextKind.Headline) FontWeight.Bold else FontWeight.Normal,
@@ -113,7 +142,14 @@ data class Theme(
     /** Small uppercase labels for metadata. */
     val eyebrow: TextStyle
         get() = if (isNative) TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
-        else TextStyle(fontFamily = Fonts.mono, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = if (style == Style.Folio) 1.2.sp else 0.6.sp)
+        else TextStyle(
+            fontFamily = Fonts.mono, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            letterSpacing = when (style) {
+                Style.Folio -> 1.2.sp
+                Style.Retro -> 0.3.sp
+                else -> 0.6.sp
+            },
+        )
 
     private fun size(kind: TextKind): TextUnit = when (kind) {
         TextKind.LargeTitle -> 30.sp
@@ -171,7 +207,7 @@ private fun native(dark: Boolean, accent: Int?, glass: Boolean): Theme {
     )
 }
 
-/** Folio's fixed palette, the same hex values as on the Mac. */
+/** Folio's fixed palette, the same hex values as on the Mac: rust and ink pairs that read as text. */
 private fun folio(dark: Boolean, sansHeadings: Boolean) = Theme(
     style = Style.Folio, dark = dark,
     canvas = if (dark) hex(0x1C1B18) else hex(0xFAF9F5),
@@ -180,13 +216,43 @@ private fun folio(dark: Boolean, sansHeadings: Boolean) = Theme(
     text = if (dark) hex(0xF0EEE6) else hex(0x141413),
     secondaryText = if (dark) hex(0xA8A59C) else hex(0x5E5D59),
     hairline = if (dark) hex(0x3A3934) else hex(0xE5E4DF),
-    primary = hex(0xD97757), onPrimary = hex(0xFAF9F5),
-    primaryContainer = if (dark) hex(0x3D2A22) else hex(0xF6E3DA),
-    onPrimaryContainer = if (dark) hex(0xF3C9B7) else hex(0x6B2F1B),
+    primary = if (dark) hex(0xF1AD70) else hex(0x9B432B), onPrimary = if (dark) hex(0x311C14) else hex(0xFFFCF8),
+    primaryContainer = if (dark) hex(0x3D2D21) else hex(0xF6E3DA),
+    onPrimaryContainer = if (dark) hex(0xF3D0A9) else hex(0x6B2F1B),
     secondaryContainer = if (dark) hex(0x2E2D28) else hex(0xEFEEE6),
-    tertiary = hex(0x6A9BCC), positive = hex(0x788C5D), danger = hex(0xC4553A),
-    kinds = mapOf("profile" to hex(0xD97757), "project" to hex(0xC4963F), "knowledge" to hex(0x6A9BCC), "journal" to hex(0x788C5D)),
-    sansHeadings = sansHeadings, glass = false,
+    tertiary = if (dark) hex(0x98C3DD) else hex(0x355F79),
+    positive = if (dark) hex(0xB4CCA2) else hex(0x496437),
+    danger = if (dark) hex(0xF08A70) else hex(0xB3402A),
+    kinds = mapOf(
+        "profile" to hex(if (dark) 0xDF8648 else 0xD97757), "project" to hex(0xC4963F),
+        "knowledge" to hex(0x6A9BCC), "journal" to hex(0x788C5D),
+    ),
+    sansHeadings = sansHeadings, glass = false, swatch = hex(if (dark) 0xDF8648 else 0xD97757),
+)
+
+/** Retro's palette from the Mac (Design/RETRO.md): warm paper and ink with a rust action in
+ *  Daylight, near-black and amber in Midnight, cobalt links and green success. The six spectrum
+ *  steps are for artwork only, never for text. */
+private fun retro(dark: Boolean) = Theme(
+    style = Style.Retro, dark = dark,
+    canvas = if (dark) hex(0x15151B) else hex(0xF7F6F2),
+    surface = if (dark) hex(0x1D1D24) else hex(0xFCFBF8),
+    surfaceHigh = if (dark) hex(0x272730) else hex(0xEFEEE9),
+    text = if (dark) hex(0xF2F0E9) else hex(0x191919),
+    secondaryText = if (dark) hex(0xB7B5AD) else hex(0x605E58),
+    hairline = if (dark) hex(0x42424B) else hex(0xDCD9D0),
+    primary = if (dark) hex(0xFFB642) else hex(0xAD3016), onPrimary = if (dark) hex(0x19191D) else hex(0xFFFCF4),
+    primaryContainer = if (dark) hex(0x413319) else hex(0xFFE9AF),
+    onPrimaryContainer = if (dark) hex(0xFFE3A5) else hex(0x452B0D),
+    secondaryContainer = if (dark) hex(0x293049) else hex(0xE3EBFC),
+    tertiary = if (dark) hex(0x96B9FF) else hex(0x244B99),
+    positive = if (dark) hex(0x81D6B0) else hex(0x156449),
+    danger = if (dark) hex(0xFF8A75) else hex(0xB3261E),
+    kinds = mapOf(
+        "profile" to hex(0xE6532D), "project" to hex(0xE99A09),
+        "knowledge" to (if (dark) hex(0x96B9FF) else hex(0x244B99)), "journal" to (if (dark) hex(0x81D6B0) else hex(0x156449)),
+    ),
+    sansHeadings = false, glass = false, swatch = hex(0xFF7900),
 )
 
 /** Bloom: Material You. Wallpaper colours where Android offers them, else tones from the accent. */
@@ -212,7 +278,7 @@ private fun bloom(dark: Boolean, scheme: ColorScheme?, accent: Int?): Theme {
         Tones.tone(seed, tone, chroma ?: if (neutral) (if (variant) 0.018 else 0.008) else 0.13, hueShift)
     return Theme(
         style = Style.Bloom, dark = dark,
-        canvas = t(if (dark) 6.0 else 98.0, neutral = true), surface = t(if (dark) 12.0 else 94.0, neutral = true),
+        canvas = t(if (dark) 6.0 else 98.0, neutral = true), surface = t(if (dark) 13.0 else 94.0, chroma = 0.022),
         surfaceHigh = t(if (dark) 17.0 else 92.0, neutral = true), text = t(if (dark) 90.0 else 10.0, neutral = true),
         secondaryText = t(if (dark) 80.0 else 30.0, neutral = true, variant = true),
         hairline = t(if (dark) 30.0 else 80.0, neutral = true, variant = true),
@@ -298,6 +364,7 @@ fun EditRTheme(settings: Settings, mac: MacStyle, content: @Composable () -> Uni
     val style = when (styleName) {
         "folio" -> Style.Folio
         "bloom" -> Style.Bloom
+        "retro" -> Style.Retro
         else -> Style.Native
     }
     val appearance = if (settings.appearance == "mac") mac.appearance else settings.appearance
@@ -309,9 +376,10 @@ fun EditRTheme(settings: Settings, mac: MacStyle, content: @Composable () -> Uni
     val context = LocalContext.current
     val accent = mac.accent?.takeIf { it >= 0 }
     val glass = !settings.reduceTransparency && Build.VERSION.SDK_INT >= 31
-    val theme = when (style) {
+    val chosen = when (style) {
         Style.Native -> native(dark, accent, glass)
         Style.Folio -> folio(dark, mac.sansHeadings)
+        Style.Retro -> retro(dark)
         Style.Bloom -> bloom(
             dark,
             if (settings.wallpaperColors && Build.VERSION.SDK_INT >= 31) {
@@ -320,6 +388,11 @@ fun EditRTheme(settings: Settings, mac: MacStyle, content: @Composable () -> Uni
             accent,
         )
     }
+    // Increase contrast, as the Mac does with its accessibility setting: secondary text reads as
+    // text and rules darken.
+    val theme = if (settings.increaseContrast) {
+        chosen.copy(secondaryText = chosen.text, hairline = chosen.text.copy(alpha = 0.65f))
+    } else chosen
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = theme.primary, onPrimary = theme.onPrimary,

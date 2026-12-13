@@ -266,7 +266,16 @@ fun RoomScreen(id: String) {
             }
             items(posts, key = { it.id }) { p -> Bubble(p, posts) }
             if (chat != null && (chat.typing.isNotEmpty() || chat.busy)) {
-                item { T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, Modifier.padding(8.dp), color = theme.primary) }
+                item {
+                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Retro's travelling crest accompanies writing.
+                        if (theme.style == Style.Retro) {
+                            PixelActivity(writing = chat.typing.isNotEmpty())
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, color = theme.primary)
+                    }
+                }
             }
         }
         if (device.canPost && chat != null) {
@@ -451,7 +460,7 @@ fun Bubble(p: Post, all: List<Post>) {
     val theme = LocalTheme.current
     val index = all.indexOf(p)
     val showName = !p.mine && (index <= 0 || all[index - 1].sender != p.sender)
-    val shape = RoundedCornerShape(if (theme.style == Style.Folio) 10.dp else 20.dp)
+    val shape = RoundedCornerShape(if (theme.ruled) theme.cardRadius else 20.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (p.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
         if (!p.mine) {
             if (showName) Avatar(p.sender, 30.dp) else Spacer(Modifier.width(30.dp))
@@ -465,7 +474,14 @@ fun Bubble(p: Post, all: List<Post>) {
                 }
                 Spacer(Modifier.height(2.dp))
             }
-            SelectionContainer {
+            if (!p.mine && !p.spoken) {
+                // AIs' replies read as Markdown, as on the Mac; your own stay exactly as typed.
+                SelectionContainer {
+                    Box(Modifier.clip(shape).background(theme.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        ChatMessageBody(p.message, theme.text, theme.font(TextKind.Body))
+                    }
+                }
+            } else SelectionContainer {
                 Text(
                     if (p.spoken) "“${p.message}”" else p.message,
                     Modifier.clip(shape)

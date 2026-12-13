@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,7 +98,7 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
     ) {
         val m = members
         if (m == null) {
-            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = theme.primary) }
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Busy() }
             return@ModalBottomSheet
         }
         LazyColumn(
@@ -110,7 +109,7 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("AIs in this chat", TextKind.Title2, Modifier.weight(1f))
-                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = theme.primary, strokeWidth = 2.dp)
+                    if (busy) Busy(20.dp, 2.dp)
                 }
                 if (m.chat.council) {
                     T("Council mode: the AIs EditR runs here answer as one. The first leads.", TextKind.Footnote, color = theme.secondaryText)

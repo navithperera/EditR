@@ -13,13 +13,15 @@ import java.io.File
 
 /** The phone's own settings. None of them leave the phone. */
 data class Settings(
-    /** mac, native, folio or bloom. */
+    /** mac, native, folio, bloom or retro. */
     val design: String = "mac",
     /** mac, System, Daylight or Midnight. */
     val appearance: String = "mac",
     /** Bloom takes its colours from the wallpaper instead of the Mac's accent. */
     val wallpaperColors: Boolean = true,
     val reduceTransparency: Boolean = false,
+    /** Secondary text as strong as body text, and darker rules, in every style. */
+    val increaseContrast: Boolean = false,
     val notifyRequests: Boolean = false,
     val notifyChat: Boolean = false,
     val notifyReview: Boolean = false,
@@ -53,6 +55,7 @@ class Store(context: Context) {
         appearance = prefs.getString("appearance", "mac")!!,
         wallpaperColors = prefs.getBoolean("wallpaperColors", true),
         reduceTransparency = prefs.getBoolean("reduceTransparency", false),
+        increaseContrast = prefs.getBoolean("increaseContrast", false),
         notifyRequests = prefs.getBoolean("notifyRequests", false),
         notifyChat = prefs.getBoolean("notifyChat", false),
         notifyReview = prefs.getBoolean("notifyReview", false),
@@ -70,6 +73,7 @@ class Store(context: Context) {
         prefs.edit()
             .putString("design", s.design).putString("appearance", s.appearance)
             .putBoolean("wallpaperColors", s.wallpaperColors).putBoolean("reduceTransparency", s.reduceTransparency)
+            .putBoolean("increaseContrast", s.increaseContrast)
             .putBoolean("notifyRequests", s.notifyRequests).putBoolean("notifyChat", s.notifyChat)
             .putBoolean("notifyReview", s.notifyReview).putBoolean("background", s.background)
             .putBoolean("lock", s.lock).putBoolean("hideScreen", s.hideScreen).putBoolean("offline", s.offline)

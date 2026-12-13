@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -202,7 +201,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                         EButton("Try again", { step = Step.Welcome; done() }, Modifier.fillMaxWidth(), ButtonKind.Primary)
                     }
                     number == null -> {
-                        CircularProgressIndicator(color = theme.primary)
+                        Busy()
                         Spacer(Modifier.height(16.dp))
                         T("Connecting to your ${Computer.word}…", TextKind.Callout, color = theme.secondaryText)
                     }
@@ -217,7 +216,7 @@ fun PairScreen(link: PairLink?, done: () -> Unit) {
                         Spacer(Modifier.height(24.dp))
                         T("If the numbers are different, choose Don't Pair on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
                         Spacer(Modifier.height(16.dp))
-                        CircularProgressIndicator(Modifier.size(24.dp), color = theme.primary, strokeWidth = 2.dp)
+                        Busy(24.dp, 2.dp)
                     }
                 }
             }

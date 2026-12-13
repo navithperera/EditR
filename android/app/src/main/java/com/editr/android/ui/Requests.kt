@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -154,7 +153,7 @@ fun RequestCard(r: PermissionRequest, compact: Boolean = false, more: Int = 0) {
                     }
                 }
                 r.explaining -> Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = theme.primary, strokeWidth = 2.dp)
+                    Busy(16.dp, 2.dp)
                     Spacer(Modifier.width(8.dp))
                     T("Explaining in plain words…", TextKind.Footnote, color = theme.secondaryText)
                 }

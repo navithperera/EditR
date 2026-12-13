@@ -84,6 +84,7 @@ fun SettingsScreen() {
                     Triple("native", Style.Native.title, Style.Native.summary),
                     Triple("folio", Style.Folio.title, Style.Folio.summary),
                     Triple("bloom", Style.Bloom.title, Style.Bloom.summary),
+                    Triple("retro", Style.Retro.title, Style.Retro.summary),
                 ),
                 settings.design,
             ) { v -> update { it.copy(design = v) } }
@@ -97,12 +98,14 @@ fun SettingsScreen() {
                 settings.appearance,
             ) { v -> update { it.copy(appearance = v) } }
         }
-        ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Wallpaper colours are for Bloom on Android 12 and later.") {
+        ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Increase contrast makes secondary text and rules as strong as body text. Wallpaper colours are for Bloom on Android 12 and later.") {
             EToggle("Easy reach", "The controls you use most, near your thumb", settings.easyReach) { on -> update { it.copy(easyReach = on) } }
             Divider()
             EToggle("Wallpaper colours in Bloom", null, settings.wallpaperColors) { on -> update { it.copy(wallpaperColors = on) } }
             Divider()
             EToggle("Reduce transparency", null, settings.reduceTransparency) { on -> update { it.copy(reduceTransparency = on) } }
+            Divider()
+            EToggle("Increase contrast", null, settings.increaseContrast) { on -> update { it.copy(increaseContrast = on) } }
         }
         ESection("Atlas", "Natural turning moves the globe with your finger, as if you were spinning it. Momentum keeps it turning after a flick.") {
             EChoice(

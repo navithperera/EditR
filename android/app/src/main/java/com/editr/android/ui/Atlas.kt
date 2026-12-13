@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -258,6 +257,11 @@ private fun FilterChip(label: String, on: Boolean, tint: androidx.compose.ui.gra
 fun Empty(title: String, detail: String) {
     val theme = LocalTheme.current
     Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Retro's kingfisher marks a moment of orientation, as on the Mac.
+        if (theme.style == Style.Retro) {
+            PixelReader()
+            Spacer(Modifier.height(12.dp))
+        }
         T(title, TextKind.Headline)
         if (detail.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -365,7 +369,7 @@ fun NoteScreen(path: String) {
                 }
             }
             error != null -> Empty("Couldn't open this memory", error ?: "")
-            else -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = theme.primary) }
+            else -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Busy() }
         }
     }
 }
