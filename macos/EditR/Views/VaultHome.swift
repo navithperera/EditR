@@ -237,12 +237,18 @@ struct VaultHome: View {
       case .reorganize: ReorganizeSheet(session: brain.reorganize)
       case .dream: DreamReviewSheet(dreamr: brain.dreamr)
       case .modelSetup: ModelSetup()
+      case .connectAIs: ConnectAIsSetup()
       }
       }.editrCanvas()
     }
-    // Let people choose a vault before offering optional model setup.
+    // Let people choose a vault before offering to connect AI apps, then optional model setup.
     .task(id: brain.vault?.id) {
       guard brain.vault != nil else { return }
+      if await AIConnections.shared.shouldOffer(brain.engine) {
+        guard !Task.isCancelled, brain.sheet == nil else { return }
+        brain.sheet = .connectAIs
+        return
+      }
       guard !UserDefaults.standard.bool(forKey: ModelSetup.seenKey) else { return }
       let models = LocalModels.shared
       await models.refresh()

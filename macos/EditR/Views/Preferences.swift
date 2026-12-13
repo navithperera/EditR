@@ -326,6 +326,7 @@ private struct AISettings: View {
   ]
   var body: some View {
     Form {
+      AIConnectionsSection()
       Section {
         Picker("AI app", selection: $client) {
           ForEach(Self.clients, id: \.self) { Text($0) }
@@ -342,9 +343,9 @@ private struct AISettings: View {
           Spacer()
         }
       } header: {
-        Text("Connect an AI app")
+        Text("Setup codes")
       } footer: {
-        Text("Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
+        Text("For any app that connects to MCP servers, or to set one up by hand. Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
       }
       AccessLevels()
       PermissionSettings(notice: $notice)

@@ -14,6 +14,7 @@ pub mod audit;
 pub mod chats;
 pub mod commands;
 pub mod confirm;
+pub mod connections;
 pub mod dates;
 pub mod detail;
 pub mod migrate;

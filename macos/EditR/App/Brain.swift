@@ -93,7 +93,7 @@ enum Area: String, CaseIterable, Identifiable {
   var placeName: String { rawValue }
 }
 enum Sheet: String, Identifiable {
-  case bridge, search, newNote, rename, audit, reorganize, dream, modelSetup
+  case bridge, search, newNote, rename, audit, reorganize, dream, modelSetup, connectAIs
   var id: Self { self }
 }
 @MainActor final class Brain: ObservableObject {

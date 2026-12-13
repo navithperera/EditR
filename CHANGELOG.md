@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Connect your AI apps in one click.** After you choose a memory folder, EditR finds Claude Code, Claude Desktop, Codex (and ChatGPT) and Antigravity on your Mac and offers a Connect button for each, with an option to send that app's permission requests to EditR. Set Up Later skips it. The same buttons, with Disconnect, are at the top of Settings › Connected AIs, and the setup codes stay below them. EditR keeps a copy of each settings file as it was, ending in .before-editr. If EditR moves, the screen comes back with Reconnect.
 - **Thinking marks for every style.** While an AI thinks, Folio rules a fine rust line with a slim nib, then lets the ink fade and rules the next; Bloom turns and morphs a scalloped shape in a tonal circle. Native keeps its dots and Retro its pixel crest. Work with no measure of progress in Folio and Bloom shows the same marks.
 - **The Live button in each style, with a pulsing red dot while on air.** Retro is a camera's tally light: a pixel record dot and LIVE in mono, which pulses at its eight ticks a second and throws a ring of pixels outward. Folio is a fine-ruled pill that fills with rust, its red dot swelling with a ring spreading like ink. Bloom springs open into a pill with a pulsing dot, bars that follow your voice, and a glow that swells as you speak. Native keeps the waveform.
 - **Dictation as in Claude Code:** the outline microphone, and while it listens, a small meter of bars that follow your voice. Click it to stop.
