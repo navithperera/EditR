@@ -1,6 +1,7 @@
 // The app's own settings, the Windows counterpart of the Mac's @AppStorage values, with the same
 // keys. They're saved in app-settings.json by the Rust side and shared by the window and the
 // tray panel.
+import { migrate } from "./models";
 import { listen } from "@tauri-apps/api/event";
 import { loadSettings, saveSettings } from "./bridge";
 import { styles, type Style } from "./theme";
@@ -17,6 +18,9 @@ export const defaults = {
   homeTiles: false,
   usrStopStyle: "both",
   usrPointer: true,
+  ...migrate({}),
+  studioStartup: "",
+  studioSetup: false,
   editorMode: "Edit" as "Edit" | "Split" | "Preview",
   editorFont: "Monospaced" as "Monospaced" | "System",
   editorSize: 14,
@@ -54,6 +58,7 @@ export function sanitize(saved: Record<string, unknown>): Prefs {
   if (saved.appearance === "Dusk") out.appearance = "Midnight";
   if (!["System", "Daylight", "Midnight"].includes(out.appearance as string)) out.appearance = "System";
   if (!styles.some(({ id }) => id === out.style)) out.style = "native";
+  Object.assign(out, migrate(saved));
   return out as Prefs;
 }
 

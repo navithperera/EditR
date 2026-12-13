@@ -27,6 +27,7 @@
     { id: "atlas", title: "Atlas", icon: "globe" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
     { id: "local", title: "On-Device AI", icon: "cpu" },
+    { id: "models", title: "Models", icon: "brain" },
     { id: "computer", title: "Computer Use", icon: "laptop" },
     { id: "phones", title: "Devices", icon: "devices" },
     { id: "dreamr", title: "DreamR", icon: "moon" },
@@ -85,6 +86,14 @@
         <AISettings bind:notice />
       {:else if pane.id === "local"}
         <LocalAISettings />
+      {:else if pane.id === "models"}
+        {#await import("./settings/ModelsSettings.svelte")}
+          <p role="status">Opening Models…</p>
+        {:then models}
+          <models.default />
+        {:catch}
+          <p role="alert">Couldn’t open Models. Reopen Settings to try again.</p>
+        {/await}
       {:else if pane.id === "computer"}
         <ComputerSettings />
       {:else if pane.id === "phones"}

@@ -1,6 +1,6 @@
 //! Local model servers, reached on this PC only: LM Studio's (127.0.0.1:1234), as on the Mac, and
 //! Ollama's (127.0.0.1:11434) beside it. Both speak the same OpenAI-style API, so a small HTTP/1.1
-//! client is enough for their two calls. Ollama's models carry the prefix `ollama:` everywhere
+//! client handles chat. LM Studio also has a native inventory in studio.rs. Ollama's models carry the prefix `ollama:` everywhere
 //! EditR keeps a model, so one kind of member covers both servers. EditR's own Phi-4-mini joins
 //! them as `editr:phi-4-mini` once it's downloaded, answered on this PC without any server.
 use serde_json::{Value, json};
@@ -61,7 +61,10 @@ pub fn short_name(model: &str) -> String {
 /// The local models: Phi-4-mini when downloaded, then LM Studio's and Ollama's; none from a server
 /// that's off.
 pub async fn all_models(servers: &Servers) -> Vec<String> {
-    let (lm, ollama) = tokio::join!(models(&servers.lm_studio), models(&servers.ollama));
+    let (lm, ollama) = tokio::join!(
+        super::studio::keys(&servers.lm_studio),
+        models(&servers.ollama)
+    );
     crate::local::available()
         .then(|| PHI.to_owned())
         .into_iter()
@@ -90,7 +93,7 @@ pub async fn reply(
         Some(name) => chat(&servers.ollama, name, system, user)
             .await
             .map_err(|_| "Ollama did not answer. Check that it's running.".to_owned()),
-        None => chat(&servers.lm_studio, model, system, user).await,
+        None => super::studio::reply(&servers.lm_studio, model, system, user).await,
     }
 }
 
@@ -145,7 +148,7 @@ pub async fn chat(address: &str, model: &str, system: &str, user: &str) -> Resul
         .to_owned())
 }
 
-async fn request(
+pub(super) async fn request(
     address: &str,
     method: &str,
     path: &str,

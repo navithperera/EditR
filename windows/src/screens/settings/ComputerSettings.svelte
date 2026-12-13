@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModelEffort from "./ModelEffort.svelte";
+  import { effortFor } from "../../lib/models";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { message } from "../../lib/bridge";
@@ -38,6 +40,7 @@
     report = "";
     try {
       report = await invoke<string>("direct_start", { task: {
+        effort: effortFor(prefs.values.usrEfforts, driver.kind, driver.model, driver.efforts ?? []),
         room: direct.room, driver: driver.name, prompt: task, approved: info.notepad,
         style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
       } });
@@ -146,6 +149,7 @@
         {/each}
       </select>
     </label>
+    <ModelEffort engine={driver.kind} model={driver.model} levels={driver.efforts ?? []} />
     <textarea maxlength="2000" class="field" placeholder="What should the AI do in Notepad?" aria-label="Direct task" rows="3" bind:value={task}></textarea>
   {:else}
     <p>Add Claude Code, Codex or Gemini to the current chat, then choose Check Again.</p>

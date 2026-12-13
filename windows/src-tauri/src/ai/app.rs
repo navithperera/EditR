@@ -331,6 +331,11 @@ impl Chats {
                     .fresh(&kind, model)
                     .ok_or("That AI isn't available on this PC.")?;
                 let count = params["count"].as_u64().unwrap_or(0) as usize;
+                if count > room.count(&kind)
+                    && let super::room::Engine::LmStudio { model } = &fresh
+                {
+                    super::studio::join(model).await?;
+                }
                 // With a model, as the picker beside each AI asks; without, as phones ask.
                 match model {
                     Some(model) => room.set_model_count(&kind, model, count, fresh),
@@ -342,6 +347,9 @@ impl Chats {
                 let engine = hub
                     .fresh(&kind, params["model"].as_str())
                     .ok_or("That AI isn't available on this PC.")?;
+                if let super::room::Engine::LmStudio { model } = &engine {
+                    super::studio::join(model).await?;
+                }
                 room.add_seat(engine);
             }
             "remove" => room.remove(&name),
@@ -354,6 +362,9 @@ impl Chats {
                     .find(|m| m.name.to_lowercase() == name.to_lowercase())
                     .ok_or_else(|| format!("{name} isn't in this chat any more."))?;
                 if let Some(model) = params["model"].as_str() {
+                    if matches!(member.engine, super::room::Engine::LmStudio { .. }) {
+                        super::studio::join(model).await?;
+                    }
                     room.set_model(&member.name, model);
                 } else if let super::room::Engine::Command { effort, search, .. } = &member.engine {
                     room.update(

@@ -435,6 +435,7 @@ impl Setup {
                     },
                 }))
             }
+            None if !self.lm_models.contains(&m.model) => None,
             None => Some(Arc::new(LmStudioSeat {
                 name,
                 model: m.model.clone(),

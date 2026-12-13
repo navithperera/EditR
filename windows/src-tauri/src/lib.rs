@@ -636,6 +636,8 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_stop,
             ai::app::chat_action,
+            ai::studio::studio_inventory,
+            ai::studio::studio_change,
             ai::app::ai_setup,
             ai::app::ai_setup_change,
             ai::app::permissions_list,

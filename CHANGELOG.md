@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows adds Settings › Models. See what LM Studio has loaded, load or unload a model, choose one for startup or set up Fast and Medium vision models. Chat shows which local models are loaded. Direct remembers Computer Use effort separately for each driver model.
+
 - Windows adds a first Direct mode for one open Notepad window. From Chat, open Computer Use, choose a driver and review what it will see. You can allow pointer actions once or for the chat. Typing and destructive edits ask again. Ctrl+Alt+Esc stops the turn. Try Test Stop Without an AI before sharing a window.
 
 - On Windows, Settings › Computer Use lets you preview a sample or one Notepad window after you approve a single screenshot. The image stays on this PC and clears when you leave the pane. No AI receives it. Clicking and typing are unavailable.

@@ -299,7 +299,7 @@ pub(super) fn take(approved: Option<Target>) -> Result<(Target, u32, u32, Vec<u8
     let size = item.Size()?;
     if size.Width <= 0
         || size.Height <= 0
-        || i64::from(size.Width) * i64::from(size.Height) > 16_777_216
+        || i64::from(size.Width) * i64::from(size.Height) > crate::ai::studio::capture_limit()
     {
         return Err(Error::empty());
     }

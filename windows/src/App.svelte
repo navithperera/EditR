@@ -14,6 +14,7 @@
   import { count } from "./lib/format";
   import type { IconName } from "./lib/icons";
   import { look } from "./lib/look.svelte";
+  import { studio } from "./lib/studio.svelte";
   import { prefs } from "./lib/prefs.svelte";
   import type { Area } from "./lib/types";
   import Activity from "./components/Activity.svelte";
@@ -148,6 +149,7 @@
   $effect(() => {
     (async () => {
       await prefs.load();
+      if (prefs.values.studioStartup) void studio.change("load", prefs.values.studioStartup);
       await look.start();
       await listen<boolean>("main-visible", (e) => brain.setVisible(e.payload));
       // The tray panel opens a note or an area here.

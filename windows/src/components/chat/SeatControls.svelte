@@ -41,7 +41,7 @@
 </script>
 
 <div class="seat t-caption">
-  {#if onmodel && models && models.length > 1}
+  {#if onmodel && models && (models.length > 1 || (models.length === 1 && models[0].slug !== model))}
     <Menu items={modelItems} label="Model" title="Which model {name} uses. Changing it starts a new conversation." triggerClass="small">
       {#snippet trigger()}Model: {modelName}<Icon name="chevronDown" size={10} />{/snippet}
     </Menu>

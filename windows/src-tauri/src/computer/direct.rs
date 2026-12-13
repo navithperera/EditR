@@ -188,10 +188,10 @@ pub(crate) fn direct_info(chats: State<'_, Chats>, app: State<'_, crate::App>) -
     let drivers: Vec<_> = members
         .into_iter()
         .filter_map(|m| {
-            if let Engine::Command { kind, model, .. } = m.engine
-                && setup.tools.iter().any(|t| t.kind == kind)
+            if let Engine::Command { kind, model, .. } = &m.engine
+                && setup.tools.iter().any(|t| t.kind == *kind)
             {
-                Some(json!({"name":m.name,"kind":kind,"model":model}))
+                Some(json!({"name":m.name,"kind":kind,"model":model,"efforts":setup.catalog.efforts(&m.engine.as_member())}))
             } else {
                 None
             }
@@ -404,6 +404,7 @@ pub(crate) struct Task {
     approved: Value,
     style: String,
     pointer: bool,
+    effort: Option<String>,
 }
 
 #[tauri::command]
@@ -435,6 +436,24 @@ pub(crate) async fn direct_start(
     } = member.engine.clone()
     else {
         return Err(BLOCKED);
+    };
+    let effort = match task.effort {
+        Some(level)
+            if level.is_empty()
+                || chats
+                    .hub
+                    .shared
+                    .setup
+                    .read()
+                    .unwrap()
+                    .catalog
+                    .efforts(&member.engine.as_member())
+                    .contains(&level) =>
+        {
+            level
+        }
+        Some(_) => return Err(BLOCKED),
+        None => effort,
     };
     let tool = chats
         .hub

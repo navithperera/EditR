@@ -266,6 +266,13 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] In Direct Lab, the chat shortcut opened Computer Use with the first eligible seat selected. Selecting a second stand-in changed the driver. Test Stop Without an AI hid EditR, showed the Stop window, and Ctrl+Alt+Esc returned to Settings with a Start and Stopped entry in the log.
 - [~] Verify on additional displays, with real CLI versions, physical takeover during input and full tray/quit scenarios. Broader app permissions, a travelling pointer and look-only windows are outstanding.
 
+### Computer Use · C3
+
+- [x] Models Lab window check with a temporary server. Skip for Now dismissed setup, startup defaulted to None, a second load was refused, unloading Fast updated Settings and Chat, and 3.7 GiB available triggered the cold-load warning.
+- [x] LM Studio model inventory, load, recheck and unload by instance ID against a loopback fixture. One model at a time, no automatic Medium fallback and no startup load unless selected. **+** Windows uses the smaller of available physical memory and commit headroom. Tests cover the 1 GiB floor, max(file size, 3 GiB) plus 2 GiB for cold loads and reduced capture limits. **≠** Oversized Direct frames are refused under pressure to preserve exact pointer coordinates.
+- [x] Fast and Medium distinguish 0.8B, 4B and 4-bit quantization. Vision-only choices, legacy Quick, Thorough and Mage preferences, per-model Computer Use effort and the custom Medium reasoning option have fixture coverage. Finder proportions and the legacy 1920 × 1080 canvas are tested separately. Local execution and Crew use these settings in later phases.
+- [~] **≠** Windows recommends GGUF via LM Studio instead of MLX. Progress parsing and path checks use fixtures. Removal requires confirmation, an unloaded model and a single verified GGUF in the default model folder. Shared projectors, split weights, directories and reparse points are excluded. Real downloads, recycling, startup loading, inference and hardware pressure under actual model load still need validation.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

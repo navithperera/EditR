@@ -31,7 +31,7 @@ export function stopControls(style: string) {
 export interface DirectInfo {
   room: string;
   title: string;
-  drivers: { name: string; kind: string; model: string }[];
+  drivers: { name: string; kind: string; model: string; efforts?: string[] }[];
   log: string | null;
 }
 

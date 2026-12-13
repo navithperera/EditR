@@ -14,6 +14,7 @@ pub mod phone;
 pub mod reorganize;
 pub mod room;
 pub mod setup;
+pub mod studio;
 pub mod tools;
 
 /// A new lowercase UUID (version 4), for room codes, sessions and requests.

@@ -2,6 +2,9 @@
   // The chat's AIs beside it, as the Mac's ChatMembers: who's in the chat (with each AI EditR
   // runs' model, effort and web search), how many of each AI to run, the invite for AI chats the
   // owner already has, who was removed, and Set Up AIs.
+  import Button from "../../components/Button.svelte";
+  import { studio } from "../../lib/studio.svelte";
+  import { onMount } from "svelte";
   import { ago } from "../../lib/chat";
   import { chats, type ChatView, type Members, type Person } from "../../lib/chats.svelte";
   import ContextMenu from "../../components/ContextMenu.svelte";
@@ -18,6 +21,16 @@
   const m = $derived(view.members);
   const id = $derived(view.chat.id);
 
+  async function refreshModels() {
+    await studio.refresh();
+    await chats.refresh();
+  }
+  onMount(() => { void refreshModels(); });
+  async function changeSeat(action: string, params: Record<string, unknown>) {
+    await act(action, params);
+    await studio.refresh();
+  }
+  const stateOf = (key: string) => key.startsWith("lmstudio:") ? studio.status(key.slice(9)) : "";
   let settingUp = $state(false);
   let copied = $state(false);
   let menu = $state<{ x: number; y: number; who: Person } | null>(null);
@@ -42,7 +55,7 @@
   const messages = (n: number) => (n > 0 ? ` · ${n} message${n === 1 ? "" : "s"}` : "");
   function status(who: Person): string {
     if (who.typing) return "writing…";
-    if (who.onDevice) return "On this PC" + messages(who.posts);
+    if (who.onDevice) return (stateOf(who.member?.kind ?? "") || "On this PC") + messages(who.posts);
     if (who.hosted) return "Run by EditR" + messages(who.posts);
     if (who.listening) return "Invited · listening";
     const since = Math.floor((now - fetched) / 1000);
@@ -116,7 +129,7 @@
               name={who.name}
               model={member.model}
               models={member.models}
-              onmodel={(model) => void act("member", { name: who.name, model })}
+              onmodel={(model) => void changeSeat("member", { name: who.name, model })}
               effort={member.effort}
               efforts={member.efforts}
               oneffort={member.efforts ? (effort) => void act("member", { name: who.name, effort }) : undefined}
@@ -151,11 +164,16 @@
       {:else}
         <div class="kind" title="How many {kind.title} AIs are in this chat. New ones copy the newest one's model and settings.">
           <Avatar name={kind.title} onDevice={kind.onDevice} size={22} />
-          <span class="kind-title">{kind.title}</span>
-          <CountControl title={kind.title} value={kind.count} min={0} max={m.maxSeats} onchange={(count) => void act("count", { kind: kind.key, count })} />
+          <span class="kind-title">{kind.title}
+            {#if stateOf(kind.key)}<small class="secondary">{stateOf(kind.key)}</small>{/if}
+          </span>
+          <CountControl title={kind.title} value={kind.count} min={0}
+            max={["Offline", "Missing", "Checking…"].includes(stateOf(kind.key)) ? kind.count : m.maxSeats}
+            onchange={(count) => void changeSeat("count", { kind: kind.key, count })} />
         </div>
       {/if}
     {/each}
+    <Button kind="link" onclick={refreshModels}>Refresh Local Models</Button>
     {#if !m.lmStudio}
       <p class="t-caption secondary">Download Phi-4-mini in Settings › On-Device AI, or start LM Studio's local server or Ollama, to add models on this PC too.</p>
     {/if}
@@ -273,6 +291,7 @@
     align-items: center;
     gap: 8px;
   }
+  .kind-title small { display: block; }
   .kind-title {
     flex: 1;
     min-width: 0;

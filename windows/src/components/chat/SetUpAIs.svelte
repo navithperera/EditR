@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { studio } from "../../lib/studio.svelte";
   import Activity from "../Activity.svelte";
   // Set Up AIs, as the Mac's MixRMembers sheet: the AIs new chats start with, in order (the first
   // that's on leads the council), each with its model, effort, web search and seats. DreamR and
@@ -20,6 +21,7 @@
 
   $effect(() => {
     void chats.loadSetup(true);
+    void studio.refresh();
   });
   const setup = $derived(chats.setup);
   const leader = $derived(setup?.roster.find((r) => r.member.enabled)?.id);
@@ -28,7 +30,7 @@
   );
   const addItems: MenuItem[] = $derived(
     missing.map((model) => ({
-      label: localModelLabel(model),
+      label: [localModelLabel(model), studio.status(model)].filter(Boolean).join(" · "),
       action: () => {
         if (!setup) return;
         const roster = [...setup.roster.map((r) => r.member), { engine: "lmStudio" as const, model, effort: "", enabled: true }];
@@ -102,6 +104,7 @@
                 type="checkbox"
                 role="switch"
                 aria-label="{row.name} takes part"
+                disabled={local(row) && !row.member.enabled && !setup.lmModels.includes(row.member.model)}
                 checked={row.member.enabled}
                 onchange={(e) => void chats.changeMember(i, { enabled: e.currentTarget.checked })}
               />
@@ -109,6 +112,7 @@
             </label>
             <Avatar name={row.baseName} onDevice={local(row)} size={22} />
             <span class="name t-headline">{row.name}</span>
+            {#if local(row)}<small class="secondary">{studio.status(row.member.model)}</small>{/if}
             {#if !local(row)}
               <PermissionBadge name={row.member.engine === "codex" ? "Codex" : row.member.engine === "gemini" ? "Gemini" : row.baseName} />
             {/if}
