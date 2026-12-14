@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.8
 
+- **The message box lines up.** The paperclip, message box, microphone, Live button, model chip and Send are one height in every style, and the model chip sits in the row beside Send, its name centred. The message box is a little shorter and now stretches with the window.
+- **Live hears you, not the room.** Hands-free, only a voice clearly louder than the room starts Live, held a moment, and a word or two on its own is dropped unless it's a command such as “stop” or “allow”, so people talking nearby don't set it off. Settings › Voice › Listen only to the voice nearest the Mac turns it off.
+- **Push to talk.** Settings › Voice › Listen can be Hold Right Option, Hold Right Command or Hold Fn: Live hears you only while the key is down and sends what you said when you let go. Pressing it stops a reply being read. Outside EditR the key needs EditR allowed in Accessibility.
+- **Microphone sensitivity and pause sliders** in Settings › Voice. Sensitivity changes Live at once, so you can tune it while talking, and applies to dictation too. Pause before sending sets how long you stay quiet before Live sends, from half a second to three.
+- **Every Retro slider looks like the chat's.** Momentum, voice speed, pace and the rest draw Retro's tray of spectrum cells under the dark fader cap, filling from the left.
 - **Connect your AI apps in one click.** After you choose a memory folder, EditR finds Claude Code, Claude Desktop, Codex (and ChatGPT) and Antigravity on your Mac and offers a Connect button for each, with an option to send that app's permission requests to EditR. Set Up Later skips it. The same buttons, with Disconnect, are at the top of Settings › Connected AIs, and the setup codes stay below them. EditR keeps a copy of each settings file as it was, ending in .before-editr. If EditR moves, the screen comes back with Reconnect.
 - **Thinking marks for every style.** While an AI thinks, Folio rules a fine rust line with a slim nib, then lets the ink fade and rules the next; Bloom turns and morphs a scalloped shape in a tonal circle. Native keeps its dots and Retro its pixel crest. Work with no measure of progress in Folio and Bloom shows the same marks.
 - **The Live button in each style, with a pulsing red dot while on air.** Retro is a camera's tally light: a pixel record dot and LIVE in mono, which pulses at its eight ticks a second and throws a ring of pixels outward. Folio is a fine-ruled pill that fills with rust, its red dot swelling with a ring spreading like ink. Bloom springs open into a pill with a pulsing dot, bars that follow your voice, and a glow that swells as you speak. Native keeps the waveform.
