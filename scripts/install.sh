@@ -12,14 +12,26 @@ if pgrep -f "$target/Contents/MacOS/EditR" >/dev/null; then
   exit 1
 fi
 /usr/bin/codesign --verify --deep --strict "$app"
-ditto "$app" "$target.installing"
+# A unique staging directory avoids merging with an interrupted install.
+stage=$(mktemp -d "$target.installing.XXXXXX")
+ditto "$app" "$stage/EditR.app"
+/usr/bin/codesign --verify --deep --strict "$stage/EditR.app"
+cmp "$app/Contents/MacOS/EditR" "$stage/EditR.app/Contents/MacOS/EditR"
+cmp "$app/Contents/Helpers/editr-engine" "$stage/EditR.app/Contents/Helpers/editr-engine"
+backup=""
 if [[ -d "$target" ]]; then
   old=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$target/Contents/Info.plist" 2>/dev/null || echo previous)
-  rm -rf "$root/build/EditR-$old-backup.app"
-  mv "$target" "$root/build/EditR-$old-backup.app"
-  echo "Previous version kept at build/EditR-$old-backup.app"
+  backup="$root/build/EditR-$old-backup.app"
+  if [[ -e "$backup" || -L "$backup" ]]; then
+    backup="$(mktemp -d "$root/build/EditR-$old-backup.XXXXXX")/EditR.app"
+  fi
+  mv "$target" "$backup"
+  echo "Previous version kept at $backup"
 fi
-mv "$target.installing" "$target"
-cmp "$app/Contents/Helpers/editr-engine" "$target/Contents/Helpers/editr-engine"
+if ! mv "$stage/EditR.app" "$target"; then
+  if [[ -n "$backup" && ! -e "$target" ]]; then mv "$backup" "$target"; fi
+  exit 1
+fi
+rmdir "$stage"
 version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$target/Contents/Info.plist")
 echo "Installed EditR $version. Restart AI clients to load the new MCP helper."

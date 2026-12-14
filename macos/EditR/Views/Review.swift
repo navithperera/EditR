@@ -4,6 +4,7 @@ struct ReviewDetail: View {
   let proposal: Proposal
   @EnvironmentObject var brain: Brain
   @State private var diff: Difference?
+  @State private var retry = 0
   @State private var diffError = ""
   @State private var mode = "Side by Side"
   @State private var editing = false
@@ -40,7 +41,13 @@ struct ReviewDetail: View {
           }
         }
       } else if !diffError.isEmpty {
-        Text(diffError).foregroundStyle(.secondary)
+        ContentUnavailableView {
+          Label("Couldn’t load changes", systemImage: "exclamationmark.triangle")
+        } description: {
+          Text(diffError)
+        } actions: {
+          Button("Try Again") { retry += 1 }
+        }
       } else {
         ProgressView()
       }
@@ -57,8 +64,9 @@ struct ReviewDetail: View {
           }.disabled(diff == nil)
         }
         Button("Reject", systemImage: "xmark.circle") { brain.change(["proposals", "reject", "--id", proposal.id]) }
-      }.padding(8).glassEffect()
-    }.padding().task {
+      }.padding(.top, 6)
+    }.padding().task(id: retry) {
+      diffError = ""
       do {
         diff = try await brain.engine.run(
           ["proposals", "diff", "--id", proposal.id] + brain.guardArgs, as: Difference.self)
@@ -73,6 +81,8 @@ struct DiffLines: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
           HStack(alignment: .top) {
+            Text(l.kind == "insert" ? "+" : l.kind == "delete" ? "−" : " ")
+              .accessibilityLabel(l.kind == "insert" ? "Added" : l.kind == "delete" ? "Removed" : "")
             Text("\(l.old_line ?? l.new_line ?? 0)").foregroundStyle(.secondary)
             Text(l.text.trimmingCharacters(in: .newlines)).textSelection(.enabled)
           }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 5).background(

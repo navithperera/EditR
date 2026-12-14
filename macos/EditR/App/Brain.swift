@@ -37,7 +37,7 @@ struct Revision: Decodable, Identifiable, Hashable {
   let title: String?
   var id: String { commit }
 }
-/// A topic section inside a note, shown as a branch in the Memory Atlas.
+/// A topic section inside a note, shown as a branch in the Atlas.
 struct AtlasSection: Decodable, Hashable, Sendable {
   let path, heading: String
   let count: Int
@@ -59,7 +59,7 @@ struct Difference: Decodable {
   }
 }
 enum Area: String, CaseIterable, Identifiable {
-  case atlas = "Memory Atlas"
+  case atlas = "Atlas"
   case chat = "Chat"
   case home = "Home"
   case review = "Review Queue"
@@ -90,10 +90,10 @@ enum Area: String, CaseIterable, Identifiable {
   /// The place an area belongs to: Atlas and Chat are their own; the rest open from Home.
   var place: Area { self == .atlas || self == .chat ? self : .home }
   /// The name in the top switch.
-  var placeName: String { self == .atlas ? "Atlas" : rawValue }
+  var placeName: String { rawValue }
 }
 enum Sheet: String, Identifiable {
-  case bridge, search, newNote, rename, audit, reorganize, dream
+  case bridge, search, newNote, rename, audit, reorganize, dream, modelSetup, connectAIs
   var id: Self { self }
 }
 @MainActor final class Brain: ObservableObject {

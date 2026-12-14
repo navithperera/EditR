@@ -17,6 +17,11 @@ import SwiftUI
       if !room.chatTitle.isEmpty { return room.chatTitle }
       return room.transcript.isEmpty ? "New chat" : room.titleForSaving
     }
+    /// Solo, Group or Council. Changing it keeps the chat and its transcript.
+    var mode: ChatMode {
+      get { ChatMode.of(room, council) }
+      set { ChatMode.set(newValue, room, council) }
+    }
     var busy: Bool { council.running || (room.live && !room.typing.isEmpty) }
     var live: Bool { room.live || council.running }
   }
@@ -37,7 +42,10 @@ import SwiftUI
   }
   private func make() -> Item {
     let room = WavRRoom()
-    return Item(room: room, council: MixRConversation(setup: setup(), room: room))
+    let item = Item(room: room, council: MixRConversation(setup: setup(), room: room))
+    // Solo goes on as the chat opens; Council can be on before.
+    item.council.on = ChatMode.forNewChats == .council
+    return item
   }
 
   /// Open a new chat and select it. An unused one is reused rather than piling up.
@@ -62,10 +70,16 @@ import SwiftUI
   }
   /// Continue a saved chat: in the selected chat if nothing has happened in it, otherwise in a
   /// new one.
-  func resume(_ chat: SavedChatContent) {
+  @discardableResult func resume(_ chat: SavedChatContent) -> WavRRoom {
+    // Already open: go to it rather than starting it twice.
+    if let open = items.first(where: { $0.room.live && $0.room.chatID == chat.id }) {
+      selected = open.id
+      return open.room
+    }
     let item = current.flatMap { $0.isUnused ? $0 : nil } ?? open()
     item.room.resume(chat, onAir: WavRRoom.startsOnAir)
     selected = item.id
+    return item.room
   }
 
   var current: Item? { items.first { $0.id == selected } }
@@ -100,5 +114,18 @@ import SwiftUI
   var isUnused: Bool {
     room.transcript.isEmpty && room.participants.isEmpty && !council.running
       && room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+}
+
+extension ChatMode {
+  /// A chat's mode, from its room and its council.
+  @MainActor static func of(_ room: WavRRoom, _ council: MixRConversation) -> ChatMode {
+    room.solo ? .solo : council.on ? .council : .group
+  }
+  /// Change a chat's mode. The transcript stays; a council that is answering finishes first.
+  @MainActor static func set(_ mode: ChatMode, _ room: WavRRoom, _ council: MixRConversation) {
+    guard mode != of(room, council), !council.running else { return }
+    council.on = mode == .council
+    room.setSolo(mode == .solo)
   }
 }

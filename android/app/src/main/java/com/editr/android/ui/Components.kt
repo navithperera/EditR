@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.GlassStyle
@@ -81,7 +82,7 @@ fun Modifier.glass(state: HazeState?, theme: Theme, shape: RoundedCornerShape): 
         // Reduced transparency: the same shape, frosted and solid.
         this.clip(shape).background(tint.copy(alpha = 0.97f)).border(0.6.dp, theme.hairline, shape)
     } else {
-        this.clip(shape).background(theme.surface).border(if (theme.style == Style.Folio) 1.dp else 0.dp, theme.hairline, shape)
+        this.clip(shape).background(theme.surface).border(if (theme.ruled) 1.dp else 0.dp, theme.hairline, shape)
     }
 }
 
@@ -142,7 +143,7 @@ fun EButton(
             .clip(shape)
             .background(fill)
             .background(layer)
-            .then(if (kind == ButtonKind.Secondary && theme.style == Style.Folio) Modifier.border(1.dp, theme.hairline, shape) else Modifier)
+            .then(if (kind == ButtonKind.Secondary && theme.ruled) Modifier.border(1.dp, theme.hairline, shape) else Modifier)
             .clickable(source, null, enabled = enabled, onClick = onClick)
             .defaultMinSize(minHeight = if (bloom) 44.dp else 42.dp)
             .padding(horizontal = if (kind == ButtonKind.Plain) 8.dp else 18.dp),
@@ -170,7 +171,7 @@ fun ECard(
     val theme = LocalTheme.current
     val shape = RoundedCornerShape(theme.cardRadius)
     val fill = if (accented) theme.primaryContainer else theme.surface
-    val stroke = border ?: if (theme.style == Style.Folio) theme.hairline else null
+    val stroke = border ?: if (theme.ruled) theme.hairline else null
     Column(
         modifier
             .clip(shape)
@@ -189,7 +190,7 @@ fun EChip(text: String, tint: Color? = null, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier
-            .clip(RoundedCornerShape(if (theme.style == Style.Folio) 4.dp else 999.dp))
+            .clip(RoundedCornerShape(if (theme.style == Style.Retro) 2.dp else if (theme.style == Style.Folio) 4.dp else 999.dp))
             .background(fill)
             .padding(horizontal = if (theme.style == Style.Bloom) 10.dp else 8.dp, vertical = 3.dp),
         style = theme.font(TextKind.Caption, androidx.compose.ui.text.font.FontWeight.Medium),
@@ -252,7 +253,7 @@ fun EField(
 @Composable
 fun <T> ESegmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val theme = LocalTheme.current
-    val outer = RoundedCornerShape(if (theme.style == Style.Folio) theme.controlRadius else 999.dp)
+    val outer = RoundedCornerShape(theme.pillRadius)
     Row(
         modifier.clip(outer).background(if (theme.style == Style.Bloom) theme.surfaceHigh else theme.secondaryContainer).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -267,10 +268,16 @@ fun <T> ESegmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) ->
                 Modifier.weight(1f).clip(outer).background(bg).clickable { onSelect(value) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label, style = theme.font(TextKind.Subheadline, androidx.compose.ui.text.font.FontWeight.SemiBold),
-                    color = if (on && theme.style == Style.Bloom) theme.onPrimaryContainer else if (on) theme.text else theme.secondaryText,
-                    maxLines = 1,
+                // Equal segments can be narrower than a word such as "Canopy" on a phone held
+                // upright: the label steps down in size rather than being cut off.
+                val style = theme.font(TextKind.Subheadline, androidx.compose.ui.text.font.FontWeight.SemiBold)
+                androidx.compose.foundation.text.BasicText(
+                    label, style = style,
+                    color = { if (on && theme.style == Style.Bloom) theme.onPrimaryContainer else if (on) theme.text else theme.secondaryText },
+                    maxLines = 1, softWrap = false,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                        minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp,
+                    ),
                 )
             }
         }
@@ -338,7 +345,7 @@ fun EToggle(title: String, detail: String? = null, checked: Boolean, onChange: (
 @Composable
 fun Divider() {
     val theme = LocalTheme.current
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(if (theme.style == Style.Folio) 1.dp else 0.5.dp).background(theme.hairline))
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(if (theme.ruled) 1.dp else 0.5.dp).background(theme.hairline))
 }
 
 /** Choose one of several values, as a list of rows with a check mark. */

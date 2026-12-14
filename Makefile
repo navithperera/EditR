@@ -52,7 +52,7 @@ open: ## Open the installed app
 
 android: ## Android unit tests and debug APK (needs JDK 17+ and the Android SDK)
 	test -f android/local.properties || echo "sdk.dir=$(ANDROID_SDK)" > android/local.properties
-	cd android && JAVA_HOME="$(ANDROID_JAVA)" ./gradlew --console=plain :app:testDebugUnitTest :app:assembleDebug
+	cd android && JAVA_HOME="$(ANDROID_JAVA)" ./gradlew $(GRADLE_FLAGS) --console=plain :app:testDebugUnitTest :app:assembleDebug
 
 android-install: android ## Install the debug APK on a phone connected by USB, with USB debugging on
 	"$(ANDROID_SDK)/platform-tools/adb" install -r android/app/build/outputs/apk/debug/app-debug.apk

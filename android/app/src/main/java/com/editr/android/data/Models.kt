@@ -104,23 +104,122 @@ data class ChatSummary(
     val members: List<String>,
     val typing: List<String>,
     val latest: Int,
+    /** The chat's Computer Use mode: off, direct, hybrid, tandem, crew or onDevice. */
+    val computerUse: String = "off",
+    /** solo, group or council. A Mac from before Solo sends only `council`. */
+    val mode: String = if (council) "council" else "group",
+    /** Solo's effort slider: its stops, lowest effort first, as set on the Mac. */
+    val levels: List<ChatLevel> = emptyList(),
+    /** The slider's stop, or null when the AI answering isn't one of them. */
+    val level: Int? = null,
+    /** The stop new chats start at, which the reset button returns to. */
+    val levelStart: Int = 0,
+    /** The AI answering in Solo. */
+    val solo: String = "",
+    /** Whether the Mac has saved this chat; Delete sends a saved chat to the Trash. */
+    val saved: Boolean = false,
+    /** The saved chat this open chat is, so the list shows it once. Empty when unsaved. */
+    val savedId: String = "",
+    /** A new chat nobody has written in yet. The Mac keeps it out of Recents, and so does the phone. */
+    val untouched: Boolean = false,
 ) {
+    val isSolo get() = mode == "solo"
+
     companion object {
-        fun from(o: JSONObject) = ChatSummary(
-            o.str("id"), o.str("title"), o.optBoolean("council"), o.optBoolean("live"), o.optBoolean("onAir"),
-            o.optBoolean("busy"), o.optJSONArray("members").strings(), o.optJSONArray("typing").strings(), o.optInt("latest"),
+        fun from(o: JSONObject): ChatSummary {
+            val council = o.optBoolean("council")
+            return ChatSummary(
+                o.str("id"), o.str("title"), council, o.optBoolean("live"), o.optBoolean("onAir"),
+                o.optBoolean("busy"), o.optJSONArray("members").strings(), o.optJSONArray("typing").strings(), o.optInt("latest"),
+                o.strOrNull("computerUse") ?: "off",
+                mode = o.strOrNull("mode") ?: if (council) "council" else "group",
+                levels = o.optJSONArray("levels").objects().map(ChatLevel::from),
+                level = if (o.has("level") && !o.isNull("level")) o.optInt("level") else null,
+                levelStart = o.optInt("levelStart", 0),
+                solo = o.strOrNull("solo") ?: "",
+                saved = o.optBoolean("saved"),
+                savedId = o.strOrNull("savedId") ?: "",
+                untouched = o.optBoolean("untouched"),
+            )
+        }
+    }
+}
+
+/** One stop on Solo's effort slider: the model that answers there and how hard it thinks. */
+data class ChatLevel(val name: String, val effort: String, val word: String) {
+    companion object {
+        fun from(o: JSONObject) = ChatLevel(o.str("name"), o.optString("effort"), o.optString("word"))
+    }
+}
+
+data class Post(
+    val id: Int,
+    val sender: String,
+    val message: String,
+    val date: Instant?,
+    val kind: String,
+    /** Said aloud in Live voice and written down by speech recognition. */
+    val spoken: Boolean = false,
+) {
+    val mine: Boolean get() = kind == "owner"
+    companion object {
+        fun from(o: JSONObject) = Post(
+            o.optInt("id"), o.str("sender"), o.str("message"), instant(o.str("date")), o.str("kind"), o.optBoolean("spoken"),
         )
     }
 }
 
-data class Post(val id: Int, val sender: String, val message: String, val date: Instant?, val kind: String) {
-    val mine: Boolean get() = kind == "owner"
+/** A Computer Use mode, and why the chat can't use it now (null when it can). */
+data class ComputerMode(val id: String, val title: String, val detail: String, val problem: String?)
+
+/** A Computer Use question waiting for the owner, with a screenshot (JPEG, base64) when there is one. */
+data class ComputerApproval(
+    val id: String,
+    val title: String,
+    val step: String,
+    val message: String,
+    val picture: String?,
+    /** Only Allow and Deny: a button such as Send or Pay, asked every time. */
+    val once: Boolean,
+) {
     companion object {
-        fun from(o: JSONObject) = Post(o.optInt("id"), o.str("sender"), o.str("message"), instant(o.str("date")), o.str("kind"))
+        fun from(o: JSONObject) = ComputerApproval(
+            o.str("id"), o.str("title"), o.str("step"), o.str("message"), o.strOrNull("picture"), o.optBoolean("once"),
+        )
+    }
+}
+
+/** What Computer Use on the Mac is doing, for this phone. */
+data class ComputerState(
+    val access: String = "off",
+    val busy: Boolean = false,
+    val acting: String? = null,
+    val paused: Boolean = false,
+    val stopReason: String? = null,
+    val steps: List<String> = emptyList(),
+    val approval: ComputerApproval? = null,
+    /** Chats whose Computer Use is on. */
+    val active: List<String> = emptyList(),
+    /** For the chat last asked about. */
+    val chat: String? = null,
+    val modes: List<ComputerMode> = emptyList(),
+) {
+    companion object {
+        fun from(o: JSONObject) = ComputerState(
+            o.str("access"), o.optBoolean("busy"), o.strOrNull("acting"), o.optBoolean("paused"), o.strOrNull("stopReason"),
+            o.optJSONArray("steps").strings(), o.optJSONObject("approval")?.let(ComputerApproval::from),
+            o.optJSONArray("active").strings(), o.strOrNull("chat"),
+            o.optJSONArray("modes").objects().map {
+                ComputerMode(it.str("id"), it.str("title"), it.str("detail"), it.strOrNull("problem"))
+            },
+        )
     }
 }
 
 data class SavedChat(val id: String, val title: String, val project: String, val updated: String) {
+    /** A saved Go Live session, as on the Mac: in Go Live's project, or an older "Hands-free" chat. */
+    val isGoLive: Boolean get() = project == "Go Live" || (project.isBlank() && title == "Hands-free")
+
     companion object {
         fun from(o: JSONObject) = SavedChat(
             o.str("id"), o.str("title"), o.strOrNull("project") ?: "", o.strOrNull("updated") ?: o.str("saved"),
@@ -136,13 +235,18 @@ data class DeviceSettings(
     val chat: String = "post",
     val requests: String = "answer",
     val level: String = "personal",
+    /** Computer Use on the Mac: off, watch (follow and stop) or control. */
+    val computer: String = "off",
 ) {
     val canWrite get() = changes != "read"
     val canPost get() = chat == "post"
     val canAnswer get() = requests == "answer"
+    val canWatchComputer get() = computer != "off"
+    val canControlComputer get() = computer == "control" && canPost
     companion object {
         fun from(o: JSONObject) = DeviceSettings(
             o.str("name"), o.str("changes"), o.optBoolean("approve"), o.str("chat"), o.str("requests"), o.str("level"),
+            o.strOrNull("computer") ?: "off",
         )
     }
 }

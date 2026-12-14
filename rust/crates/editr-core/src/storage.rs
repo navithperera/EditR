@@ -82,6 +82,7 @@ pub fn heading_line<'a>(line: &'a str, fence: &mut Option<(char, usize)>) -> Opt
 }
 pub fn parse(text: &str) -> Result<(Mapping, &str)> {
     // Notepad and other Windows editors may start a file with a byte-order mark.
+    #[cfg(windows)]
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
@@ -309,21 +310,27 @@ impl Default for Config {
 /// Whether a folder is inside a cloud service's synced folder: iCloud Drive, Google Drive,
 /// Dropbox or OneDrive, on macOS or Windows.
 pub fn cloud(p: &Path) -> bool {
-    let s = format!("{}/", p.display())
-        .replace('\\', "/")
-        .to_lowercase();
-    [
+    let s = format!("{}/", p.display()).to_lowercase();
+    // Windows paths use backslashes.
+    let s = if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s
+    };
+    let mac = [
         "/library/cloudstorage/",
         "/google drive",
-        "/my drive/",
         "/mobile documents/",
-        "/iclouddrive/",
         "/dropbox/",
         "/onedrive/",
-        "/onedrive - ",
-    ]
-    .iter()
-    .any(|x| s.contains(x))
+    ];
+    // Windows' own folder names for Google Drive, iCloud and OneDrive for work.
+    let windows: &[&str] = if cfg!(windows) {
+        &["/my drive/", "/iclouddrive/", "/onedrive - "]
+    } else {
+        &[]
+    };
+    mac.iter().chain(windows).any(|x| s.contains(x))
 }
 pub struct Store {
     pub home: PathBuf,
@@ -954,17 +961,17 @@ impl Store {
             .args([
                 "-c",
                 &format!("core.hooksPath={}", platform::NULL_DEVICE),
-                // History keeps notes byte for byte, whatever the system's line-ending setting.
-                "-c",
-                "core.autocrlf=false",
-                "-c",
-                "core.longpaths=true",
                 "-c",
                 "user.name=EditR",
                 "-c",
                 "user.email=editr@localhost",
-            ])
-            .args(args);
+            ]);
+        if cfg!(windows) {
+            // History keeps notes byte for byte, whatever Git for Windows' line-ending setting,
+            // and long vault paths work.
+            c.args(["-c", "core.autocrlf=false", "-c", "core.longpaths=true"]);
+        }
+        c.args(args);
         let o = c.output()?;
         ensure!(
             o.status.success(),

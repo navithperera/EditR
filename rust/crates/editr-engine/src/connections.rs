@@ -49,9 +49,15 @@ pub struct Found {
 
 /// `editr-engine`, or `editr-engine.exe` on Windows.
 fn is_engine(command: &str) -> bool {
-    Path::new(command)
-        .file_stem()
-        .is_some_and(|n| n.eq_ignore_ascii_case("editr-engine"))
+    if cfg!(windows) {
+        Path::new(command)
+            .file_stem()
+            .is_some_and(|n| n.eq_ignore_ascii_case("editr-engine"))
+    } else {
+        Path::new(command)
+            .file_name()
+            .is_some_and(|n| n == "editr-engine")
+    }
 }
 /// Whether a server's command is this engine. Windows paths ignore case.
 fn same_exe(command: &str, exe: &Path) -> bool {
@@ -279,11 +285,26 @@ pub fn status(home: &Path, exe: &Path) -> Value {
 /// Run Claude Code's own `mcp` command, so it changes the file it keeps rewriting.
 fn claude(cli: &Path, args: &[&str]) -> Result<()> {
     // An npm install runs `claude` with the node beside it, which an app's PATH lacks.
-    let mut dirs: Vec<PathBuf> = cli.parent().map(Path::to_path_buf).into_iter().collect();
-    if let Some(rest) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&rest));
-    }
-    let path = std::env::join_paths(dirs).unwrap_or_default();
+    #[cfg(windows)]
+    let path = {
+        let mut dirs: Vec<PathBuf> = cli.parent().map(Path::to_path_buf).into_iter().collect();
+        if let Some(rest) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&rest));
+        }
+        std::env::join_paths(dirs).unwrap_or_default()
+    };
+    #[cfg(not(windows))]
+    let path = {
+        let mut path = cli
+            .parent()
+            .map(|d| d.as_os_str().to_owned())
+            .unwrap_or_default();
+        if let Some(rest) = std::env::var_os("PATH") {
+            path.push(":");
+            path.push(rest);
+        }
+        path
+    };
     let out = Command::new(cli)
         .args(args)
         .env("PATH", path)

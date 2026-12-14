@@ -1181,6 +1181,7 @@ fn tidy_up_refiles_dates_into_categories() {
 /// Renaming a note to change only its capitals works on Windows and the Mac, whose file systems
 /// ignore case, and a name that differs from another note only in capitals is refused.
 #[test]
+#[cfg(windows)]
 fn renames_that_change_only_capitals() {
     let v = Vault::open("", "direct");
     call(
@@ -1213,6 +1214,7 @@ fn renames_that_change_only_capitals() {
 /// One vault opens on Windows and the Mac: a note keeps the line endings it has, a byte-order mark
 /// is read past and never written, and names one of the two systems can't store are refused.
 #[test]
+#[cfg(windows)]
 fn notes_stay_readable_on_windows_and_the_mac() {
     let v = Vault::open("", "direct");
     v.write(

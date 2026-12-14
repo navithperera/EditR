@@ -153,35 +153,43 @@ fn rename(s: &Store, from: &str, to: &str, links: bool) -> Result<Value> {
     let old = s.note_path(from)?;
     let new = s.note_path(to)?;
     ensure!(old.is_file(), "Source note missing");
-    ensure!(
-        to.split('/').all(editr_core::paths::portable_name),
-        "Names can't contain < > : \" | ? * or end in a dot or space, and can't be a device name such as CON, so the note opens on Windows and the Mac"
-    );
-    // A rename that only changes capitals names the same file on Windows and the Mac, whose file
-    // systems ignore case: it is allowed, unless (on a system that keeps case) another note
-    // really holds the new name.
-    let case_only = from != to && from.to_lowercase() == to.to_lowercase();
-    // The new name "exists" only through the old one when no entry in the folder has exactly
-    // the new name.
-    let same_file = case_only
-        && new.try_exists()?
-        && !fs::read_dir(new.parent().context("Vault path without a folder")?)?
-            .filter_map(|e| e.ok())
-            .any(|e| Some(e.file_name().as_os_str()) == new.file_name());
-    // Two notes whose names differ only in capitals can't both live in a vault that opens on
-    // Windows and the Mac.
-    if !case_only {
-        let lower = to.to_lowercase();
-        if let Some(twin) = s
-            .files()?
-            .keys()
-            .find(|k| k.as_str() != to && k.to_lowercase() == lower)
-        {
-            bail!(
-                "{twin} already exists; names that differ only in capitals are the same file on Windows and the Mac"
-            );
+    // Windows: a note's name must also be one a Mac can store, and a rename that only changes
+    // capitals is allowed. The Mac keeps its single check below.
+    #[cfg(windows)]
+    let same_file = {
+        ensure!(
+            to.split('/').all(editr_core::paths::portable_name),
+            "Names can't contain < > : \" | ? * or end in a dot or space, and can't be a device name such as CON, so the note opens on Windows and the Mac"
+        );
+        // A rename that only changes capitals names the same file on Windows and the Mac, whose file
+        // systems ignore case: it is allowed, unless (on a system that keeps case) another note
+        // really holds the new name.
+        let case_only = from != to && from.to_lowercase() == to.to_lowercase();
+        // The new name "exists" only through the old one when no entry in the folder has exactly
+        // the new name.
+        let same_file = case_only
+            && new.try_exists()?
+            && !fs::read_dir(new.parent().context("Vault path without a folder")?)?
+                .filter_map(|e| e.ok())
+                .any(|e| Some(e.file_name().as_os_str()) == new.file_name());
+        // Two notes whose names differ only in capitals can't both live in a vault that opens on
+        // Windows and the Mac.
+        if !case_only {
+            let lower = to.to_lowercase();
+            if let Some(twin) = s
+                .files()?
+                .keys()
+                .find(|k| k.as_str() != to && k.to_lowercase() == lower)
+            {
+                bail!(
+                    "{twin} already exists; names that differ only in capitals are the same file on Windows and the Mac"
+                );
+            }
         }
-    }
+        same_file
+    };
+    #[cfg(not(windows))]
+    let same_file = false;
     ensure!(same_file || !new.try_exists()?, "Destination exists");
     let mut changes = vec![];
     if links {

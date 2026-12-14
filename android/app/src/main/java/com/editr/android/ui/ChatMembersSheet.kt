@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,7 +98,7 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
     ) {
         val m = members
         if (m == null) {
-            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = theme.primary) }
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Busy() }
             return@ModalBottomSheet
         }
         LazyColumn(
@@ -109,7 +109,7 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("AIs in this chat", TextKind.Title2, Modifier.weight(1f))
-                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = theme.primary, strokeWidth = 2.dp)
+                    if (busy) Busy(20.dp, 2.dp)
                 }
                 if (m.chat.council) {
                     T("Council mode: the AIs EditR runs here answer as one. The first leads.", TextKind.Footnote, color = theme.secondaryText)
@@ -127,7 +127,7 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
                     }
                     if (m.people.isEmpty()) {
                         Divider()
-                        ERow("No AIs yet", "Add some below, or invite AI chats from your Mac.")
+                        ERow("No AIs yet", "Add some below, or invite AI chats from your ${Computer.word}.")
                     }
                     m.people.forEach { who ->
                         Divider()
@@ -155,15 +155,15 @@ fun ChatMembersSheet(chat: String, close: () -> Unit) {
                         }
                     }
                     if (!m.lmStudio) {
-                        T("Start LM Studio's local server on your Mac to add its models.", TextKind.Caption, Modifier.padding(start = 6.dp, top = 4.dp), color = theme.secondaryText)
+                        T("Start LM Studio's local server on your ${Computer.word} to add its models.", TextKind.Caption, Modifier.padding(start = 6.dp, top = 4.dp), color = theme.secondaryText)
                     }
                 }
             }
             item {
                 ESection(
                     "Invite AI chats",
-                    if (m.onAir) "Paste the invite into an AI app on your Mac that's connected to EditR, such as Claude Code, Codex or Claude for Mac. Phone AI apps can't join: they can't reach EditR's tools on your Mac."
-                    else "Off air: only you and the AIs EditR runs are here. Go on air to let AI chats on your Mac join.",
+                    if (m.onAir) "Paste the invite into an AI app on your ${Computer.word} that's connected to EditR, such as Claude Code, Codex or the Claude desktop app. Phone AI apps can't join: they can't reach EditR's tools on your ${Computer.word}."
+                    else "Off air: only you and the AIs EditR runs are here. Go on air to let AI chats on your ${Computer.word} join.",
                 ) {
                     EToggle("On air", null, m.onAir) { on -> if (canChange) change("chat.onair", JSONObject().put("on", on)) }
                     if (m.onAir && m.invite.isNotBlank()) {
@@ -202,10 +202,10 @@ private fun Person(who: ChatPerson, council: Boolean, canChange: Boolean, change
     val theme = LocalTheme.current
     val status = when {
         who.typing -> "writing…"
-        who.onDevice -> "On your Mac"
+        who.onDevice -> "On your ${Computer.word}"
         who.hosted -> "Run by EditR"
         who.listening -> "Invited · listening"
-        else -> "Invited from your Mac"
+        else -> "Invited from your ${Computer.word}"
     } + if (who.posts > 0) " · ${who.posts} messages" else ""
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

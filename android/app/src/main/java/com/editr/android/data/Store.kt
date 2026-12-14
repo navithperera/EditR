@@ -1,5 +1,6 @@
 package com.editr.android.data
 
+import com.editr.android.data.Computer
 import android.content.Context
 import com.editr.android.net.Keys
 import com.editr.android.net.PairedMac
@@ -12,13 +13,15 @@ import java.io.File
 
 /** The phone's own settings. None of them leave the phone. */
 data class Settings(
-    /** mac, native, folio or bloom. */
+    /** mac, native, folio, bloom or retro. */
     val design: String = "mac",
     /** mac, System, Daylight or Midnight. */
     val appearance: String = "mac",
     /** Bloom takes its colours from the wallpaper instead of the Mac's accent. */
     val wallpaperColors: Boolean = true,
     val reduceTransparency: Boolean = false,
+    /** Secondary text as strong as body text, and darker rules, in every style. */
+    val increaseContrast: Boolean = false,
     val notifyRequests: Boolean = false,
     val notifyChat: Boolean = false,
     val notifyReview: Boolean = false,
@@ -32,6 +35,8 @@ data class Settings(
     val momentum: String = "medium",
     /** Easy reach: the controls you use most sit near the bottom of the screen. */
     val easyReach: Boolean = false,
+    /** Home shows memory kinds as tiles (true) or a list, as Home on the Mac can. */
+    val homeTiles: Boolean = true,
 )
 
 class Store(context: Context) {
@@ -43,11 +48,16 @@ class Store(context: Context) {
     private val _mac = MutableStateFlow(loadMac())
     val mac: StateFlow<PairedMac?> = _mac
 
+    init {
+        Computer.set(_mac.value?.platform ?: "")
+    }
+
     private fun loadSettings() = Settings(
         design = prefs.getString("design", "mac")!!,
         appearance = prefs.getString("appearance", "mac")!!,
         wallpaperColors = prefs.getBoolean("wallpaperColors", true),
         reduceTransparency = prefs.getBoolean("reduceTransparency", false),
+        increaseContrast = prefs.getBoolean("increaseContrast", false),
         notifyRequests = prefs.getBoolean("notifyRequests", false),
         notifyChat = prefs.getBoolean("notifyChat", false),
         notifyReview = prefs.getBoolean("notifyReview", false),
@@ -58,6 +68,7 @@ class Store(context: Context) {
         orbitReversed = prefs.getBoolean("orbitReversed", false),
         momentum = prefs.getString("momentum", "medium")!!,
         easyReach = prefs.getBoolean("easyReach", false),
+        homeTiles = prefs.getBoolean("homeTiles", true),
     )
 
     fun update(change: (Settings) -> Settings) {
@@ -65,10 +76,12 @@ class Store(context: Context) {
         prefs.edit()
             .putString("design", s.design).putString("appearance", s.appearance)
             .putBoolean("wallpaperColors", s.wallpaperColors).putBoolean("reduceTransparency", s.reduceTransparency)
+            .putBoolean("increaseContrast", s.increaseContrast)
             .putBoolean("notifyRequests", s.notifyRequests).putBoolean("notifyChat", s.notifyChat)
             .putBoolean("notifyReview", s.notifyReview).putBoolean("background", s.background)
             .putBoolean("lock", s.lock).putBoolean("hideScreen", s.hideScreen).putBoolean("offline", s.offline)
             .putBoolean("orbitReversed", s.orbitReversed).putString("momentum", s.momentum).putBoolean("easyReach", s.easyReach)
+            .putBoolean("homeTiles", s.homeTiles)
             .apply()
         if (!s.offline) clearCache()
         _settings.value = s
@@ -81,6 +94,7 @@ class Store(context: Context) {
             PairedMac(
                 o.getString("name"), o.getString("fingerprint"), o.optJSONArray("hosts").strings(),
                 o.getInt("port"), o.getString("deviceId"), o.optJSONArray("extra").strings(),
+                o.optString("platform", "mac"),
             )
         }.getOrNull()
     }
@@ -88,8 +102,10 @@ class Store(context: Context) {
     fun savePairing(mac: PairedMac) {
         val o = JSONObject().put("name", mac.name).put("fingerprint", mac.fingerprint).put("hosts", JSONArray(mac.hosts))
             .put("port", mac.port).put("deviceId", mac.deviceId).put("extra", JSONArray(mac.extra))
+            .put("platform", mac.platform)
         prefs.edit().putString("mac", o.toString()).apply()
         _mac.value = mac
+        Computer.set(mac.platform)
     }
 
     /** Forget the Mac, the keys and everything kept for offline reading. */
@@ -98,6 +114,7 @@ class Store(context: Context) {
         clearCache()
         Keys.reset()
         _mac.value = null
+        Computer.set("")
     }
 
     /** The Atlas view chosen last: orbit, canopy, clusters, map or list. */

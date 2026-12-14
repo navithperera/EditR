@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ fun HomeScreen() {
     val device by model.device.collectAsState()
     val problem by model.companion.problem.collectAsState()
     val macName by model.macName.collectAsState()
+    val settings by model.store.settings.collectAsState()
     val hour = LocalTime.now().hour
     val greeting = when (hour) {
         in 5..11 -> "Good morning"
@@ -62,12 +64,16 @@ fun HomeScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(16), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 T(greeting, TextKind.LargeTitle)
                 T(
-                    if (home.vault.isNotBlank()) "${home.vault} · on ${macName.ifBlank { "your Mac" }}" else "EditR on ${macName.ifBlank { "your Mac" }}",
+                    if (home.vault.isNotBlank()) "${home.vault} · on ${macName.ifBlank { "your ${Computer.word}" }}" else "EditR on ${macName.ifBlank { "your ${Computer.word}" }}",
                     TextKind.Callout, color = theme.secondaryText,
                 )
+            }
+            // Retro's kingfisher greets you, as on the Mac's Home.
+            if (theme.style == Style.Retro) PixelReader(2.dp)
             }
         }
         if (link != Link.Online) {
@@ -77,9 +83,9 @@ fun HomeScreen() {
                         Icon(Icons.Rounded.CloudOff, null, tint = theme.secondaryText)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            T(if (link == Link.Connecting) "Connecting to your Mac…" else "Offline", TextKind.Headline)
+                            T(if (link == Link.Connecting) "Connecting to your ${Computer.word}…" else "Offline", TextKind.Headline)
                             T(
-                                problem ?: "Showing the copy saved on this phone. EditR connects when your Mac is on the same network with EditR open.",
+                                problem ?: "Showing the copy saved on this phone. EditR connects when your ${Computer.word} is on the same network with EditR open.",
                                 TextKind.Footnote, color = theme.secondaryText,
                             )
                         }
@@ -117,8 +123,32 @@ fun HomeScreen() {
                 }
             }
         }
-        item { Eyebrow("Memories", Modifier.padding(top = 6.dp, start = 4.dp)) }
-        items(kindNames.chunked(2)) { pair ->
+        item {
+            Row(Modifier.padding(top = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (theme.style == Style.Retro) {
+                    PixelSpectrumBar(Modifier.width(24.dp).height(10.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Eyebrow("Memories")
+            }
+        }
+        // Tiles or a list, as chosen in Settings, like Home on the Mac.
+        if (!settings.homeTiles) {
+            item {
+                ESection {
+                    kindNames.forEachIndexed { i, (type, label) ->
+                        if (i > 0) Divider()
+                        ERow(label, onClick = { AtlasFilter.type = type; nav.place(Screen.Atlas) }) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(theme.kind(type)))
+                            Spacer(Modifier.width(12.dp))
+                            val count = home.counts[type] ?: 0
+                            if (theme.style == Style.Retro) T("[$count]", style = theme.mono, color = theme.secondaryText)
+                            else T("$count", TextKind.Body, color = theme.secondaryText)
+                        }
+                    }
+                }
+            }
+        } else items(kindNames.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { (type, label) ->
                     ECard(Modifier.weight(1f), onClick = { AtlasFilter.type = type; nav.place(Screen.Atlas) }) {
@@ -142,8 +172,8 @@ fun HomeScreen() {
             T(
                 when (device.changes) {
                     "full" -> "This phone has full access: what you add or edit here is saved at once."
-                    "read" -> "This phone can read your memories. Change what it may do on your Mac in Settings › Devices."
-                    else -> "What you add or edit here waits for your approval on your Mac."
+                    "read" -> "This phone can read your memories. Change what it may do on your ${Computer.word} in Settings › Devices."
+                    else -> "What you add or edit here waits for your approval on your ${Computer.word}."
                 },
                 TextKind.Footnote, Modifier.padding(horizontal = 4.dp), color = theme.secondaryText,
             )

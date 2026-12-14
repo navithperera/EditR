@@ -1,5 +1,6 @@
 package com.editr.android
 
+import com.editr.android.data.Computer
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,7 +40,7 @@ object Notifications {
                     .apply { description = "New messages from AIs in your chats." },
                 NotificationChannel(REVIEW, "Changes to review", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "A change to your memories waits in the Review Queue." },
-                NotificationChannel(LINK, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN)
+                NotificationChannel(LINK, "Connection to your ${Computer.word}", NotificationManager.IMPORTANCE_MIN)
                     .apply { description = "Shown while EditR stays connected in the background." },
             ),
         )
@@ -78,6 +79,31 @@ object Notifications {
                 .setTimeoutAfter(r.deadline?.let { it.toEpochMilli() - System.currentTimeMillis() }?.coerceAtLeast(1_000) ?: 60_000)
                 .setContentIntent(open(context, "requests", r.id)),
         )
+    }
+
+    /** Computer Use on the Mac waits for an answer: open the chat to see the screenshot and answer. */
+    fun computer(context: Context, a: com.editr.android.data.ComputerApproval, chat: String?, settings: Settings) {
+        if (!settings.notifyRequests) return
+        post(
+            context, "computer:${a.id}",
+            NotificationCompat.Builder(context, REQUESTS).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Computer Use: ${a.title}")
+                .setContentText(a.step.take(160))
+                .setStyle(NotificationCompat.BigTextStyle().bigText((a.step + "\n" + a.message).take(600)))
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, REQUESTS).setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle("Computer Use is waiting for you").build(),
+                )
+                .setAutoCancel(true)
+                .setContentIntent(open(context, "chat", chat ?: "")),
+        )
+    }
+
+    fun cancelComputer(context: Context, id: String) {
+        NotificationManagerCompat.from(context).cancel("computer:$id", 0)
     }
 
     fun cancelRequest(context: Context, id: String) {
@@ -124,7 +150,7 @@ class LinkService : Service() {
         val model = (application as EditRApplication).model
         val notification = NotificationCompat.Builder(this, Notifications.LINK)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Connected to ${model.macName.value.ifBlank { "your Mac" }}")
+            .setContentTitle("Connected to ${model.macName.value.ifBlank { "your ${Computer.word}" }}")
             .setContentText("EditR is listening for permission requests and messages.")
             .setOngoing(true)
             .setContentIntent(

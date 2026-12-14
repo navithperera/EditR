@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +27,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -45,6 +49,9 @@ fun SettingsScreen() {
     val device by model.device.collectAsState()
     val link by model.link.collectAsState()
     val macName by model.macName.collectAsState()
+    val saved by model.saved.collectAsState()
+    val nav = LocalNav.current
+    LaunchedEffect(link) { if (link == Link.Online && device.chat != "off") runCatching { model.refreshChats() } }
     var forgetting by remember { mutableStateOf(false) }
     var pendingNotify by remember { mutableStateOf<((Settings) -> Settings)?>(null) }
 
@@ -76,13 +83,14 @@ fun SettingsScreen() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets.padding(12)),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        ESection("Design", "Match my Mac uses the style you chose in EditR on your Mac (now ${mac.style.replaceFirstChar { it.uppercase() }}).") {
+        ESection("Design", "Match my ${Computer.title} uses the style you chose in EditR on your ${Computer.word} (now ${mac.style.replaceFirstChar { it.uppercase() }}).") {
             EChoice(
                 listOf(
-                    Triple("mac", "Match my Mac", null),
+                    Triple("mac", "Match my ${Computer.title}", null),
                     Triple("native", Style.Native.title, Style.Native.summary),
                     Triple("folio", Style.Folio.title, Style.Folio.summary),
                     Triple("bloom", Style.Bloom.title, Style.Bloom.summary),
+                    Triple("retro", Style.Retro.title, Style.Retro.summary),
                 ),
                 settings.design,
             ) { v -> update { it.copy(design = v) } }
@@ -90,18 +98,26 @@ fun SettingsScreen() {
         ESection("Appearance") {
             EChoice(
                 listOf(
-                    Triple("mac", "Match my Mac", null), Triple("System", "System", "Follows this phone's dark theme"),
+                    Triple("mac", "Match my ${Computer.title}", null), Triple("System", "System", "Follows this phone's dark theme"),
                     Triple("Daylight", "Daylight", null), Triple("Midnight", "Midnight", null),
                 ),
                 settings.appearance,
             ) { v -> update { it.copy(appearance = v) } }
         }
-        ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Wallpaper colours are for Bloom on Android 12 and later.") {
+        ESection("Home") {
+            EChoice(
+                listOf(Triple(true, "Tiles", "Counts in a grid of cards"), Triple(false, "List", "One row for each kind of memory")),
+                settings.homeTiles,
+            ) { v -> update { it.copy(homeTiles = v) } }
+        }
+        ESection(footer = "Easy reach gives Home, Atlas and Chat a tall header, so what you tap sits lower on the screen, and puts Atlas's search and views above the bottom bar. Reduce transparency draws Native's glass as solid frosted panels. Increase contrast makes secondary text and rules as strong as body text. Wallpaper colours are for Bloom on Android 12 and later.") {
             EToggle("Easy reach", "The controls you use most, near your thumb", settings.easyReach) { on -> update { it.copy(easyReach = on) } }
             Divider()
             EToggle("Wallpaper colours in Bloom", null, settings.wallpaperColors) { on -> update { it.copy(wallpaperColors = on) } }
             Divider()
             EToggle("Reduce transparency", null, settings.reduceTransparency) { on -> update { it.copy(reduceTransparency = on) } }
+            Divider()
+            EToggle("Increase contrast", null, settings.increaseContrast) { on -> update { it.copy(increaseContrast = on) } }
         }
         ESection("Atlas", "Natural turning moves the globe with your finger, as if you were spinning it. Momentum keeps it turning after a flick.") {
             EChoice(
@@ -127,6 +143,23 @@ fun SettingsScreen() {
             Divider()
             EToggle("Stay connected in the background", null, settings.background) { on -> update { it.copy(background = on) } }
         }
+        if (device.chat != "off") {
+            val goLive = saved.filter { it.isGoLive }.sortedByDescending { it.updated }
+            ESection("Go Live history", "Hands-free sessions are saved here, as on your ${Computer.word}, instead of in the chat list.") {
+                if (goLive.isEmpty()) {
+                    T(
+                        if (link == Link.Online) "Sessions you start with Go Live show here." else "Connect to your ${Computer.word} to see them.",
+                        TextKind.Footnote, Modifier.padding(16.dp), color = theme.secondaryText,
+                    )
+                }
+                goLive.forEachIndexed { i, s ->
+                    if (i > 0) Divider()
+                    ERow(s.title, s.updated.take(10), onClick = { nav.go(Screen.Saved(s.id)) }) {
+                        Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
+                    }
+                }
+            }
+        }
         ESection("Privacy") {
             EToggle(
                 "Lock EditR", if (activity.canAuthenticate()) "Fingerprint, face or screen lock after a minute away" else "Set up a screen lock on this phone first",
@@ -138,10 +171,10 @@ fun SettingsScreen() {
             EToggle("Keep a copy for offline reading", "Encrypted with a key that stays in this phone", settings.offline) { on -> update { it.copy(offline = on) } }
         }
         ESection(
-            "Your Mac",
-            "What this phone may do is set on your Mac, in Settings › Devices.",
+            "Your ${Computer.word}",
+            "What this phone may do is set on your ${Computer.word}, in Settings › Devices.",
         ) {
-            ERow(macName.ifBlank { "Mac" }, if (link == Link.Online) "Connected" else "Not connected")
+            ERow(macName.ifBlank { Computer.title }, if (link == Link.Online) "Connected" else "Not connected")
             Divider()
             ERow(
                 "Memory changes",
@@ -157,7 +190,7 @@ fun SettingsScreen() {
             ERow("Approve changes from this phone", if (device.approve) "On" else "Off")
         }
         AddressSection()
-        EButton("Forget This Mac…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
+        EButton("Forget This ${Computer.title}…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
         T(
             "EditR for Android ${com.editr.android.BuildConfigVersion.NAME} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
             TextKind.Caption, color = theme.secondaryText,
@@ -166,10 +199,10 @@ fun SettingsScreen() {
     if (forgetting) {
         AlertDialog(
             onDismissRequest = { forgetting = false },
-            title = { Text("Forget ${macName.ifBlank { "this Mac" }}?", style = theme.font(TextKind.Title3)) },
+            title = { Text("Forget ${macName.ifBlank { "this ${Computer.word}" }}?", style = theme.font(TextKind.Title3)) },
             text = {
                 Text(
-                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your Mac too, in Settings › Devices.",
+                    "This phone deletes its keys and the memories it kept for offline reading. To connect again, pair it anew. Remove it on your ${Computer.word} too, in Settings › Devices.",
                     style = theme.font(TextKind.Callout),
                 )
             },
@@ -202,13 +235,13 @@ private fun AddressSection() {
     val paired = mac ?: return
     val anywhere = (paired.hosts + paired.extra).any { addressKind(it).contains("anywhere") }
     ESection(
-        "Reaching your Mac",
-        if (anywhere) "Your phone can reach your Mac from anywhere while Tailscale is on, on both."
-        else "Your phone reaches your Mac on the same Wi-Fi. To connect from anywhere, install Tailscale on your Mac and this phone and sign in to both; your phone learns the new address the next time it connects at home, or type it below.",
+        "Reaching your ${Computer.word}",
+        if (anywhere) "Your phone can reach your ${Computer.word} from anywhere while Tailscale is on, on both."
+        else "Your phone reaches your ${Computer.word} on the same Wi-Fi. To connect from anywhere, install Tailscale on your ${Computer.word} and this phone and sign in to both; your phone learns the new address the next time it connects at home, or type it below.",
     ) {
         paired.hosts.forEachIndexed { i, host ->
             if (i > 0) Divider()
-            ERow(host, addressKind(host) + " · from your Mac")
+            ERow(host, addressKind(host) + " · from your ${Computer.word}")
         }
         paired.extra.forEach { host ->
             Divider()

@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -144,8 +145,8 @@ fun AtlasCanvas(
     }
 
     Canvas(
-        modifier.fillMaxSize()
-            .semantics { contentDescription = "Memory Atlas, ${graph.layout.title}, ${graph.notes.size} memories, ${graph.links.size} links" }
+        modifier.fillMaxSize().clipToBounds()
+            .semantics { contentDescription = "Atlas, ${graph.layout.title}, ${graph.notes.size} memories, ${graph.links.size} links" }
             .atlasGestures(view, density, orbit, scope) { point ->
                 val cam = camera()
                 val hit = graph.points.indices.mapNotNull { i ->

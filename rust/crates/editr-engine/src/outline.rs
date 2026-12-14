@@ -1,4 +1,4 @@
-//! Structured editing for the Memory Atlas: a note as sections of statements.
+//! Structured editing for the Atlas: a note as sections of statements.
 //!
 //! The Atlas edits statements and sections; the note stays plain Markdown that AIs read through
 //! MCP. Edits follow the write mode, and in Approval Queue mode they build on the note's pending
@@ -332,7 +332,7 @@ pub fn edit(s: &Store, path: &str, input: &Value) -> Result<Value> {
         bail!("Nothing changed");
     }
     let reason = format!(
-        "Edit {} in Memory Atlas",
+        "Edit {} in Atlas",
         if count == 1 { "a memory" } else { "memories" }
     );
     let outcome = stage(s, path, &before, &text, "user", &reason)?;
@@ -370,7 +370,7 @@ pub fn transfer(s: &Store, path: &str, input: &Value) -> Result<Value> {
         &target_before,
         &target.render()?,
         "user",
-        "Move a memory here in Memory Atlas",
+        "Move a memory here in Atlas",
     )?;
     let from = stage(
         s,
@@ -378,7 +378,7 @@ pub fn transfer(s: &Store, path: &str, input: &Value) -> Result<Value> {
         &before,
         &doc.render()?,
         "user",
-        &format!("Move a memory to {title} in Memory Atlas"),
+        &format!("Move a memory to {title} in Atlas"),
     )?;
     Ok(json!({"proposal_id": from.get("proposal_id").or(into.get("proposal_id"))}))
 }
@@ -469,7 +469,7 @@ pub fn map_rename(s: &Store, input: &Value) -> Result<Value> {
                 &before,
                 &doc.render()?,
                 "user",
-                "Rename a branch in Memory Atlas",
+                "Rename a branch in Atlas",
             )?;
             changed.push(note.to_owned());
         }
@@ -486,7 +486,7 @@ pub fn map_rename(s: &Store, input: &Value) -> Result<Value> {
             &before,
             &doc.render()?,
             "user",
-            "Rename a branch in Memory Atlas",
+            "Rename a branch in Atlas",
         )?;
         changed.push(note);
     }

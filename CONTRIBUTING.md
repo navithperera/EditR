@@ -24,6 +24,8 @@ make fetch
 make verify
 ```
 
+For macOS interface changes, follow the [design constitution and verification checklist](docs/macos-design.md).
+
 ### Windows
 
 Use Windows 10 or 11 (x64), Rust 1.88 or newer through rustup (MSVC toolchain), the Visual Studio C++ Build Tools, Git for Windows and Python 3. SQLite is compiled in on Windows, so there's nothing else to install for the engine. The app also builds whisper.cpp for dictation, which needs CMake (Visual Studio's "C++ CMake tools for Windows"; put its `cmake.exe` on `PATH` or in `CMAKE`) and LLVM's libclang (the LLVM installer; bindgen finds `C:\Program Files\LLVM\bin`, or set `LIBCLANG_PATH`). Work on Windows happens on `feature/windows`; [docs/windows-parity.md](docs/windows-parity.md) is the checklist.
@@ -131,3 +133,11 @@ git push --follow-tags
 ```
 
 Restart AI clients after installing so they load the new helper.
+
+On your own Mac, run `scripts/make-signing-identity.sh` once. It adds a self-signed "EditR Local Signing" certificate to the login keychain, and `make app` then signs EditR with it, so macOS keeps Screen Recording and Accessibility across installs. Without it, builds are ad-hoc signed and macOS asks again after each install. The certificate holds no personal details and its key stays in the keychain.
+
+## Computer Use regression tests
+
+Run `CARGO_NET_OFFLINE=true GRADLE_FLAGS=--offline make verify` with the required SDKs, toolchains, Gradle wrapper and dependencies already cached. For just the Mac regression tests, use `scripts/swift-regressions.sh` after building the engine. The tests exercise cancellation, pending approvals, rapid replacements, malformed replies, action limits and target matching.
+
+For a local visual benchmark, run `EDITR_VISUAL_CASES=500 scripts/swift-regressions.sh`. This selects the benchmark instead of the normal suite. Each image has nine synthetic controls with varying layout, appearance, font size and pixel scale. It scores the centre predicted by OCR against the requested rectangle. Set `EDITR_TEST_LOADED_FAST=1` as well to evaluate an already loaded Holo Fast on the same generated inputs through LM Studio on localhost. Neither benchmark posts events or captures the desktop. Report model and OCR scores separately. These measure targeting only. Application stability and complete workflows need separate testing.

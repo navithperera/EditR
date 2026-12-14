@@ -1,9 +1,11 @@
 package com.editr.android
 
+import com.editr.android.data.Computer
 import android.app.Application
 import android.os.Build
 import com.editr.android.data.AtlasData
 import com.editr.android.data.ChatSummary
+import com.editr.android.data.ComputerState
 import com.editr.android.data.DeviceSettings
 import com.editr.android.data.Hit
 import com.editr.android.data.Home
@@ -66,6 +68,7 @@ class AppModel(val app: Application) {
     val saved = MutableStateFlow<List<SavedChat>>(emptyList())
     val proposals = MutableStateFlow<List<Proposal>>(emptyList())
     val device = MutableStateFlow(DeviceSettings())
+    val computer = MutableStateFlow(ComputerState())
     val macStyle = MutableStateFlow(store.macStyle)
     val macName = MutableStateFlow(store.mac.value?.name ?: "")
     /** Notes read since the last vault change, so going back is instant. */
@@ -142,8 +145,9 @@ class AppModel(val app: Application) {
                 }
             }
             "device" -> (data as? JSONObject)?.let { device.value = DeviceSettings.from(it) }
+            "computer" -> (data as? JSONObject)?.let { computerChanged(ComputerState.from(it)) }
             "revoked" -> {
-                notice("This phone was removed on your Mac. Pair again to reconnect.")
+                notice("This phone was removed on your ${Computer.word}. Pair again to reconnect.")
                 forget()
             }
         }
@@ -161,6 +165,9 @@ class AppModel(val app: Application) {
         macStyle.value = style
         store.macStyle = style
         macName.value = o.optString("mac")
+        // EditR on a Mac or PC says which; earlier Mac versions don't.
+        val platform = o.optString("platform", "mac")
+        store.mac.value?.let { mac -> if (mac.platform != platform) store.savePairing(mac.copy(platform = platform)) }
         // Learn the Mac's addresses, including ones for away from home, such as Tailscale's.
         val reported = o.optJSONArray("addresses").strings().filter { it.isNotBlank() }
         store.mac.value?.let { mac ->
@@ -297,7 +304,7 @@ class AppModel(val app: Application) {
             JSONObject().put("category", category).put("topic", topic).put("claim", claim),
         ) as? JSONObject
         return if ((r?.optInt("applied") ?: 0) > 0 || device.value.changes == "full") "Saved to your memories."
-        else "Sent to your Mac. It waits in the Review Queue until you approve it."
+        else "Sent to your ${Computer.word}. It waits in the Review Queue until you approve it."
     }
 
     suspend fun saveNote(path: String, content: String, base: String): String {
@@ -306,7 +313,7 @@ class AppModel(val app: Application) {
             JSONObject().put("path", path).put("content", content).put("base", base),
         ) as? JSONObject
         read.remove(path)
-        return if ((r?.optInt("applied") ?: 0) > 0) "Saved." else "Sent to your Mac for review."
+        return if ((r?.optInt("applied") ?: 0) > 0) "Saved." else "Sent to your ${Computer.word} for review."
     }
 
     suspend fun review(id: String, approve: Boolean) {
@@ -341,6 +348,52 @@ class AppModel(val app: Application) {
         Notifications.cancelRequest(app, id)
     }
 
+    // MARK: Computer Use
+
+    /** A new state from the Mac; events leave out the modes, which stay from the last request. */
+    private fun computerChanged(new: ComputerState) {
+        val old = computer.value
+        computer.value = if (new.modes.isEmpty()) new.copy(chat = old.chat, modes = old.modes) else new
+        val approval = new.approval
+        if (approval != null && approval.id != old.approval?.id && !foreground) {
+            Notifications.computer(app, approval, old.chat ?: new.active.firstOrNull(), store.settings.value)
+        }
+        if (approval == null && old.approval != null) Notifications.cancelComputer(app, old.approval.id)
+    }
+
+    suspend fun loadComputer(chat: String) {
+        computerChanged(ComputerState.from(companion.call("computer.state", JSONObject().put("chat", chat), 20_000) as JSONObject))
+    }
+
+    suspend fun setComputerMode(chat: String, mode: String) {
+        computerChanged(ComputerState.from(companion.call("computer.mode", JSONObject().put("chat", chat).put("mode", mode), 20_000) as JSONObject))
+        refreshChats()
+    }
+
+    /** Stop, pause or resume. */
+    suspend fun computerAction(action: String) {
+        computerChanged(ComputerState.from(companion.call("computer.$action") as JSONObject))
+    }
+
+    /** A message that reaches Computer Use mid-task when it's working; spoken ones are marked as speech. */
+    suspend fun steer(chat: String, text: String, spoken: Boolean = false) {
+        companion.call("computer.say", JSONObject().put("chat", chat).put("text", text).put("spoken", spoken))
+    }
+
+    /** The exact text the answer key signs; the Mac checks the same text. */
+    fun computerAnswerText(id: String, answer: String) = "editr-computer|$id|$answer"
+
+    /** Answer a Computer Use approval: once, chat or deny, signed by a Signature the owner just unlocked. */
+    suspend fun answerComputer(id: String, answer: String, unlocked: Signature) {
+        unlocked.update(computerAnswerText(id, answer).toByteArray())
+        val signature = Base64.getEncoder().encodeToString(unlocked.sign())
+        computerChanged(
+            ComputerState.from(
+                companion.call("computer.answer", JSONObject().put("id", id).put("answer", answer).put("signature", signature)) as JSONObject,
+            ),
+        )
+    }
+
     // MARK: Chats
 
     suspend fun openChat(id: String) {
@@ -351,8 +404,8 @@ class AppModel(val app: Application) {
         posts.value = posts.value + (id to (current + new.filter { p -> current.none { it.id == p.id } }))
     }
 
-    suspend fun say(chat: String, text: String) {
-        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text))
+    suspend fun say(chat: String, text: String, spoken: Boolean = false) {
+        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text).put("spoken", spoken))
     }
 
     suspend fun newChat(): String {
@@ -361,9 +414,20 @@ class AppModel(val app: Application) {
         return o.optString("id")
     }
 
-    suspend fun setCouncil(chat: String, on: Boolean) {
-        companion.call("chat.mode", JSONObject().put("chat", chat).put("council", on))
-        refreshChats()
+    /** Solo, Group or Council. `council` goes too, for a Mac from before Solo, which ignores `mode`. */
+    suspend fun setMode(chat: String, mode: String) {
+        changed(companion.call("chat.mode", JSONObject().put("chat", chat).put("mode", mode).put("council", mode == "council")))
+    }
+
+    /** Move Solo's effort slider: the next message goes to that stop's model. */
+    suspend fun setLevel(chat: String, level: Int) {
+        changed(companion.call("chat.level", JSONObject().put("chat", chat).put("level", level)))
+    }
+
+    /** One chat's new state, from the Mac's answer to a change. */
+    private fun changed(reply: Any?) {
+        val summary = (reply as? JSONObject)?.let(ChatSummary::from) ?: return
+        chats.value = chats.value.map { if (it.id == summary.id) summary else it }
     }
 
     /** Who is in a chat and what can join, as beside the chat on the Mac. */
@@ -375,6 +439,18 @@ class AppModel(val app: Application) {
         val r = companion.call(method, params.put("chat", chat), 45_000) as JSONObject
         refreshChats()
         return if (r.has("people")) com.editr.android.data.ChatMembers.from(r) else null
+    }
+
+    /** Rename a chat open on the Mac (by its chat id) or a saved one (by its saved id). */
+    suspend fun renameChat(id: String, open: Boolean, title: String) {
+        companion.call(if (open) "chat.rename" else "saved.rename", JSONObject().put(if (open) "chat" else "id", id).put("title", title))
+        refreshChats()
+    }
+
+    /** Delete a chat: a saved one goes to the Trash on the Mac, and an open one closes there. */
+    suspend fun deleteChat(id: String, open: Boolean) {
+        companion.call(if (open) "chat.delete" else "saved.delete", JSONObject().put(if (open) "chat" else "id", id))
+        refreshChats()
     }
 
     /** Continue a saved chat on the Mac; returns the open chat's id. */
@@ -396,7 +472,8 @@ class AppModel(val app: Application) {
         val (macKey, result) = companion.pair(host, port, pin, code, name, "${Build.MANUFACTURER} ${Build.MODEL}".trim(), showNumber)
         val settings = result.getJSONObject("device")
         val mac = PairedMac(
-            name = result.optString("mac", "Mac"),
+            name = result.optString("mac", Computer.title),
+            platform = result.optString("platform", "mac"),
             fingerprint = macKey,
             hosts = (listOf(host) + hosts).distinct(),
             port = port,

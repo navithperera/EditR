@@ -153,6 +153,7 @@ public class PhoneClient {
     String hello = c.call("hello", "{}");
     check(hello.contains("\"protocol\":1") && hello.contains("\"changes\":\"suggest\""), "hello returns protocol 1 and this phone's settings");
     check(hello.contains("\"addresses\":[\""), "hello lists the Mac's addresses, so the phone learns new ones");
+    check(hello.contains("\"platform\":\"mac\""), "hello says it's a Mac, so the phone calls it one");
     String home = c.call("home", "{}");
     check(home.contains("\"notes\""), "home counts memories");
     String notes = c.call("notes.list", "{}");
@@ -198,7 +199,11 @@ public class PhoneClient {
     String opened = c.call("chat.new", "{}");
     Matcher chatId = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(opened);
     check(chatId.find(), "chat.new opens a chat on the Mac");
+    check(opened.contains("\"untouched\":true"), "a new chat says it's untouched, so the phone leaves it out of Recents");
     if (chatId.find(0)) {
+      // Group first, so posting below doesn't start a Solo AI's reply.
+      String group = c.call("chat.mode", "{\"chat\":" + quote(chatId.group(1)) + ",\"mode\":\"group\"}");
+      check(group.contains("\"mode\":\"group\"") && group.contains("\"council\":false"), "chat.mode switches a chat to Group");
       String said = c.call("chat.say", "{\"chat\":" + quote(chatId.group(1)) + ",\"text\":\"Hello from the phone\"}");
       check(said.contains("\"posted\":true"), "chat.say posts as the owner");
       boolean echoed = false;
@@ -222,6 +227,22 @@ public class PhoneClient {
       check(onAir.contains("\"onAir\":true") && onAir.contains("Room code"), "going on air from the phone gives an invite");
       String offAir = c.call("chat.onair", "{\"chat\":" + chat + ",\"on\":false}");
       check(offAir.contains("\"onAir\":false"), "and going off air takes it back");
+      String solo = c.call("chat.mode", "{\"chat\":" + chat + ",\"mode\":\"solo\"}");
+      check(solo.contains("\"mode\":\"solo\"") && solo.contains("\"levels\":[{"), "chat.mode switches to Solo and lists the effort slider's stops");
+      String level = c.call("chat.level", "{\"chat\":" + chat + ",\"level\":0}");
+      check(level.contains("\"level\":0"), "chat.level moves Solo's effort slider");
+      String council = c.call("chat.mode", "{\"chat\":" + chat + ",\"council\":true}");
+      check(council.contains("\"mode\":\"council\""), "a phone from before Solo still turns Council on");
+      // Rename and delete from the phone's chat list menu.
+      check(council.contains("\"saved\":") && council.contains("\"savedId\":"), "a chat says whether and as what it's saved, so the phone lists it once");
+      String renamed = c.call("chat.rename", "{\"chat\":" + chat + ",\"title\":\"Sourdough plans\"}");
+      check(renamed.contains("\"renamed\":true"), "chat.rename renames an open chat");
+      check(c.call("chats.list", "{}").contains("\"title\":\"Sourdough plans\""), "and the chat list shows the new name");
+      check(c.call("chat.rename", "{\"chat\":" + chat + ",\"title\":\"  \"}").contains("\"error\""), "a blank name is refused");
+      check(c.call("saved.delete", "{\"id\":\"no-such-chat\"}").contains("\"error\""), "deleting a saved chat that doesn't exist is refused");
+      String deleted = c.call("chat.delete", "{\"chat\":" + chat + "}");
+      check(deleted.contains("\"deleted\":true"), "chat.delete deletes an open chat");
+      check(!c.call("chats.list", "{}").contains(chatId.group(1)), "and it's gone from the Mac");
     }
 
     // A permission request from Claude Code's hook, answered from the "phone".

@@ -1,5 +1,6 @@
 package com.editr.android.net
 
+import com.editr.android.data.Computer
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.math.BigInteger
@@ -160,10 +161,10 @@ class MacTrust(private val pin: String?) : X509ExtendedTrustManager() {
         private set
 
     private fun check(chain: Array<out X509Certificate>?) {
-        val leaf = chain?.firstOrNull() ?: throw CertificateException("The Mac sent no key")
+        val leaf = chain?.firstOrNull() ?: throw CertificateException("The ${Computer.title} sent no key")
         val fp = sha256Hex(leaf.encoded)
         seen = fp
-        if (pin != null && fp != pin) throw CertificateException("This isn't the Mac you paired with")
+        if (pin != null && fp != pin) throw CertificateException("This isn't the ${Computer.word} you paired with")
     }
 
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = check(chain)

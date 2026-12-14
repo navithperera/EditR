@@ -2,6 +2,7 @@ import Combine
 import CryptoKit
 import Foundation
 import FoundationModels
+import ImageIO
 import Network
 import Security
 
@@ -35,6 +36,10 @@ import Security
     var requests = "answer"
     /// "mac" for another Mac connected to this one; nil for a phone (devices paired before Macs could).
     var kind: String? = nil
+    /// Computer Use from the phone: nil or "off", "watch" (follow it and press Stop), or
+    /// "control" (also choose the mode, answer approvals, pause, and steer it).
+    var computer: String? = nil
+    var computerAccess: String { computer ?? "off" }
     var isMac: Bool { kind == "mac" }
     var client: String { "device:\(id)" }
   }
@@ -252,7 +257,7 @@ import Security
     let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Self.port)!)
     listener.service = NWListener.Service(
       name: Host.current().localizedName ?? "EditR", type: "_editr._tcp",
-      txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16))]))
+      txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16)), "os": "mac"]))
     listener.stateUpdateHandler = { state in
       MainActor.assumeIsolated {
         let server = Brain.shared.companion
@@ -406,7 +411,7 @@ import Security
       // Every address the phone may use, so it learns new ones, such as Tailscale's, when it connects.
       await refreshRemote()
       return [
-        "protocol": JSON(Self.protocolVersion), "mac": JSON(Host.current().localizedName ?? "Mac"),
+        "protocol": JSON(Self.protocolVersion), "mac": JSON(Host.current().localizedName ?? "Mac"), "platform": "mac",
         "vault": JSON(brain.vault?.name), "device": settings(device), "style": style(),
         "addresses": .array(Self.addresses().map(JSON.string)),
       ]
@@ -520,20 +525,35 @@ import Security
       if item.council.on {
         guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then ask again.") }
         item.council.ask(text)
-      } else if !item.room.say(text) {
+      } else if !item.room.say(text, spoken: p["spoken"]?.bool == true) {
         throw Refused("Couldn't post that message. It may be too long.")
       }
       return ["posted": true]
     case "chat.new":
       guard device.chat == "post" else { throw Refused("This phone can't start chats.") }
       let item = brain.chat.open()
-      if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+      if !item.room.live {
+        item.room.start(onAir: WavRRoom.startsOnAir)
+        if ChatMode.forNewChats == .solo { item.room.setSolo(true) }
+      }
       return chatSummary(item)
     case "chat.mode":
-      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let council = p["council"]?.bool else {
+      // "mode" is solo, group or council; phones from before Solo send "council" alone.
+      let wanted = p["mode"]?.string.flatMap(ChatMode.init(rawValue:)) ?? p["council"]?.bool.map { $0 ? ChatMode.council : .group }
+      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let mode = wanted else {
         throw Refused("Choose a chat.")
       }
-      item.council.on = council
+      guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then change the mode.") }
+      guard mode != .council || item.room.computerUse == .off else { throw Refused("Turn Computer Use off first: the council can't use your Mac.") }
+      if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+      item.mode = mode
+      return chatSummary(item)
+    case "chat.level":
+      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let level = p["level"]?.int else {
+        throw Refused("Choose a chat.")
+      }
+      guard item.mode == .solo else { throw Refused("The effort slider is for Solo chats.") }
+      item.room.setSoloLevel(level)
       return chatSummary(item)
     case "chat.members":
       guard device.chat != "off", let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
@@ -573,6 +593,90 @@ import Security
         }
       }
       return await members(item)
+    case "computer.state":
+      guard device.computerAccess != "off" else { throw Refused(Self.computerOff) }
+      return await computerState(for: device, chat: chatItem(p["chat"]?.string), modes: true)
+    case "computer.stop":
+      guard device.computerAccess != "off" else { throw Refused(Self.computerOff) }
+      UsRSession.shared.stop("You pressed Stop on \(device.name).")
+      return await computerState(for: device, chat: nil, modes: false)
+    case "computer.mode", "computer.pause", "computer.resume", "computer.say", "computer.answer":
+      guard device.computerAccess == "control", device.chat == "post" else {
+        throw Refused("This phone can't control Computer Use. Change that on your Mac in Settings › Devices.")
+      }
+      let usr = UsRSession.shared
+      switch method {
+      case "computer.mode":
+        guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+        guard let mode = p["mode"]?.string.flatMap(UsRMode.init(rawValue:)), UsRMode.allCases.contains(mode) else {
+          throw Refused("Choose a Computer Use mode.")
+        }
+        if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+        let localLoaded = mode == .hybrid || mode == .onDevice ? await UsRDriver.model() != nil : true
+        if let problem = mode.problem(hasDriver: !item.room.drivers(for: mode).isEmpty, localLoaded: localLoaded) { throw Refused(problem) }
+        guard !item.council.on || mode == .off else { throw Refused("Switch the chat to Group first: the council can't use your Mac.") }
+        item.room.computerUse = mode
+        return await computerState(for: device, chat: item, modes: true)
+      case "computer.pause": usr.pause()
+      case "computer.resume": usr.resume()
+      case "computer.say":
+        guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+        let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else { throw Refused("Write a message first.") }
+        if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+        // Said aloud in the phone's Live: marked as speech, as Live on the Mac does.
+        if p["spoken"]?.bool == true {
+          item.room.sayLive(text)
+        } else if !item.room.steer(text) {
+          throw Refused("Couldn't post that message. It may be too long.")
+        }
+        return ["posted": true]
+      default:
+        guard let id = p["id"]?.string, let reply = p["answer"]?.string, let signature = p["signature"]?.string,
+          let pending = usr.pending, pending.id.uuidString == id
+        else { throw Refused("This request was already answered.") }
+        let answers: [String: UsRSession.Answer] = ["once": .once, "chat": .chat, "deny": .deny]
+        guard let answer = answers[reply] else { throw Refused("Choose Allow or Deny.") }
+        guard Self.verify(Self.computerAnswerText(id, reply), signature: signature, key: device.answerKey) else {
+          throw Refused("The answer wasn't confirmed with your fingerprint or face on the phone.")
+        }
+        usr.respond(answer)
+      }
+      return await computerState(for: device, chat: nil, modes: false)
+    // Rename and delete, as the chat list's menu on the Mac does. A saved chat goes to the Trash,
+    // where it can still be recovered; an open chat that was never saved just closes.
+    case "chat.rename", "chat.delete", "saved.rename", "saved.delete":
+      guard device.chat == "post" else { throw Refused("This phone can read chats but not change them. Change that on your Mac in Settings › Devices.") }
+      let open: ChatHub.Item?
+      let savedID: String?
+      if method.hasPrefix("chat.") {
+        guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+        open = item
+        savedID = item.room.chatID
+      } else {
+        guard let id = p["id"]?.string, !id.isEmpty else { throw Refused("Choose a chat.") }
+        open = brain.chat.items.first { $0.room.chatID == id }
+        savedID = id
+      }
+      if method.hasSuffix(".rename") {
+        let title = p["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !title.isEmpty else { throw Refused("Give the chat a name.") }
+        if let savedID {
+          _ = try await brain.engine.run(["chats", "rename", "--id", savedID, "--title", title] + brain.guardArgs, as: JSON.self)
+        }
+        open?.room.chatTitle = title
+        await brain.chats.reload()
+        return ["renamed": true]
+      }
+      if let savedID {
+        _ = try await brain.engine.run(["chats", "delete", "--id", savedID] + brain.guardArgs, as: JSON.self)
+      }
+      if let open {
+        open.room.stop()
+        brain.chat.close(open)
+      }
+      await brain.chats.reload()
+      return ["deleted": true]
     case "saved.continue":
       guard device.chat == "post", let id = p["id"]?.string else { throw Refused("Choose a chat.") }
       let content = try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
@@ -682,6 +786,62 @@ import Security
     ]
   }
 
+  // MARK: Computer Use
+
+  private static let computerOff = "Computer Use is off for this phone. Turn it on in Settings › Devices on your Mac."
+  /// The exact text a phone's answer key signs to answer a Computer Use approval.
+  static func computerAnswerText(_ id: String, _ answer: String) -> String { "editr-computer|\(id)|\(answer)" }
+  /// The approval's screenshot, small enough for a phone, made once per approval.
+  private var approvalPicture: (id: UUID, jpeg: String?)?
+
+  /// What Computer Use is doing, for a phone: the step, the approval waiting with its
+  /// screenshot, and the latest steps. With `modes`, which modes the chat can use now.
+  private func computerState(for device: Device, chat: ChatHub.Item?, modes: Bool) async -> JSON {
+    let usr = UsRSession.shared
+    var state: [String: JSON] = [
+      "access": .string(device.computerAccess), "busy": JSON(usr.isBusy), "acting": JSON(usr.acting),
+      "paused": JSON(usr.paused), "stopReason": JSON(usr.stopReason),
+      "steps": .array(usr.log.suffix(12).map { JSON.string($0.text) }),
+      "active": .array(Brain.shared.chat.items.filter { $0.room.computerUse != .off }.map { .string($0.id.uuidString) }),
+    ]
+    if let pending = usr.pending, device.computerAccess == "control" {
+      if approvalPicture?.id != pending.id { approvalPicture = (pending.id, pending.picture.flatMap(Self.phonePicture)) }
+      var approval: [String: JSON] = [
+        "id": .string(pending.id.uuidString), "title": .string(pending.title), "step": .string(pending.step),
+        "message": .string(pending.message), "picture": JSON(approvalPicture?.jpeg),
+      ]
+      if case .confirm = pending.kind { approval["once"] = true }
+      state["approval"] = .object(approval)
+    }
+    if let chat {
+      state["chat"] = .string(chat.id.uuidString)
+      state["mode"] = .string(chat.room.computerUse.rawValue)
+      if modes {
+        let localLoaded = await UsRDriver.model() != nil
+        state["modes"] = .array(
+          UsRMode.allCases.map { mode in
+            let problem = chat.council.on && mode != .off
+              ? "Switch the chat to Group first." : mode.problem(hasDriver: !chat.room.drivers(for: mode).isEmpty, localLoaded: localLoaded)
+            return ["id": .string(mode.rawValue), "title": .string(mode.title), "detail": .string(mode.detail), "problem": JSON(problem)]
+          })
+      }
+    }
+    return .object(state)
+  }
+  /// A screenshot as a JPEG at most 900 points wide, base64.
+  nonisolated static func phonePicture(_ data: Data) -> String? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 900] as CFDictionary)
+    else { return nil }
+    let out = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.6] as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else { return nil }
+    return (out as Data).base64EncodedString()
+  }
+
   private func chatItem(_ id: String?) -> ChatHub.Item? {
     Brain.shared.chat.items.first { $0.id.uuidString == id }
   }
@@ -691,11 +851,29 @@ import Security
       "live": JSON(item.live), "onAir": JSON(item.room.onAir), "busy": JSON(item.busy),
       "members": .array(item.room.participants.map { .string($0.name) }),
       "typing": .array(item.room.typing.sorted().map(JSON.string)),
-      "latest": JSON(item.room.posts.last?.id ?? 0),
+      "latest": JSON(item.room.posts.last?.id ?? 0), "computerUse": .string(item.room.computerUse.rawValue),
+      // Solo: the mode, the slider's stops (lowest effort first) and where it is.
+      "mode": .string(item.mode.rawValue),
+      "levels": .array(ChatLevels.shared.stops.enumerated().map { index, stop in
+        JSON.object(["name": .string(stop.name), "effort": .string(stop.effort),
+          "word": .string(ChatLevels.word(for: index, of: ChatLevels.shared.stops.count))])
+      }),
+      "level": item.room.soloLevel.map { JSON($0) } ?? .null,
+      "levelStart": JSON(ChatLevels.shared.startLevel),
+      "solo": .string(item.room.soloMember?.name ?? ""),
+      // The saved chat this is, if any: the phone lists it once, and says what Delete does.
+      "saved": JSON(item.room.chatID != nil),
+      "savedId": .string(item.room.chatID ?? ""),
+      // Nothing said and not saved: the Mac's chat list leaves it out, and so does the phone's.
+      "untouched": JSON(item.room.transcript.isEmpty && item.room.chatID == nil),
     ]
   }
   private static func post(_ p: WavRRoom.Post) -> JSON {
-    ["id": JSON(p.id), "sender": .string(p.sender), "message": .string(p.message), "date": JSON(p.date), "kind": .string(p.kind.rawValue)]
+    var post: [String: JSON] = [
+      "id": JSON(p.id), "sender": .string(p.sender), "message": .string(p.message), "date": JSON(p.date), "kind": .string(p.kind.rawValue),
+    ]
+    if p.isSpoken { post["spoken"] = true }
+    return .object(post)
   }
   private func requests(for device: Device) -> JSON {
     guard device.requests != "off" else { return [] }
@@ -712,7 +890,7 @@ import Security
   private func settings(_ d: Device) -> JSON {
     [
       "id": .string(d.id), "name": .string(d.name), "changes": .string(d.changes), "approve": JSON(d.approve),
-      "chat": .string(d.chat), "requests": .string(d.requests),
+      "chat": .string(d.chat), "requests": .string(d.requests), "computer": .string(d.computerAccess),
       "level": JSON(Brain.shared.config?.clients?[d.client] ?? "personal"),
     ]
   }
@@ -721,9 +899,14 @@ import Security
     return [
       "style": JSON(defaults.string(forKey: "style") ?? "native"),
       "appearance": JSON(defaults.string(forKey: "appearance") ?? "System"),
-      "accent": defaults.object(forKey: "accentRGB") == nil ? .null : JSON(defaults.integer(forKey: "accentRGB")),
+      "accent": accentJSON(defaults),
       "sansHeadings": JSON(defaults.bool(forKey: "folioSansHeadings")),
     ]
+  }
+  /// The colour of the style in use: Bloom keeps its own, apart from Native's.
+  private func accentJSON(_ defaults: UserDefaults) -> JSON {
+    let key = defaults.string(forKey: "style") == "bloom" ? "bloomRGB" : "accentRGB"
+    return defaults.object(forKey: key) == nil ? .null : JSON(defaults.integer(forKey: key))
   }
 
   /// Check an answer signed by the phone's answer key (ECDSA P-256 with SHA-256, DER).
@@ -759,7 +942,7 @@ import Security
     c.queryItems = [
       .init(name: "v", value: "\(Self.protocolVersion)"), .init(name: "n", value: Host.current().localizedName ?? "Mac"),
       .init(name: "h", value: Self.addresses().joined(separator: ",")), .init(name: "p", value: "\(Self.port)"),
-      .init(name: "fp", value: macFingerprint), .init(name: "c", value: pairing.code),
+      .init(name: "fp", value: macFingerprint), .init(name: "c", value: pairing.code), .init(name: "os", value: "mac"),
     ]
     return c.string
   }
@@ -893,7 +1076,7 @@ import Security
     session.deviceID = device.id
     connected.insert(device.id)
     pairing = nil
-    reply(waiting.request, ["paired": true, "device": settings(device), "mac": JSON(Host.current().localizedName ?? "Mac")], to: session.connection)
+    reply(waiting.request, ["paired": true, "device": settings(device), "mac": JSON(Host.current().localizedName ?? "Mac"), "platform": "mac"], to: session.connection)
   }
 
   // MARK: Owner's settings
@@ -904,6 +1087,7 @@ import Security
     saveDevices()
     broadcast("device") { d, _ in d.id == device.id ? self.settings(d) : nil }
     broadcast("requests") { d, _ in d.id == device.id ? self.requests(for: d) : nil }
+    computerChanged()
   }
   func setLevel(_ device: Device, _ level: String) async {
     let brain = Brain.shared
@@ -951,7 +1135,20 @@ import Security
       brain.chat.objectWillChange.debounce(for: .milliseconds(150), scheduler: DispatchQueue.main).sink { [weak self] _ in
         MainActor.assumeIsolated { self?.chatsChanged() }
       },
+      UsRSession.shared.objectWillChange.debounce(for: .milliseconds(250), scheduler: DispatchQueue.main).sink { [weak self] _ in
+        MainActor.assumeIsolated { self?.computerChanged() }
+      },
     ]
+  }
+  /// Phones that may follow Computer Use get its state as it changes.
+  private func computerChanged() {
+    let phones = devices.filter { $0.computerAccess != "off" && !$0.isMac }
+    guard !phones.isEmpty, sessions.values.contains(where: { session in phones.contains { $0.id == session.deviceID } }) else { return }
+    Task {
+      var states: [String: JSON] = [:]
+      for device in phones { states[device.id] = await computerState(for: device, chat: nil, modes: false) }
+      broadcast("computer") { d, _ in states[d.id] }
+    }
   }
   private func chatsChanged() {
     let items = Brain.shared.chat.items

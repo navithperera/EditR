@@ -30,6 +30,57 @@ pub struct Post {
     pub date: String,
     /// owner, ai or onDevice, as WavR names them.
     pub kind: String,
+    /// Files and pictures added to the message. The app keeps their copies outside the memory
+    /// folder, named by hash; the chat file records only what they were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+    /// Said in Live voice and written down by speech recognition.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Attachment {
+    pub name: String,
+    /// picture, text, document or other.
+    pub kind: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+impl Attachment {
+    fn check(&self) -> Result<()> {
+        ensure!(
+            !self.name.trim().is_empty()
+                && self.name.chars().count() <= 255
+                && !self.name.contains(['\n', '\r', '/']),
+            "An attached file's name is invalid"
+        );
+        ensure!(
+            ["picture", "text", "document", "other"].contains(&self.kind.as_str()),
+            "An attached file's kind is invalid"
+        );
+        ensure!(
+            self.sha256.len() == 64 && self.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+            "An attached file's hash is invalid"
+        );
+        Ok(())
+    }
+    /// The line a person reading the chat file sees: "📎 notes.pdf (1.2 MB)".
+    fn line(&self) -> String {
+        format!("{FILE}{} ({})", self.name, size(self.size))
+    }
+}
+
+const FILE: &str = "📎 ";
+
+/// Bytes for people: "820 KB", "1.4 MB".
+fn size(bytes: u64) -> String {
+    match bytes {
+        b if b < 1000 => format!("{b} bytes"),
+        b if b < 1_000_000 => format!("{} KB", b.div_ceil(1000)),
+        b => format!("{:.1} MB", b as f64 / 1_000_000.0),
+    }
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Meta {
@@ -41,6 +92,55 @@ struct Meta {
     updated: String,
     #[serde(default)]
     participants: Vec<String>,
+    /// Folders the chat's AIs could read, as absolute paths; offered again when continued.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<String>,
+    /// The AIs EditR ran in the chat, so continuing it brings them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<Member>,
+}
+
+/// An AI EditR ran in a chat: which app or model, its settings, and its own conversation's id,
+/// so a continued chat carries on with the same AIs remembering what was said.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Member {
+    name: String,
+    /// claude, codex, gemini, apple or lmstudio.
+    engine: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    effort: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    search: bool,
+    /// The AI app's conversation id, and the working folder it was started in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    session: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    folder: String,
+}
+
+impl Member {
+    fn check(&self) -> Result<()> {
+        let short = |v: &str, n: usize| v.chars().count() <= n && !v.contains(['\n', '\r']);
+        ensure!(
+            !self.name.trim().is_empty() && short(&self.name, 64),
+            "A chat member needs a short name"
+        );
+        ensure!(
+            ["claude", "codex", "gemini", "apple", "lmstudio"].contains(&self.engine.as_str()),
+            "A chat member's engine must be claude, codex, gemini, apple or lmstudio"
+        );
+        ensure!(
+            short(&self.model, 200) && short(&self.effort, 40) && short(&self.session, 200),
+            "A chat member's settings are too long"
+        );
+        ensure!(
+            self.folder.is_empty() || (self.folder.starts_with('/') && short(&self.folder, 1024)),
+            "A chat member's folder must be a full path"
+        );
+        Ok(())
+    }
 }
 
 fn slug(text: &str, fallback: &str) -> String {
@@ -92,19 +192,36 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
             sender: String,
             kind: String,
             date: String,
+            #[serde(default)]
+            attachments: Vec<Attachment>,
+            #[serde(default)]
+            spoken: bool,
         }
         let Ok(head) = serde_json::from_str::<Head>(head.trim()) else {
             continue;
         };
         // Skip the "**Sender** · time" line; the rest is the message.
         let rest = rest.trim_start_matches('\n');
-        let message = rest.split_once('\n').map_or("", |(_, m)| m);
+        let mut message = rest
+            .split_once('\n')
+            .map_or("", |(_, m)| m)
+            .trim_matches('\n')
+            .to_owned();
+        // The readable lines naming the files close the message; they aren't part of it.
+        for file in head.attachments.iter().rev() {
+            let line = file.line();
+            if let Some(before) = message.strip_suffix(&line) {
+                message = before.trim_end_matches('\n').to_owned();
+            }
+        }
         posts.push(Post {
             id: head.id,
             sender: head.sender,
-            message: message.trim_matches('\n').to_owned(),
+            message,
             date: head.date,
             kind: head.kind,
+            attachments: head.attachments,
+            spoken: head.spoken,
         });
     }
     Ok((meta, posts))
@@ -112,7 +229,13 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
 fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
     let mut body = format!("# {}\n", meta.title);
     for p in posts {
-        let head = json!({"id": p.id, "sender": p.sender, "kind": p.kind, "date": p.date});
+        let mut head = json!({"id": p.id, "sender": p.sender, "kind": p.kind, "date": p.date});
+        if !p.attachments.is_empty() {
+            head["attachments"] = json!(p.attachments);
+        }
+        if p.spoken {
+            head["spoken"] = json!(true);
+        }
         let when = chrono::DateTime::parse_from_rfc3339(&p.date)
             .map(|d| {
                 d.with_timezone(&chrono::Local)
@@ -122,10 +245,15 @@ fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
             .unwrap_or_else(|_| p.date.clone());
         // A message line that looks like a record marker would split the message on reading.
         let message = p.message.replace(MARK, "<!--  wavr ");
+        let files: Vec<String> = p.attachments.iter().map(Attachment::line).collect();
+        let text = [message.trim().to_owned(), files.join("\n")]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         body.push_str(&format!(
-            "\n{MARK}{head} -->\n**{}** · {when}\n\n{}\n",
-            p.sender,
-            message.trim()
+            "\n{MARK}{head} -->\n**{}** · {when}\n\n{text}\n",
+            p.sender
         ));
     }
     render(
@@ -170,7 +298,7 @@ fn store(s: &Store, old: Option<&str>, meta: &Meta, posts: &[Post]) -> Result<St
 fn summary(rel: &str, meta: &Meta, posts: &[Post]) -> Value {
     json!({"id": meta.id, "title": meta.title, "project": meta.project, "path": rel,
         "created": meta.created, "updated": meta.updated, "posts": posts.len(),
-        "participants": meta.participants})
+        "participants": meta.participants, "folders": meta.folders, "members": meta.members})
 }
 
 pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
@@ -201,6 +329,34 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             let posts: Vec<Post> = serde_json::from_value(input["posts"].clone())
                 .context("Chat messages are missing")?;
             ensure!(!posts.is_empty(), "There is nothing in this chat to save");
+            for p in &posts {
+                ensure!(
+                    p.attachments.len() <= 10,
+                    "A message can have up to 10 files"
+                );
+                p.attachments.iter().try_for_each(Attachment::check)?;
+            }
+            let folders: Vec<String> = match input.get("folders") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+                    .context("Chat folders must be a list of paths")?,
+                _ => vec![],
+            };
+            ensure!(folders.len() <= 5, "A chat can read up to 5 folders");
+            for f in &folders {
+                // A full path on a Mac (/…) or on Windows (C:\…).
+                let full = f.starts_with('/') || f.as_bytes().get(1..3) == Some(b":\\".as_slice());
+                ensure!(
+                    full && f.chars().count() <= 1024 && !f.contains(['\n', '\r']),
+                    "A chat folder must be a full path"
+                );
+            }
+            let members: Vec<Member> = match input.get("members") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+                    .context("Chat members must be a list of AIs")?,
+                _ => vec![],
+            };
+            ensure!(members.len() <= 12, "A chat can keep up to 12 AIs");
+            members.iter().try_for_each(Member::check)?;
             let title = clean(input["title"].as_str().unwrap_or(""), "title", 120)?;
             ensure!(!title.is_empty(), "Give the chat a title");
             let project = clean(input["project"].as_str().unwrap_or(""), "project name", 80)?;
@@ -225,6 +381,8 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                     .map_or_else(|| now.clone(), |(_, m, _)| m.created.clone()),
                 updated: now,
                 participants,
+                folders,
+                members,
             };
             let rel = store(
                 s,
@@ -292,6 +450,8 @@ mod tests {
             created: "2026-11-26T03:00:00Z".into(),
             updated: "2026-11-26T03:05:00Z".into(),
             participants: vec!["Codex".into()],
+            folders: vec![],
+            members: vec![],
         };
         let posts = vec![
             Post {
@@ -300,6 +460,8 @@ mod tests {
                 message: "Make a Windows version.".into(),
                 date: "2026-11-26T03:00:00Z".into(),
                 kind: "owner".into(),
+                attachments: vec![],
+                spoken: false,
             },
             Post {
                 id: 2,
@@ -308,6 +470,8 @@ mod tests {
                     .into(),
                 date: "2026-11-26T03:01:00Z".into(),
                 kind: "ai".into(),
+                attachments: vec![],
+                spoken: false,
             },
         ];
         let text = write(&meta, &posts).unwrap();
@@ -323,5 +487,89 @@ mod tests {
         );
         assert!(read_posts[1].message.ends_with("2. Then the app."));
         assert_eq!(path_for(&meta), "_chats/editr/windows-port-0c25feb3.md");
+    }
+
+    #[test]
+    fn attachments_round_trip_and_read_as_lines() {
+        let meta = Meta {
+            id: "4d3c2b1a-2211-494e-846a-7cfe93f5bce7".into(),
+            title: "Files".into(),
+            project: String::new(),
+            created: "2026-12-06T03:00:00Z".into(),
+            updated: "2026-12-06T03:05:00Z".into(),
+            participants: vec![],
+            folders: vec!["/Users/me/Projects/Site".into()],
+            members: vec![Member {
+                name: "Claude".into(),
+                engine: "claude".into(),
+                model: "opus".into(),
+                effort: "high".into(),
+                search: true,
+                session: "8f0c-session".into(),
+                folder: "/private/var/folders/x/T/editr-chat-1".into(),
+            }],
+        };
+        let file = |name: &str, kind: &str, size: u64| Attachment {
+            name: name.into(),
+            kind: kind.into(),
+            size,
+            sha256: "ab".repeat(32),
+        };
+        let posts = vec![
+            Post {
+                id: 1,
+                sender: "You".into(),
+                message: "What's in these?\n📎 not a file line".into(),
+                date: "2026-12-06T03:00:00Z".into(),
+                kind: "owner".into(),
+                attachments: vec![
+                    file("chart.png", "picture", 1_400_000),
+                    file("notes.pdf", "document", 820),
+                ],
+                spoken: false,
+            },
+            Post {
+                id: 2,
+                sender: "You".into(),
+                message: String::new(),
+                date: "2026-12-06T03:01:00Z".into(),
+                kind: "owner".into(),
+                attachments: vec![file("log.txt", "text", 12_345)],
+                spoken: true,
+            },
+            Post {
+                id: 3,
+                sender: "Claude".into(),
+                message: "A chart and some notes.".into(),
+                date: "2026-12-06T03:02:00Z".into(),
+                kind: "ai".into(),
+                attachments: vec![],
+                spoken: false,
+            },
+        ];
+        let text = write(&meta, &posts).unwrap();
+        assert!(text.contains("📎 chart.png (1.4 MB)\n📎 notes.pdf (820 bytes)"));
+        assert!(text.contains("📎 log.txt (13 KB)"));
+        let (back_meta, back) = read(&text).unwrap();
+        assert_eq!(back, posts);
+        assert_eq!(back_meta.folders, meta.folders);
+        assert_eq!(back_meta.members, meta.members);
+        let mut bad = meta.members[0].clone();
+        bad.engine = "shell".into();
+        assert!(bad.check().is_err());
+        // Posts without files, or typed, are written as before; spoken ones say so.
+        assert!(!text.contains("\"attachments\":[]"));
+        assert_eq!(text.matches("\"spoken\":true").count(), 1);
+        assert!(!text.contains("\"spoken\":false"));
+        for bad in [
+            file("a/b.png", "picture", 1),
+            file("a.png", "virus", 1),
+            Attachment {
+                sha256: "zz".repeat(32),
+                ..file("a.png", "picture", 1)
+            },
+        ] {
+            assert!(bad.check().is_err());
+        }
     }
 }

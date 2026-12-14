@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +57,7 @@ fun RequestsScreen() {
                 TextKind.Footnote, color = theme.secondaryText,
             )
         }
-        if (requests.isEmpty()) item { Empty("Nothing is waiting", "Turn on requests for each AI app on your Mac in Settings › Connected AIs.") }
+        if (requests.isEmpty()) item { Empty("Nothing is waiting", "Turn on requests for each AI app on your ${Computer.word} in Settings › Connected AIs.") }
         items(requests, key = { it.id }) { RequestCard(it) }
     }
 }
@@ -153,7 +153,7 @@ fun RequestCard(r: PermissionRequest, compact: Boolean = false, more: Int = 0) {
                     }
                 }
                 r.explaining -> Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = theme.primary, strokeWidth = 2.dp)
+                    Busy(16.dp, 2.dp)
                     Spacer(Modifier.width(8.dp))
                     T("Explaining in plain words…", TextKind.Footnote, color = theme.secondaryText)
                 }
@@ -189,7 +189,7 @@ fun RequestCard(r: PermissionRequest, compact: Boolean = false, more: Int = 0) {
                 )
             }
         } else {
-            T("Answer on your Mac. Answering from this phone is off in Settings › Devices.", TextKind.Footnote, color = theme.secondaryText)
+            T("Answer on your ${Computer.word}. Answering from this phone is off in Settings › Devices.", TextKind.Footnote, color = theme.secondaryText)
             if (!compact && r.explanation == null && !r.explaining && device.requests != "off") {
                 EButton("Explain", { model.launch { model.explain(r.id) } }, kind = ButtonKind.Plain, icon = Icons.Rounded.Lightbulb)
             }

@@ -21,15 +21,14 @@ pub fn support_directory() -> anyhow::Result<PathBuf> {
 /// The owner's home folder, where AI apps keep their settings: `HOME` on macOS, the user profile
 /// on Windows (where Node-based apps such as Claude Code and Codex look).
 pub fn home_directory() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["USERPROFILE", "HOME"]
+    if cfg!(windows) {
+        ["USERPROFILE", "HOME"]
+            .iter()
+            .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
+            .map(PathBuf::from)
     } else {
-        &["HOME"]
-    };
-    names
-        .iter()
-        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
-        .map(PathBuf::from)
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
 }
 pub mod access;
 mod atlas;

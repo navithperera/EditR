@@ -1,5 +1,17 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.editr.android.data.ChatSummary
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +40,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +66,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +81,12 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/**
+ * Chats as on the Mac: New chat and Search as rows at the top, then one Recents list, one line
+ * a chat, with chats open on the Mac first and saved chats after, newest first; saved chats in
+ * a project follow under the project's name. Each chat's ⋯ menu renames or deletes it, and closes
+ * an open one, on the Mac. Go Live sessions are in Settings › History instead.
+ */
 @Composable
 fun ChatList() {
     val theme = LocalTheme.current
@@ -60,73 +98,193 @@ fun ChatList() {
     val device by model.device.collectAsState()
     val link by model.link.collectAsState()
     val scope = rememberCoroutineScope()
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<ChatTarget?>(null) }
+    var deleting by remember { mutableStateOf<ChatTarget?>(null) }
     LaunchedEffect(link) { if (link == Link.Online) runCatching { model.refreshChats() } }
+    fun change(what: String, action: suspend () -> Unit) {
+        scope.launch { runCatching { action() }.onFailure { model.notice(it.message ?: "Couldn't $what the chat.") } }
+    }
+    /** Rename… and Delete… for a chat, when this phone may change chats. */
+    fun menu(target: ChatTarget): List<Pair<String, () -> Unit>> =
+        if (!device.canPost || link != Link.Online) emptyList()
+        else listOf("Rename…" to { renaming = target }, "Delete…" to { deleting = target })
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val q = query.trim()
+    // As on the Mac: an untouched new chat isn't listed, and a saved chat that's open is listed once.
+    val open = chats.filter { !it.untouched && (q.isEmpty() || it.title.contains(q, ignoreCase = true)) }
+    val openSaved = chats.map { it.savedId }.filter { it.isNotEmpty() }.toSet()
+    // Go Live sessions are in Settings › History, as on the Mac, not in the chat list.
+    val kept = saved.filter { !it.isGoLive && it.id !in openSaved }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.project.contains(q, ignoreCase = true) }
+        .sortedByDescending { it.updated }
+    val loose = kept.filter { it.project.isBlank() }
+    val projects = kept.filter { it.project.isNotBlank() }.groupBy { it.project }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (device.chat == "off") {
-            item { Empty("Chats are off for this phone", "Turn them on for this phone on your Mac in Settings › Devices.") }
+            item { Empty("Chats are off for this phone", "Turn them on for this phone on your ${Computer.word} in Settings › Devices.") }
             return@LazyColumn
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow("Open on your Mac", Modifier.weight(1f).padding(start = 4.dp))
-                if (device.canPost) {
-                    EButton("New Chat", {
-                        scope.launch {
-                            runCatching { model.newChat() }.onSuccess { nav.go(Screen.Room(it)) }
-                                .onFailure { model.notice(it.message ?: "Couldn't start a chat.") }
-                        }
-                    }, kind = ButtonKind.Plain, icon = Icons.Rounded.Add, enabled = link == Link.Online)
-                }
-            }
-        }
-        if (chats.isEmpty()) item { Empty(if (link == Link.Online) "No chats are open" else "Offline", "Chats live in EditR on your Mac while it's open.") }
-        items(chats, key = { it.id }) { c ->
-            ECard(Modifier.fillMaxWidth(), onClick = { nav.go(Screen.Room(c.id)) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            T(c.title, TextKind.Headline, Modifier.weight(1f, fill = false), maxLines = 1)
-                            Spacer(Modifier.width(8.dp))
-                            EChip(if (c.council) "Council" else "Group", if (c.council) theme.tertiary else null)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Faces(c.members)
-                            Spacer(Modifier.width(8.dp))
-                            T(
-                                when {
-                                    c.typing.isNotEmpty() -> "${c.typing.joinToString()} writing…"
-                                    c.busy -> "Working…"
-                                    c.onAir -> "On air"
-                                    c.members.isEmpty() -> "No AIs yet"
-                                    else -> c.members.joinToString()
-                                },
-                                TextKind.Footnote, color = if (c.typing.isNotEmpty() || c.busy) theme.primary else theme.secondaryText, maxLines = 1,
-                            )
-                        }
+        if (device.canPost) {
+            item(key = "new") {
+                ListRow("New chat", Icons.Rounded.Add, enabled = link == Link.Online) {
+                    scope.launch {
+                        runCatching { model.newChat() }.onSuccess { nav.go(Screen.Room(it)) }
+                            .onFailure { model.notice(it.message ?: "Couldn't start a chat.") }
                     }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
                 }
             }
         }
-        if (saved.isNotEmpty()) {
-            item { Eyebrow("Saved chats", Modifier.padding(start = 4.dp, top = 10.dp)) }
-            saved.groupBy { it.project.ifBlank { "Other" } }.forEach { (project, list) ->
-                item(key = "project:$project") {
-                    ESection(project) {
-                        list.forEachIndexed { i, s ->
-                            if (i > 0) Divider()
-                            ERow(s.title, s.updated.take(10), onClick = { nav.go(Screen.Saved(s.id)) }) {
-                                Icon(Icons.Rounded.ChevronRight, null, tint = theme.secondaryText)
-                            }
-                        }
+        item(key = "search") {
+            if (searching) {
+                EField(query, { query = it }, "Search chats", Modifier.padding(vertical = 4.dp), leading = Icons.Rounded.Search)
+            } else {
+                ListRow("Search", Icons.Rounded.Search) { searching = true }
+            }
+        }
+        item(key = "recents") { Eyebrow("Recents", Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)) }
+        if (open.isEmpty() && loose.isEmpty() && projects.isEmpty()) {
+            item(key = "none") {
+                T(
+                    if (q.isNotEmpty()) "Nothing matches." else if (link == Link.Online) "No chats yet. Start one with New chat." else "Offline. Chats live in EditR on your ${Computer.word}.",
+                    TextKind.Footnote, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = theme.secondaryText,
+                )
+            }
+        }
+        items(open, key = { "open:" + it.id }) { c ->
+            ChatRow(
+                c.title,
+                when {
+                    c.typing.isNotEmpty() -> "Writing…"
+                    c.busy -> "Working…"
+                    c.onAir -> "On air"
+                    else -> modeTitle(c.mode)
+                },
+                working = c.typing.isNotEmpty() || c.busy, live = true,
+                menu = ChatTarget(c.id, open = true, c.title, c.saved).let { target ->
+                    val items = menu(target)
+                    if (items.isEmpty()) items
+                    else listOf(items[0], "Close on your ${Computer.word}" to { change("close") { model.changeChat("chat.close", c.id) } }, items[1])
+                },
+            ) { nav.go(Screen.Room(c.id)) }
+        }
+        items(loose, key = { "saved:" + it.id }) { s ->
+            ChatRow(s.title, shortDate(s.updated), menu = menu(ChatTarget(s.id, open = false, s.title, saved = true))) { nav.go(Screen.Saved(s.id)) }
+        }
+        projects.forEach { (project, list) ->
+            item(key = "project:$project") { Eyebrow(project, Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)) }
+            items(list, key = { "saved:" + it.id }) { s ->
+                ChatRow(s.title, shortDate(s.updated), menu = menu(ChatTarget(s.id, open = false, s.title, saved = true))) { nav.go(Screen.Saved(s.id)) }
+            }
+        }
+    }
+    renaming?.let { target ->
+        var title by remember(target) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { T("Rename chat", TextKind.Title3) },
+            text = { EField(title, { title = it }, "Chat name") },
+            confirmButton = {
+                EButton("Rename", {
+                    renaming = null
+                    change("rename") { model.renameChat(target.id, target.open, title.trim()) }
+                }, kind = ButtonKind.Primary, enabled = title.isNotBlank() && title.trim() != target.title)
+            },
+            dismissButton = { EButton("Cancel", { renaming = null }, kind = ButtonKind.Plain) },
+            containerColor = theme.surfaceHigh,
+        )
+    }
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { T("Delete \u201C${target.title}\u201D?", TextKind.Title3) },
+            text = {
+                T(
+                    when {
+                        !target.saved -> "It closes on your ${Computer.word} without being saved."
+                        target.open -> "It closes on your ${Computer.word} and moves to the Trash there, where you can still recover it."
+                        else -> "It moves to the Trash on your ${Computer.word}, where you can still recover it."
+                    },
+                    TextKind.Callout,
+                )
+            },
+            confirmButton = {
+                EButton("Delete", {
+                    deleting = null
+                    change("delete") { model.deleteChat(target.id, target.open) }
+                }, kind = ButtonKind.Danger)
+            },
+            dismissButton = { EButton("Cancel", { deleting = null }, kind = ButtonKind.Plain) },
+            containerColor = theme.surfaceHigh,
+        )
+    }
+}
+
+/** A chat the ⋯ menu acts on: open on the Mac (by chat id) or saved (by saved id). */
+private data class ChatTarget(val id: String, val open: Boolean, val title: String, val saved: Boolean)
+
+/** A row like a chat's, for New chat and Search. */
+@Composable
+private fun ListRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    val theme = LocalTheme.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius)).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (enabled) theme.text else theme.secondaryText, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        T(title, TextKind.Body, color = if (enabled) theme.text else theme.secondaryText, maxLines = 1)
+    }
+}
+
+/** One chat on one line: its title, then its state or date, and a ⋯ menu; an open chat has a dot. */
+@Composable
+private fun ChatRow(
+    title: String,
+    detail: String,
+    working: Boolean = false,
+    live: Boolean = false,
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
+    onClick: () -> Unit,
+) {
+    val theme = LocalTheme.current
+    var showing by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(theme.controlRadius)).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = if (menu.isNotEmpty()) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp).height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(20.dp)) {
+            if (live) Box(Modifier.size(7.dp).clip(CircleShape).background(if (working) theme.primary else theme.secondaryText.copy(alpha = 0.6f)))
+        }
+        Spacer(Modifier.width(12.dp))
+        T(title, TextKind.Body, Modifier.weight(1f), maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        T(detail, TextKind.Footnote, color = if (working) theme.primary else theme.secondaryText, maxLines = 1)
+        if (menu.isNotEmpty()) {
+            Box {
+                IconButton(Icons.Rounded.MoreHoriz, "More for $title", theme.secondaryText) { showing = true }
+                DropdownMenu(showing, { showing = false }, containerColor = theme.surfaceHigh) {
+                    menu.forEach { (label, act) ->
+                        DropdownMenuItem(
+                            text = { T(label, TextKind.Body, color = if (label.startsWith("Delete")) theme.danger else theme.text) },
+                            onClick = { showing = false; act() },
+                        )
                     }
                 }
             }
         }
     }
 }
+
+/** "13 Dec" for a saved chat's ISO date, or the date as given. */
+private fun shortDate(iso: String): String =
+    runCatching {
+        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM"))
+    }.getOrElse { iso.take(10) }
 
 @Composable
 private fun Faces(names: List<String>) {
@@ -151,6 +309,36 @@ fun RoomScreen(id: String) {
     if (showMembers) ChatMembersSheet(id) { showMembers = false }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // With Computer Use control, messages from the phone reach the working AI mid-task.
+    val steers = device.canControlComputer && chat != null && chat.computerUse != "off"
+    val live = remember(id) {
+        PhoneLive(context.applicationContext, send = { text ->
+            model.launch {
+                runCatching { if (device.canControlComputer) model.steer(id, text, spoken = true) else model.say(id, text, spoken = true) }
+                    .onFailure { model.notice(it.message ?: "Couldn't send.") }
+            }
+        }, failed = { model.notice(it) })
+    }
+    DisposableEffect(id) { onDispose { live.stop() } }
+    val liveOn by live.on.collectAsState()
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) live.start() else model.notice("Allow the microphone for EditR to use Live.")
+    }
+    fun toggleLive() {
+        when {
+            liveOn -> live.stop()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> live.start()
+            else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    // Replies are read aloud on the phone while Live is on.
+    var lastHeard by remember(id) { mutableStateOf(posts.lastOrNull()?.id ?: 0) }
+    LaunchedEffect(posts.size, liveOn) {
+        val fresh = posts.filter { it.id > lastHeard }
+        lastHeard = posts.lastOrNull()?.id ?: lastHeard
+        if (liveOn) fresh.filter { !it.mine }.forEach { live.reply(it.sender, it.message, (chat?.members?.size ?: 0) > 1) }
+    }
     LaunchedEffect(id, link) { if (link == Link.Online) runCatching { model.openChat(id) } }
     LaunchedEffect(posts.size) { if (posts.isNotEmpty()) list.animateScrollToItem(posts.size) }
 
@@ -176,31 +364,66 @@ fun RoomScreen(id: String) {
                         if (device.canPost) {
                             Spacer(Modifier.height(10.dp))
                             ESegmented(
-                                listOf(false to "Group", true to "Council"), chat.council,
-                                { on -> scope.launch { runCatching { model.setCouncil(id, on) } } }, Modifier.widthIn(max = 260.dp),
+                                modes.map { it to modeTitle(it) }, chat.mode,
+                                { mode ->
+                                    scope.launch {
+                                        runCatching { model.setMode(id, mode) }.onFailure { model.notice(it.message ?: "Couldn't change the mode.") }
+                                    }
+                                },
+                                Modifier.widthIn(max = 320.dp),
                             )
                             Spacer(Modifier.height(4.dp))
-                            T(
-                                if (chat.council) "The chat's AIs work it out together and answer as one." else "Each AI answers in turn. @Name one to hear only from it.",
-                                TextKind.Caption, color = theme.secondaryText,
-                            )
+                            AnimatedContent(chat.mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "mode") { mode ->
+                                T(
+                                    when (mode) {
+                                        "solo" -> "One AI answers. The effort slider picks its model."
+                                        "council" -> "The chat's AIs work it out together and answer as one."
+                                        else -> "Each AI answers in turn. @Name one to hear only from it."
+                                    },
+                                    TextKind.Caption, color = theme.secondaryText,
+                                )
+                            }
                         }
                     } else {
-                        T("This chat was closed on your Mac.", TextKind.Footnote, color = theme.secondaryText)
+                        T("This chat was closed on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
                     }
                 }
             }
+            if (chat != null && device.canWatchComputer && (device.canControlComputer || chat.computerUse != "off")) {
+                item(key = "computer") { ComputerPanel(chat) }
+            }
             items(posts, key = { it.id }) { p -> Bubble(p, posts) }
             if (chat != null && (chat.typing.isNotEmpty() || chat.busy)) {
-                item { T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, Modifier.padding(8.dp), color = theme.primary) }
+                item {
+                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Retro's travelling crest accompanies writing.
+                        if (theme.style == Style.Retro) {
+                            PixelActivity(writing = chat.typing.isNotEmpty())
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, color = theme.primary)
+                    }
+                }
             }
         }
         if (device.canPost && chat != null) {
-            Composer(draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council) {
+            if (liveOn) LiveStrip(live)
+            AnimatedVisibility(chat.isSolo && chat.levels.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                SoloSlider(chat, enabled = link == Link.Online) { level ->
+                    scope.launch {
+                        runCatching { model.setLevel(id, level) }.onFailure { model.notice(it.message ?: "Couldn't change the model.") }
+                    }
+                }
+            }
+            Composer(
+                draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council,
+                placeholder = if (chat.isSolo) "Message ${chat.levels.getOrNull(chat.level ?: -1)?.name ?: chat.solo.ifBlank { "the AI" }}…" else null,
+                live = liveOn, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
+            ) {
                 val text = draft
                 draft = ""
                 scope.launch {
-                    runCatching { model.say(id, text) }.onFailure {
+                    runCatching { if (steers) model.steer(id, text) else model.say(id, text) }.onFailure {
                         draft = text
                         model.notice(it.message ?: "Couldn't send.")
                     }
@@ -210,8 +433,144 @@ fun RoomScreen(id: String) {
     }
 }
 
+private val modes = listOf("solo", "group", "council")
+
+private fun modeTitle(mode: String) = when (mode) {
+    "solo" -> "Solo"
+    "council" -> "Council"
+    else -> "Group"
+}
+
+/**
+ * Solo's model and effort, as on the Mac: a chip names the stop's model and effort, and opens a
+ * panel with the effort slider. Each stop is a model with its own effort, set in Settings ›
+ * Chats there. The name changes in place as it moves, a tick marks each stop, and the Mac hears
+ * the stop when the slider is let go.
+ */
 @Composable
-private fun Composer(text: String, change: (String) -> Unit, enabled: Boolean, council: Boolean, send: () -> Unit) {
+private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Unit) {
+    val theme = LocalTheme.current
+    val haptics = LocalHapticFeedback.current
+    val count = chat.levels.size
+    var open by remember(chat.id) { mutableStateOf(false) }
+    var dragging by remember(chat.id) { mutableStateOf<Float?>(null) }
+    val shown = dragging?.roundToInt() ?: chat.level
+    val stop = shown?.let { chat.levels.getOrNull(it) }
+    val effort = stop?.let { s -> s.effort.ifBlank { s.word }.replaceFirstChar { it.uppercase() } } ?: ""
+    val shape = RoundedCornerShape(if (theme.ruled) theme.controlRadius else 16.dp)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(theme.surfaceHigh)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(44.dp))
+                    // The name changes in place: nothing slides as the stop changes.
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val word = stop?.word ?: "Custom"
+                        if (theme.style == Style.Retro) {
+                            T(word.uppercase(), color = theme.text, maxLines = 1,
+                                style = theme.mono.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                        } else {
+                            T(word, TextKind.Headline, color = theme.primary, maxLines = 1)
+                        }
+                        T(
+                            stop?.let { it.name + if (it.effort.isBlank()) "" else " · ${it.effort}" } ?: chat.solo.ifBlank { "Not on the slider" },
+                            TextKind.Footnote, color = theme.secondaryText, maxLines = 1,
+                        )
+                    }
+                    if (chat.level != chat.levelStart && enabled) {
+                        IconButton(Icons.Rounded.Refresh, "Back to the usual stop", theme.secondaryText) { choose(chat.levelStart) }
+                    } else {
+                        Spacer(Modifier.width(44.dp))
+                    }
+                }
+                if (count > 1) {
+                    StyledSlider(
+                        value = dragging ?: (chat.level ?: 0).toFloat(),
+                        onValueChange = { value ->
+                            if (value.roundToInt() != (dragging ?: (chat.level ?: -1).toFloat()).roundToInt()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            dragging = value
+                        },
+                        onValueChangeFinished = {
+                            val level = dragging?.roundToInt()
+                            if (level != null && level != chat.level) choose(level)
+                            dragging = null
+                        },
+                        label = "Effort", valueLabel = stop?.let { "${it.word}, ${it.name}" } ?: "Not on the slider",
+                        range = 0f..(count - 1).toFloat(), steps = (count - 2).coerceAtLeast(0), enabled = enabled,
+                        purpose = SliderPurpose.Level, active = chat.busy, modifier = Modifier.fillMaxWidth(),
+                        marks = chat.levels.map { it.word },
+                    )
+                } else {
+                    T("Add stops in Settings › Chats on your ${Computer.word} to switch models here.", TextKind.Footnote, color = theme.secondaryText)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                Modifier.clip(shape).background(theme.secondaryContainer)
+                    .clickable(onClickLabel = if (open) "Hide effort" else "Change effort") { open = !open }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T(stop?.name ?: chat.solo.ifBlank { "No AI" }, TextKind.Subheadline, color = theme.text, maxLines = 1)
+                if (effort.isNotEmpty()) {
+                    Spacer(Modifier.width(5.dp))
+                    T(effort, TextKind.Subheadline, color = theme.secondaryText, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Live voice above the message box: what the phone hears, reading replies aloud, and ending Live. */
+@Composable
+private fun LiveStrip(live: PhoneLive) {
+    val theme = LocalTheme.current
+    val heard by live.heard.collectAsState()
+    val speaking by live.speaking.collectAsState()
+    val level by live.level.collectAsState()
+    var reads by remember { mutableStateOf(live.readsReplies) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+            .background(theme.primary.copy(alpha = 0.12f)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.GraphicEq, null, tint = theme.primary.copy(alpha = 0.5f + level / 2), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            T(if (speaking) "Speaking…" else if (heard.isEmpty()) "Live: listening" else "Hearing you…", TextKind.Caption, color = theme.primary)
+            T(heard.ifEmpty { "Talk and pause; it's sent to the chat on your ${Computer.word}." }, TextKind.Footnote,
+                color = theme.secondaryText, maxLines = 1)
+        }
+        if (speaking) {
+            IconButton(Icons.AutoMirrored.Rounded.VolumeOff, "Stop speaking", theme.text) { live.stopSpeaking() }
+        } else {
+            IconButton(if (reads) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (reads) "Don't read replies" else "Read replies aloud", theme.text) {
+                reads = !reads
+                live.readsReplies = reads
+            }
+        }
+        IconButton(Icons.Rounded.Close, "End Live", theme.text) { live.stop() }
+    }
+}
+
+@Composable
+private fun Composer(
+    text: String,
+    change: (String) -> Unit,
+    enabled: Boolean,
+    council: Boolean,
+    live: Boolean = false,
+    onLive: (() -> Unit)? = null,
+    steers: Boolean = false,
+    placeholder: String? = null,
+    send: () -> Unit,
+) {
     val theme = LocalTheme.current
     val haze = LocalHaze.current
     Row(
@@ -221,8 +580,26 @@ private fun Composer(text: String, change: (String) -> Unit, enabled: Boolean, c
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        EField(text, change, if (council) "Ask the council…" else "Message · @Name to address an AI", Modifier.weight(1f), singleLine = false)
+        EField(
+            text, change,
+            when {
+                council -> "Ask the council…"
+                steers -> "Message, or steer Computer Use"
+                placeholder != null -> placeholder
+                else -> "Message · @Name to address an AI"
+            },
+            Modifier.weight(1f), singleLine = false,
+        )
         Spacer(Modifier.width(6.dp))
+        if (onLive != null && enabled && text.isBlank()) {
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).background(if (live) theme.primary else theme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(Icons.Rounded.GraphicEq, if (live) "End Live" else "Live voice", if (live) theme.onPrimary else theme.text) { onLive() }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(if (enabled && text.isNotBlank()) theme.primary else theme.secondaryContainer),
             contentAlignment = Alignment.Center,
@@ -241,7 +618,7 @@ fun Bubble(p: Post, all: List<Post>) {
     val theme = LocalTheme.current
     val index = all.indexOf(p)
     val showName = !p.mine && (index <= 0 || all[index - 1].sender != p.sender)
-    val shape = RoundedCornerShape(if (theme.style == Style.Folio) 10.dp else 20.dp)
+    val shape = RoundedCornerShape(if (theme.ruled) theme.cardRadius else 20.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (p.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
         if (!p.mine) {
             if (showName) Avatar(p.sender, 30.dp) else Spacer(Modifier.width(30.dp))
@@ -255,13 +632,21 @@ fun Bubble(p: Post, all: List<Post>) {
                 }
                 Spacer(Modifier.height(2.dp))
             }
-            SelectionContainer {
+            if (!p.mine && !p.spoken) {
+                // AIs' replies read as Markdown, as on the Mac; your own stay exactly as typed.
+                SelectionContainer {
+                    Box(Modifier.clip(shape).background(theme.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        ChatMessageBody(p.message, theme.text, theme.font(TextKind.Body))
+                    }
+                }
+            } else SelectionContainer {
                 Text(
-                    p.message,
+                    if (p.spoken) "“${p.message}”" else p.message,
                     Modifier.clip(shape)
                         .background(if (p.mine) theme.primary else theme.surface)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = theme.font(TextKind.Body), color = if (p.mine) theme.onPrimary else theme.text,
+                    style = theme.font(TextKind.Body).let { if (p.spoken) it.copy(fontStyle = FontStyle.Italic) else it },
+                    color = if (p.mine) theme.onPrimary else theme.text,
                 )
             }
         }
@@ -285,7 +670,7 @@ fun SavedChatScreen(id: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.padding(12), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             T(title.ifBlank { "Saved chat" }, TextKind.Title2)
-            T("Saved in your memory folder on your Mac.", TextKind.Footnote, color = theme.secondaryText)
+            T("Saved in your memory folder on your ${Computer.word}.", TextKind.Footnote, color = theme.secondaryText)
             if (device.canPost) {
                 Spacer(Modifier.height(10.dp))
                 EButton("Continue This Chat", {

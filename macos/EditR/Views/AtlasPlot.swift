@@ -6,12 +6,14 @@ enum AtlasLayout: String, CaseIterable {
   case canopy = "Canopy"
   case clusters = "Clusters"
   case map = "Map"
+  case list = "List"
   var symbol: String {
     switch self {
     case .orbit: "globe"
     case .canopy: "tree"
     case .clusters: "circle.hexagongrid"
     case .map: "brain.head.profile"
+    case .list: "list.bullet"
     }
   }
   var hint: String {
@@ -20,6 +22,7 @@ enum AtlasLayout: String, CaseIterable {
     case .canopy: "Each branch grows from the memory it links to · Drag to pan · Click to select"
     case .clusters: "Grouped by memory type · Drag to pan · Click a memory to select it"
     case .map: "Your memories as categories and branches · Drag to pan · Click to rename, move or edit"
+    case .list: "Your memories by kind, newest first · Click a memory to select it · Open a category to see its branches"
     }
   }
 }
@@ -126,7 +129,7 @@ struct AtlasGeometry {
           taken[slot] = true
         }
       }
-    case .clusters, .map:
+    case .clusters, .map, .list:
       let groups = Dictionary(grouping: 0..<n, by: { notes[$0].type })
       let kinds = groups.keys.sorted { MemoryKind.order($0) < MemoryKind.order($1) }
       let largest = Double(groups.values.map(\.count).max() ?? 1)
@@ -270,7 +273,7 @@ struct AtlasGeometry {
           let angle = 2 * Double.pi * Double(k) / max(n, 1)
           let r = 0.13 + 0.01 * n
           point = simd_normalize(normal + r * (cos(angle) * u + sin(angle) * v)) * 1.06
-        case .clusters, .map:
+        case .clusters, .map, .list:
           let out = simd_length(SIMD2(p.x, p.y)) > 1e-6 ? atan2(p.y, p.x) : -Double.pi / 2
           let angle = out + spread * min(Double.pi * 1.4, 0.45 * n)
           let r = 0.09 + 0.004 * n
@@ -333,6 +336,7 @@ private struct AtlasCamera {
 }
 
 struct AtlasPlot: View {
+  @Environment(\.theme) private var theme
   let notes: [NoteRow], graph: AtlasGeometry
   let folderGuides: Bool
   let selection: String?, accent: Color
@@ -451,7 +455,7 @@ struct AtlasPlot: View {
         .onChange(of: graph.layout) { coast?.cancel() }
         .accessibilityElement()
         .accessibilityLabel(
-          "Memory Atlas, \(graph.layout.rawValue) view, \(notes.count) memories, \(graph.links.count) connections"
+          "Atlas, \(graph.layout.rawValue) view, \(notes.count) memories, \(graph.links.count) connections"
         )
         .accessibilityValue(selection.flatMap { s in notes.first { $0.path == s }?.title } ?? "")
         .accessibilityHint("Select a memory in the Memories list to focus it here.")
@@ -527,7 +531,7 @@ struct AtlasPlot: View {
     var occupied: [CGRect] = []
     switch graph.layout {
     case .orbit: drawSphere(&ctx, cam)
-    case .clusters, .map: occupied = drawClusters(&ctx, cam)
+    case .clusters, .map, .list: occupied = drawClusters(&ctx, cam)
     case .canopy: drawTrunk(&ctx, cam, f)
     }
     if folderGuides { occupied += drawFolders(&ctx, cam, f, selected) }
@@ -553,7 +557,7 @@ struct AtlasPlot: View {
       stem.move(to:f.points[branch.note]); stem.addLine(to:center)
       ctx.stroke(stem, with:.color(accent.opacity(0.62)), style:StrokeStyle(lineWidth:1,dash:[2,2]))
       ctx.fill(Path(roundedRect:CGRect(x:p.x-3,y:p.y-3,width:6,height:6),cornerRadius:2),with:.color(accent))
-      let label = ctx.resolve(Text(branch.heading).font(MemoryKind.theme.font(.caption2, weight: .medium)))
+      let label = ctx.resolve(Text(branch.heading).font(theme.font(.caption2, weight: .medium)))
       let size = label.measure(in:cam.size)
       let box = CGRect(x:p.x+6,y:p.y-size.height/2,width:size.width,height:size.height)
       if !occupied.contains(where:{$0.intersects(box)}) {ctx.draw(label,at:box.origin,anchor:.topLeading);occupied.append(box)}
@@ -613,7 +617,7 @@ struct AtlasPlot: View {
       let c = cam.project(region.center)
       let r = region.extent.x * cam.flat.width + 10
       let halo = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-      let kind = MemoryKind.color(region.name)
+      let kind = theme.kind(region.name)
       ctx.fill(halo, with: .color(kind.opacity(dark ? 0.11 : 0.07)))
       ctx.stroke(halo, with: .color(kind.opacity(dark ? 0.38 : 0.28)), lineWidth: 1)
       let title = ctx.resolve(
@@ -844,7 +848,7 @@ struct AtlasPlot: View {
           Path(ellipseIn: disc.insetBy(dx: -3, dy: -3)), with: .color(accent.opacity(0.75)),
           lineWidth: 1.5)
       }
-      ctx.fill(Path(ellipseIn: disc), with: .color(MemoryKind.color(notes[i].type).opacity(strength)))
+      ctx.fill(Path(ellipseIn: disc), with: .color(theme.kind(notes[i].type).opacity(strength)))
       ctx.stroke(
         Path(ellipseIn: disc), with: .color(surface.opacity(dimmed ? 0.5 : 0.95)),
         lineWidth: r > 4 ? 1.5 : 1)

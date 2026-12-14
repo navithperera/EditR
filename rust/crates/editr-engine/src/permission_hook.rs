@@ -8,9 +8,14 @@ use std::time::{Duration, Instant};
 
 const PORT: &str = "com.editr.permissions";
 
-/// Where EditR listens. `EDITR_PERMISSIONS_PORT` moves it, so tests can run beside EditR.
+/// Where EditR listens. On Windows `EDITR_PERMISSIONS_PORT` moves it, so the app's tests can run
+/// beside EditR; the Mac always uses `PORT`.
 fn port() -> String {
-    std::env::var("EDITR_PERMISSIONS_PORT").unwrap_or_else(|_| PORT.to_owned())
+    if cfg!(windows) {
+        std::env::var("EDITR_PERMISSIONS_PORT").unwrap_or_else(|_| PORT.to_owned())
+    } else {
+        PORT.to_owned()
+    }
 }
 
 pub fn run(app: &str) {

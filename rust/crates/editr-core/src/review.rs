@@ -427,14 +427,18 @@ impl Store {
     }
 }
 
-/// A note as written to a vault that opens on both Windows and the Mac: UTF-8 without a
+/// A note as written by EditR for Windows to a vault that may also open on a Mac: UTF-8 without a
 /// byte-order mark, in the line endings the note already uses (LF for a new note), and, for a new
-/// note, a name both systems can store.
+/// note, a name both systems can store. The Mac writes the text as it is, as it always has.
 fn vault_text<'a>(
     file: &std::path::Path,
     path: &str,
     text: &'a str,
 ) -> Result<std::borrow::Cow<'a, str>> {
+    if !cfg!(windows) {
+        let _ = (file, path);
+        return Ok(text.into());
+    }
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     match fs::read(file) {
         Ok(old) => {

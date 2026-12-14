@@ -1,5 +1,6 @@
 package com.editr.android.ui
 
+import com.editr.android.data.Computer
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.slideInHorizontally
@@ -151,7 +152,7 @@ private fun LocalNetworkAccess() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) model.companion.stop().also { if (model.store.mac.value != null) model.companion.start() }
-        else model.notice("EditR can't reach your Mac without access to devices on your local network.")
+        else model.notice("EditR can't reach your ${Computer.word} without access to devices on your local network.")
     }
     LaunchedEffect(Unit) {
         val permission = android.Manifest.permission.ACCESS_LOCAL_NETWORK
@@ -352,7 +353,7 @@ private fun TopBar(nav: Nav, status: androidx.compose.ui.unit.Dp, height: androi
             if (top !is Screen.Settings) IconButton(Icons.Rounded.Settings, "Settings") { nav.go(Screen.Settings) }
         }
         }
-        if (theme.style == Style.Folio) Box(Modifier.fillMaxWidth().height(1.dp).background(theme.hairline))
+        if (theme.ruled) Box(Modifier.fillMaxWidth().height(1.dp).background(theme.hairline))
     }
 }
 
@@ -379,7 +380,7 @@ fun IconButton(icon: ImageVector, label: String, tint: Color? = null, onClick: (
     }
 }
 
-/** Home, Atlas and Chat: a floating glass capsule (Native), a hairline bar (Folio) or Material's bar (Bloom). */
+/** Home, Atlas and Chat: a floating glass capsule (Native), a hairline bar (Folio and Retro) or Material's bar (Bloom). */
 @Composable
 private fun TabBar(nav: Nav, page: Int, navBar: androidx.compose.ui.unit.Dp, haze: HazeState, modifier: Modifier) {
     val theme = LocalTheme.current
@@ -427,7 +428,8 @@ private fun TabBar(nav: Nav, page: Int, navBar: androidx.compose.ui.unit.Dp, haz
                 }
             }
         }
-        Style.Folio -> Column(modifier.fillMaxWidth().background(theme.canvas)) {
+        // Folio and Retro: a ruled bar. Retro marks the place with a square block of its action colour.
+        Style.Folio, Style.Retro -> Column(modifier.fillMaxWidth().background(theme.canvas)) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(theme.hairline))
             Row(Modifier.fillMaxWidth().padding(bottom = navBar).height(64.dp).then(slide)) {
                 items.forEach { (screen, label, icon) ->
@@ -439,7 +441,10 @@ private fun TabBar(nav: Nav, page: Int, navBar: androidx.compose.ui.unit.Dp, haz
                         Icon(icon, null, tint = if (on) theme.primary else theme.secondaryText, modifier = Modifier.size(22.dp))
                         Text(label, style = theme.font(TextKind.Caption, if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) theme.text else theme.secondaryText)
                         Spacer(Modifier.height(4.dp))
-                        Box(Modifier.width(24.dp).height(2.dp).background(if (on) theme.primary else Color.Transparent))
+                        Box(
+                            Modifier.width(if (theme.style == Style.Retro) 8.dp else 24.dp).height(if (theme.style == Style.Retro) 4.dp else 2.dp)
+                                .background(if (on) theme.primary else Color.Transparent),
+                        )
                     }
                 }
             }

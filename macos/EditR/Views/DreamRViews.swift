@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › DreamR: how often to dream, with which AI, and the dreams so far.
+/// Settings › Dream: how often to dream, with which AI, and the dreams so far.
 struct DreamSettings: View {
   @EnvironmentObject var brain: Brain
   @ObservedObject var dreamr: DreamR
@@ -12,7 +12,7 @@ struct DreamSettings: View {
       Section {
         HStack(alignment: .top, spacing: 12) {
           DreamMoon(active: dreamr.running).frame(width: 44, height: 44)
-          Text("While you're away, an AI audits all of your memories and reorganizes them so AIs read them quickly and accurately: one fact per line under clear headings, duplicates merged, and nothing lost. It also tidies how memories are grouped and connected in the Memory Atlas. Nothing changes until you review the dream and apply it.")
+          Text("While you're away, an AI audits all of your memories and reorganizes them so AIs read them quickly and accurately: one fact per line under clear headings, duplicates merged, and nothing lost. It also tidies how memories are grouped and connected in the Atlas. Nothing changes until you review the dream and apply it.")
             .editrFont(.callout).foregroundStyle(.secondary)
         }
         Picker("Dream", selection: $dreamr.frequency) {
@@ -138,7 +138,7 @@ struct DreamReviewSheet: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             if !dream.plan.summary.isEmpty {
-              Label(dream.plan.summary, systemImage: "moon.stars").textSelection(.enabled).editrCard(accented: true)
+              Text(dream.plan.summary).textSelection(.enabled).editrFont(.body)
             }
             stats(dream.plan)
             if dream.privateSkipped > 0 {
@@ -170,7 +170,7 @@ struct DreamReviewSheet: View {
         .onAppear { chosen = Set(dream.plan.changes.map(\.id)) }
       } else {
         ContentUnavailableView("No dream to review", systemImage: "moon.zzz",
-          description: Text("Start one in Settings › DreamR.")).frame(maxHeight: .infinity)
+          description: Text("Start one in Settings › Dream.")).frame(maxHeight: .infinity)
       }
       if !dreamr.issue.isEmpty {
         Label(dreamr.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -195,7 +195,7 @@ struct DreamReviewSheet: View {
           }
           .editrButton(.primary).keyboardShortcut(.defaultAction)
           .disabled(chosen.isEmpty || applying)
-          .help("Save the chosen changes. A backup lets you revert this dream for 7 days in Settings › DreamR.")
+          .help("Save the chosen changes. A backup lets you revert this dream for 7 days in Settings › Dream.")
         } else {
           Spacer()
           Button("Done") { brain.sheet = nil }.editrButton(.primary).keyboardShortcut(.defaultAction)
@@ -212,19 +212,8 @@ struct DreamReviewSheet: View {
     let mapped = plan.changes.filter { c in
       DreamR.frontmatter(c.before ?? "")["branch"] != DreamR.frontmatter(c.after ?? "")["branch"] && c.after != nil
     }.count
-    return HStack(spacing: 10) {
-      stat(changed, "rewritten", "pencil.line")
-      stat(new, "new", "plus.circle")
-      stat(deleted, "merged away", "arrow.triangle.merge")
-      stat(mapped, "moved on the map", "map")
-    }
-  }
-  private func stat(_ n: Int, _ label: String, _ symbol: String) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Image(systemName: symbol).foregroundStyle(.tint)
-      Text("\(n)").editrFont(.title2, weight: .semibold).monospacedDigit()
-      Text(label).editrFont(.caption).foregroundStyle(.secondary)
-    }.frame(maxWidth: .infinity, alignment: .leading).editrCard(padding: 12)
+    return Text("\(changed) rewritten · \(new) new · \(deleted) merged away · \(mapped) moved on the map")
+      .editrFont(.callout).monospacedDigit().foregroundStyle(.secondary)
   }
 }
 
@@ -234,17 +223,11 @@ struct DreamMoon: View {
   @Environment(\.theme) private var theme
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
-    ZStack {
-      Image(systemName: "moon.fill").resizable().scaledToFit().foregroundStyle(theme.primary)
-        .rotationEffect(.degrees(-18))
-        .padding(4)
-      Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(theme.tertiary)
-        .offset(x: 13, y: -12)
-        .symbolEffect(.pulse, options: .repeating, isActive: active && !reduced)
-      Image(systemName: "sparkle").font(.system(size: 6)).foregroundStyle(theme.tertiary)
-        .offset(x: 16, y: 3)
-        .symbolEffect(.pulse, options: .repeating.speed(0.7), isActive: active && !reduced)
-    }
-    .accessibilityHidden(true)
+    Image(systemName: "moon.stars.fill").resizable()
+      .symbolRenderingMode(.palette)
+      .foregroundStyle(theme.primary, theme.tertiary)
+      .scaledToFit().padding(3)
+      .symbolEffect(.pulse.byLayer, options: .repeating, isActive: active && !reduced)
+      .accessibilityHidden(true)
   }
 }
