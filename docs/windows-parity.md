@@ -328,6 +328,14 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Quieter Live: `excerpt` ports `LiveVoice.forSpeech` and `withoutAINotes`; Computer Use reports, “Stopped.” and “Paused.” are not read. Go Live's spoken words are the Mac's `approvalAnswer` and `command` lists; the short-burst rule is `tooShort`. Vitest covers them.
 - [~] **≠** Sensitivity applies to Live only: Windows dictation into the message box records until you stop it, with no gate. Listening still pauses while a reply is read hands-free (the Mac keeps a harder gate open to hear the owner talk over EditR); with push to talk the key can interrupt. Not verified with a real microphone, a noisy room or a held key in another app.
 
+### Models and Computer Use · M1 (versions, More Models, Driver and Executor, AI pointer)
+
+- [x] `ai/claude_models.rs` ports `ClaudeVersions` (parse, newer, learn, older, titles; fallbacks Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) and `ClaudeCatalog` (newest `-cc.json` in `%USERPROFILE%\.claude\cache\model-catalog`, read at most every 30 s; main models by family, the rest as More Models, notes and effort levels) and `MixRCatalog.newestFirst` for Codex. Versions are kept in `claude-versions.json` in the support folder. Claude Code now runs with `--output-format json`; plain text is still accepted. Checked that this PC's Claude Code list parses (4 main, 9 more); tests use built-in versions only.
+- [x] Model menus (seat controls, Add AI, Reorganize) put older models under More Models after a divider and show Claude Code's notes. Seat names carry versions, and mentions and copy numbers work with them (“@Claude Haiku 5.5 #2”).
+- [x] Settings › Computer Use asks Driver and Executor over the existing modes (`executorOf`, `fromExecutor`); Go Live adds `handsFreeWorker` for its cloud executor. Find targets names Holo Fast and Holo Medium.
+- [~] Show AI Pointer: a click-through, non-activating, capture-excluded window placed 2 px past the target on screen actions, named after the driver in its worker colour, removed at the end of the turn. **≠** Not shown for Notepad-only targets or local steps, and it jumps rather than travels. Not yet seen on a real screen or a second monitor.
+- [~] **≠** No per-chat Computer Use menu (Use This PC, Driver, Executor) yet; the choice is in Settings. Settings › Usage, Connect AI apps and the Solo effort slider are later phases.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

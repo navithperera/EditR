@@ -182,13 +182,7 @@ impl Hub {
     /// it to phones and as the window shows it beside the chat.
     pub fn members(&self, room: &Room) -> Value {
         let setup = self.shared.setup.read().unwrap();
-        let models = |kind: Kind| -> Vec<Value> {
-            setup
-                .models(kind)
-                .into_iter()
-                .map(|(slug, name)| json!({"slug": slug, "name": name}))
-                .collect()
-        };
+        let models = |kind: Kind| -> Vec<Value> { setup.model_choices(kind) };
         let lm: Vec<Value> = setup
             .lm_models
             .iter()
@@ -240,7 +234,12 @@ impl Hub {
             let picks: Vec<Value> = choices
                 .iter()
                 .map(|(slug, name)| {
-                    json!({"slug": slug, "name": name, "count": room.count_model(key, slug)})
+                    let mut pick =
+                        json!({"slug": slug, "name": name, "count": room.count_model(key, slug)});
+                    if setup.is_older(tool.kind, slug) {
+                        pick["older"] = true.into();
+                    }
+                    pick
                 })
                 .collect();
             kinds.push(json!({
@@ -293,7 +292,7 @@ mod tests {
         let listed = crate::ai::setup::CLAUDE_MODELS
             .iter()
             .map(|(s, n)| (s.to_string(), n.to_string()))
-            .collect();
+            .collect::<Vec<_>>();
         let names: Vec<String> = picker_models(Kind::Claude, listed)
             .into_iter()
             .map(|(_, n)| n)

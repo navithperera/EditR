@@ -34,6 +34,22 @@ export interface ChatSummary {
 export interface ModelChoice {
   slug: string;
   name: string;
+  /** Listed under More Models: an older model of its line, as on the Mac. */
+  older?: boolean;
+  /** What Claude Code notes beside it, such as "Requires usage credits". */
+  note?: string;
+}
+
+/** A model's label in a menu, with any note. */
+export function modelLabel(m: ModelChoice) {
+  return m.note ? `${m.name} · ${m.note}` : m.name;
+}
+
+/** Model menu items, newest first and older ones under More Models, as on the Mac. */
+export function modelMenu<M extends ModelChoice, I>(models: M[], item: (m: M) => I, heading: (label: string) => I, separator: I): I[] {
+  const newest = models.filter((m) => !m.older);
+  const older = models.filter((m) => m.older);
+  return older.length ? [...newest.map(item), separator, heading("More Models"), ...older.map(item)] : models.map(item);
 }
 export interface Person {
   name: string;

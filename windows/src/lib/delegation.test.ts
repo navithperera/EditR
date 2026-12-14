@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { validCrew, delegation, paceIndex, sharing } from "./delegation";
+import { validCrew, delegation, executorName, executorOf, fromExecutor, paceIndex, sharing, workers, type Executor } from "./delegation";
 it("keeps local and cloud hand-offs separate", () => {
   const finder = { key: "local", fast: true, effort: "high" };
   expect(delegation("direct", 4, "sonnet", finder)).toEqual({ mode: "direct" });
@@ -19,4 +19,15 @@ it("requires a bounded roster with unambiguous worker names", () => {
   expect(validCrew([{ ...worker, name: " " }])).toBe(false);
   expect(validCrew(Array.from({ length: 7 }, (_, i) => ({ ...worker, name: "Seat " + i })))).toBe(false);
   expect(delegation("crew", 1, "haiku", { key: "", fast: false, effort: "" }, [worker])).toMatchObject({ workers: [worker] });
+});
+it("asks Driver and Executor as the Mac does, over the same modes", () => {
+  const all: Executor[] = ["driver", "local", "haiku", "sonnet", "codex", "gemini", "crew"];
+  for (const e of all) {
+    const { mode, worker } = fromExecutor(e);
+    expect(executorOf(mode, worker ?? "haiku")).toBe(e);
+  }
+  expect(fromExecutor("sonnet")).toEqual({ mode: "tandem", worker: "sonnet" });
+  expect(executorOf("hybrid", "codex")).toBe("local");
+  expect(executorName("local", "Holo Fast")).toBe("This PC · Holo Fast");
+  expect(executorName("gemini")).toBe(workers.gemini);
 });

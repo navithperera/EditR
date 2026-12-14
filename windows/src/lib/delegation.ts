@@ -25,3 +25,23 @@ export function sharing(mode: Mode, worker: keyof typeof workers, screen = false
   if (mode === "tandem") return `${workers[worker]} receives delegated steps and ${shots}. The planner gets the task and executor reports. Both AIs may use your plan.`;
   return `The driver receives the task and ${shots}.`;
 }
+
+/** The Mac's second question: what looks at the screen and clicks. The driver itself (Direct),
+ * this PC (Hybrid), a small cloud model (Tandem) or a crew; the old modes are combinations. */
+export type Executor = "driver" | "local" | keyof typeof workers | "crew";
+export function executorOf(mode: Mode, worker: keyof typeof workers): Executor {
+  return mode === "direct" ? "driver" : mode === "hybrid" ? "local" : mode === "crew" ? "crew" : worker;
+}
+export function fromExecutor(executor: Executor): { mode: Mode; worker?: keyof typeof workers } {
+  if (executor === "driver") return { mode: "direct" };
+  if (executor === "local") return { mode: "hybrid" };
+  if (executor === "crew") return { mode: "crew" };
+  return { mode: "tandem", worker: executor };
+}
+/** The executor's name in a menu; `local` names what finds targets on this PC. */
+export function executorName(executor: Executor, local = "Windows controls and text") {
+  if (executor === "driver") return "The driver itself";
+  if (executor === "local") return "This PC · " + local;
+  if (executor === "crew") return "A crew of workers";
+  return workers[executor];
+}

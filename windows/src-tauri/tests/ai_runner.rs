@@ -53,7 +53,9 @@ async fn claude_code_runs_with_no_tools_and_the_prompt_on_stdin() {
             "--model",
             "sonnet",
             "--effort",
-            "high"
+            "high",
+            "--output-format",
+            "json"
         ]
     );
     assert_eq!(call["stdin"], "Say hello\nANSWER:Hello there");

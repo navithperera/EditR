@@ -7,7 +7,7 @@
 //! window is hidden; the window shows it and is told `reorganize-changed` after each change.
 use super::app::Chats;
 use super::council::{Council, Role};
-use super::setup::{CLAUDE_MODELS, Engine, Member, Setup};
+use super::setup::{Engine, Member, Setup};
 use super::tools::{self, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -288,10 +288,6 @@ pub fn options(setup: &Setup, choice: Option<&Choice>, recommended: Option<&Choi
     let (models, efforts) = match current {
         Some(m) => {
             let mut models: Vec<(String, String)> = match m.engine.kind() {
-                Some(Kind::Claude) => CLAUDE_MODELS
-                    .iter()
-                    .map(|(s, n)| (s.to_string(), n.to_string()))
-                    .collect(),
                 Some(kind) => setup.models(kind),
                 None => Vec::new(),
             };
@@ -310,7 +306,13 @@ pub fn options(setup: &Setup, choice: Option<&Choice>, recommended: Option<&Choi
     };
     json!({
         "options": list.iter().map(|(m, label)| json!({"id": m.id(), "label": label, "member": m})).collect::<Vec<_>>(),
-        "models": models.iter().map(|(slug, name)| json!({"slug": slug, "name": name})).collect::<Vec<_>>(),
+        "models": models.iter().map(|(slug, name)| {
+            let mut v = json!({"slug": slug, "name": name});
+            if current.and_then(|m| m.engine.kind()).is_some_and(|k| setup.is_older(k, slug)) {
+                v["older"] = true.into();
+            }
+            v
+        }).collect::<Vec<_>>(),
         "efforts": efforts,
         "recommended": recommended,
         "recommendedName": recommended.map(|c| c.name(setup)),
@@ -996,7 +998,7 @@ Thanks"##;
         assert_eq!(choice.member.engine, Engine::Claude);
         assert_eq!(
             choice.name(&Setup::from_settings(&Default::default())),
-            "Claude Sonnet"
+            "Claude Sonnet 5.5"
         );
     }
 }

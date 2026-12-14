@@ -2,6 +2,7 @@
 mod background;
 pub(crate) mod delegate;
 pub(crate) mod live;
+mod pointer;
 use super::{
     apps,
     capture::{self, Target},
@@ -696,6 +697,7 @@ impl Session<'_> {
             .step(&format!("{} · {}", probe.app.name, action.label()));
         let grants = self.approve_screen(&action, &probe, &j).await?;
         self.run.checkpoint().await?;
+        self.point_at(&action, (w, h)).await;
         let run = self.run.clone();
         let target = self.target.clone();
         let baseline = run.baseline.load(SeqCst);
@@ -727,6 +729,38 @@ impl Session<'_> {
                 .to_string()
                 .into_bytes(),
         )
+    }
+
+    /// Shows the AI pointer where an approved action is about to land, when Settings ask for it.
+    async fn point_at(&self, action: &Action, dims: (u32, u32)) {
+        let (on, name, worker) = {
+            let v = self.run.view.lock().unwrap();
+            (
+                v["pointer"] == true,
+                v["driver"].as_str().unwrap_or("AI").to_owned(),
+                v["worker"].as_u64().unwrap_or(0) as usize,
+            )
+        };
+        let Some((x, y)) = action.point().filter(|_| on) else {
+            return;
+        };
+        let target = self.target.clone();
+        let at = tokio::task::spawn_blocking(move || {
+            let _dpi = capture::Physical::enter()?;
+            let p = guard::to_desktop(&target, dims, x, y);
+            Some((p.x, p.y))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(at) = at {
+            pointer::show(
+                self.bubble.app_handle(),
+                &name,
+                pointer::COLORS[worker % pointer::COLORS.len()],
+                at,
+            );
+        }
     }
 
     async fn shot(&self) -> ResultOf<(u32, u32, Vec<u8>)> {
@@ -1404,6 +1438,7 @@ fn screen_prompt(roster: Option<&str>, mode: &str, batch: usize, task: &str) -> 
 }
 
 fn restore(window: &WebviewWindow, run: &Run) {
+    pointer::hide(window.app_handle());
     let live = window
         .app_handle()
         .state::<Direct>()

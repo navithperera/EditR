@@ -1,7 +1,7 @@
 <script lang="ts">
   // An AI's model, effort and web search, shared by Set Up AIs and the AIs EditR runs in a chat,
   // as the Mac's SeatControls: small menus that wrap to a second line when they don't fit.
-  import type { ModelChoice } from "../../lib/chats.svelte";
+  import { modelLabel, modelMenu, type ModelChoice } from "../../lib/chats.svelte";
   import Icon from "../Icon.svelte";
   import Menu, { type MenuItem } from "../Menu.svelte";
 
@@ -32,7 +32,12 @@
 
   const modelName = $derived(models?.find((m) => m.slug === model)?.name ?? (model ? model : "Default"));
   const modelItems: MenuItem[] = $derived(
-    (models ?? []).map((m) => ({ label: m.name, checked: m.slug === model, action: () => onmodel?.(m.slug) })),
+    modelMenu<ModelChoice, MenuItem>(
+      models ?? [],
+      (m) => ({ label: modelLabel(m), checked: m.slug === model, action: () => onmodel?.(m.slug) }),
+      (label) => ({ label, disabled: true, action: () => {} }),
+      "separator",
+    ),
   );
   const effortItems: MenuItem[] = $derived([
     { label: "Default", checked: !effort, action: () => oneffort?.("") },

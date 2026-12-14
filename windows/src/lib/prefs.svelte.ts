@@ -27,6 +27,8 @@ export const defaults = {
   handsFreeKind: "claude",
   handsFreeModel: "haiku",
   handsFreeMode: "direct" as "direct" | "hybrid" | "tandem",
+  /** Go Live's cloud executor in Tandem. */
+  handsFreeWorker: "haiku" as "haiku" | "sonnet" | "codex" | "gemini",
   liveVoice: "",
   liveSpeed: 1,
   /** Settings › Voice, as on the Mac: hands-free (""), or hold Right Ctrl or Right Alt to talk. */

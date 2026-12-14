@@ -1840,6 +1840,11 @@ mod tests {
         assert!(!mentions("@Claudette hi", "Claude"));
         assert!(!mentions("@Claude Opus #2 hi", "Claude Opus"));
         assert!(mentions("@Claude Opus #2 hi", "Claude Opus #2"));
+        // Versioned names, as Claude Code reports them.
+        assert!(mentions("@Claude Opus 5.5, look", "Claude Opus 5.5"));
+        assert!(mentions("@Claude Haiku 5.5 #2 hi", "Claude Haiku 5.5 #2"));
+        assert!(!mentions("@Claude Haiku 5.5 #2 hi", "Claude Haiku 5.5"));
+        assert_eq!(base_name("Claude Haiku 5.5 #2"), "Claude Haiku 5.5");
         assert!(mentions(
             "@Claude Opus, then @Claude Opus #2",
             "Claude Opus"

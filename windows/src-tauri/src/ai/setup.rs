@@ -101,23 +101,6 @@ pub const CLAUDE_MODELS: [(&str, &str); 5] = [
     ("haiku", "Haiku"),
 ];
 
-/// Swift's `capitalized`: each word's first letter upper case, the rest lower case.
-fn capitalized(text: &str) -> String {
-    text.split(' ')
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                Some(first) => first
-                    .to_uppercase()
-                    .chain(chars.flat_map(char::to_lowercase))
-                    .collect(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 impl Catalog {
     pub fn codex_name(&self, slug: &str) -> String {
         self.codex
@@ -145,7 +128,7 @@ impl Catalog {
     pub fn base_name(&self, m: &Member) -> String {
         match m.engine {
             Engine::Claude if m.model.is_empty() => "Claude".into(),
-            Engine::Claude => format!("Claude {}", capitalized(&m.model)),
+            Engine::Claude => format!("Claude {}", super::claude_models::title(&m.model)),
             Engine::Codex if m.model.is_empty() => "Codex".into(),
             Engine::Codex => self.codex_name(&m.model),
             Engine::Gemini if m.model.is_empty() => "Gemini".into(),
@@ -162,7 +145,7 @@ impl Catalog {
     pub fn efforts(&self, m: &Member) -> Vec<String> {
         let all = || tools::EFFORTS.iter().map(|e| e.to_string()).collect();
         match m.engine {
-            Engine::Claude => all(),
+            Engine::Claude => super::claude_models::efforts(&m.model),
             Engine::Codex => self
                 .codex
                 .iter()
@@ -376,16 +359,67 @@ impl Setup {
                 .collect::<Vec<_>>()
         };
         match kind {
-            Kind::Claude => CLAUDE_MODELS
-                .iter()
-                .map(|(s, n)| (s.to_string(), n.to_string()))
+            Kind::Claude => super::claude_models::main_models()
+                .into_iter()
+                .chain(super::claude_models::older_models())
                 .collect(),
-            Kind::Codex => std::iter::once(default())
-                .chain(listed(&self.catalog.codex))
-                .collect(),
+            Kind::Codex => {
+                let (newest, older) =
+                    super::claude_models::newest_first(&self.catalog.codex, |m| &m.slug);
+                std::iter::once(default())
+                    .chain(listed(&newest))
+                    .chain(listed(&older))
+                    .collect()
+            }
             Kind::Gemini if self.catalog.gemini.is_empty() => vec![default()],
             Kind::Gemini => listed(&self.catalog.gemini),
         }
+    }
+
+    /// Models listed under More Models: Claude's older ones, and Codex's before the newest of
+    /// each line, as on the Mac.
+    pub fn is_older(&self, kind: Kind, slug: &str) -> bool {
+        match kind {
+            Kind::Claude => super::claude_models::older_models()
+                .iter()
+                .any(|(s, _)| s == slug),
+            Kind::Codex => super::claude_models::newest_first(&self.catalog.codex, |m| &m.slug)
+                .1
+                .iter()
+                .any(|m| m.slug == slug),
+            Kind::Gemini => false,
+        }
+    }
+
+    /// Each model as the window lists it: slug, name, any note, and whether it's under More Models.
+    pub fn model_choices(&self, kind: Kind) -> Vec<Value> {
+        let older: Vec<String> = match kind {
+            Kind::Claude => super::claude_models::older_models()
+                .into_iter()
+                .map(|m| m.0)
+                .collect(),
+            Kind::Codex => super::claude_models::newest_first(&self.catalog.codex, |m| &m.slug)
+                .1
+                .into_iter()
+                .map(|m| m.slug)
+                .collect(),
+            Kind::Gemini => vec![],
+        };
+        self.models(kind)
+            .into_iter()
+            .map(|(slug, name)| {
+                let mut v = serde_json::json!({"slug": slug, "name": name});
+                if older.contains(&slug) {
+                    v["older"] = true.into();
+                }
+                if kind == Kind::Claude
+                    && let Some(note) = super::claude_models::note(&slug)
+                {
+                    v["note"] = note.into();
+                }
+                v
+            })
+            .collect()
     }
 
     /// The roster as the window shows it in Set Up AIs: each member with its name, models and
@@ -397,7 +431,7 @@ impl Setup {
             .iter()
             .map(|m| {
                 let models: Vec<Value> = match m.engine.kind() {
-                    Some(kind) => self.models(kind).into_iter().map(|(slug, name)| json!({"slug": slug, "name": name})).collect(),
+                    Some(kind) => self.model_choices(kind),
                     None => self.lm_models.iter().map(|x| json!({"slug": x, "name": lmstudio::short_name(x)})).collect(),
                 };
                 json!({
@@ -532,7 +566,7 @@ mod tests {
         assert_eq!(setup.budget.max_rounds(), 5);
         assert_eq!(setup.leadership, Leadership::default());
         assert_eq!(setup.roster[1].id(), "lmstudio:qwen/qwen3-8b#2");
-        assert_eq!(setup.name(&setup.roster[0]), "Claude Opus");
+        assert_eq!(setup.name(&setup.roster[0]), "Claude Opus 5.5");
         assert_eq!(setup.name(&setup.roster[1]), "qwen3-8b #2");
         assert_eq!(setup.to_settings()[0].1, saved);
         // Damaged settings start fresh rather than failing.
@@ -670,7 +704,7 @@ mod tests {
         let ids: Vec<String> = three.iter().map(Member::id).collect();
         assert_eq!(ids, ["claude", "claude#2", "claude#3", "codex"]);
         let catalog = Catalog::default();
-        assert_eq!(catalog.name(&three[2]), "Claude Opus #3");
+        assert_eq!(catalog.name(&three[2]), "Claude Opus 5.5 #3");
         assert_eq!(Setup::seated(&three, &claude, 99).len(), MAX_SEATS + 1);
         let back = Setup::seated(&three, &claude, 0);
         let ids: Vec<String> = back.iter().map(Member::id).collect();

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Claude models show their version on Windows**, such as Opus 5.5 and Haiku 5.5, in chats, Go Live and Computer Use. EditR reads it from Claude Code's replies, so names follow Claude Code to newer models; crew workers read “Claude Haiku 5.5 #2”.
+- **More Models on Windows.** Model menus list the newest models first and older ones under More Models. Claude's come from Claude Code's own list, with its notes such as “Requires usage credits” and each model's effort levels; Codex's list the newest of each line first.
+- **Driver and Executor on Windows.** Settings › Computer Use asks the Mac's two questions: the driver plans and decides, and the executor looks and clicks, either the driver itself, this PC (Windows controls and text, or Holo Fast or Medium), Claude Haiku, Sonnet, Codex or Gemini, or a crew. Go Live has its own executor too.
+- **Show AI Pointer on Windows.** Before each approved click, scroll or drag on the screen, a pointer named after the AI moves to the spot in its colour. It lets your clicks through, never takes the keyboard, isn't in the AI's screenshots and closes with the turn.
+
 - **Live hears you, not the room, on Windows.** As on the Mac, Live follows the room's level and, hands-free, only a voice clearly louder than it starts listening, held a moment; a word on its own is dropped unless it's a command such as “stop” or “allow”. Settings › Voice › Listen only to the voice nearest the PC turns it off. Silence no longer ends Live with an error, and only what you said is transcribed, so a quiet room costs little.
 - **Push to talk on Windows.** Settings › Voice › Listen can be Hold Right Ctrl or Hold Right Alt, in any app: Live hears you while the key is down and sends what you said when you let go. Pressing it stops a reply being read.
 - **Microphone sensitivity and pause sliders** in Settings › Voice, for Live in chats and Go Live. Pause before sending runs from half a second to three.

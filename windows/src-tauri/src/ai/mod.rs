@@ -4,6 +4,7 @@
 //! closed; the window shows its state and sends the owner's actions.
 pub mod app;
 pub mod ask;
+pub mod claude_models;
 pub mod council;
 pub mod dreamr;
 pub mod hub;

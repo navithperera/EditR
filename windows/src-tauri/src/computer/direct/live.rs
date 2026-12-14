@@ -4,7 +4,7 @@
 //! said while a task runs, it reaches the driver at its next step. The session's requests and the
 //! driver's replies are kept in a chat in the Go Live project.
 use super::*;
-use crate::ai::{room::Engine, setup::CLAUDE_MODELS, tools::Kind};
+use crate::ai::{room::Engine, tools::Kind};
 use tauri::{AppHandle, Manager};
 
 /// The project Go Live's chats are saved in, as on the Mac.
@@ -182,14 +182,22 @@ pub(crate) fn golive_choices(chats: State<'_, Chats>) -> Value {
     let setup = chats.hub.shared.setup.read().unwrap();
     let has = |k: Kind| setup.tools.iter().any(|t| t.kind == k);
     let mut out = vec![];
-    if has(Kind::Claude) {
-        for (model, name) in CLAUDE_MODELS.iter().filter(|(m, _)| !m.is_empty()) {
-            out.push(json!({"kind":"claude","model":model,"name":format!("Claude {name}")}));
+    for kind in [Kind::Claude, Kind::Codex] {
+        if !has(kind) {
+            continue;
         }
-    }
-    if has(Kind::Codex) {
-        for m in &setup.catalog.codex {
-            out.push(json!({"kind":"codex","model":m.slug,"name":m.name}));
+        for m in setup.model_choices(kind) {
+            let model = m["slug"].as_str().unwrap_or_default();
+            if model.is_empty() {
+                continue;
+            }
+            let name = m["name"].as_str().unwrap_or(model);
+            let name = if kind == Kind::Claude {
+                format!("Claude {name}")
+            } else {
+                name.to_owned()
+            };
+            out.push(json!({"kind": kind.key(), "model": model, "name": name, "older": m["older"] == true}));
         }
     }
     if has(Kind::Gemini) {

@@ -146,7 +146,7 @@ async fn seats_copies_models_and_the_lead() {
     let names: Vec<String> = room.members().iter().map(|m| m.name.clone()).collect();
     assert_eq!(
         names,
-        ["Claude Opus", "Codex"],
+        ["Claude Opus 5.5", "Codex"],
         "a new model keeps its place"
     );
     room.lead("Codex");
@@ -489,11 +489,14 @@ async fn the_model_picker_adds_and_removes_seats_of_one_model() {
     assert_eq!(room.count_model("claude", "opus"), 2);
     assert_eq!(room.count_model("claude", "haiku"), 1);
     let names: Vec<String> = room.members().iter().map(|m| m.name.clone()).collect();
-    assert_eq!(names, ["Claude Opus", "Claude Opus #2", "Claude Haiku"]);
+    assert_eq!(
+        names,
+        ["Claude Opus 5.5", "Claude Opus 5.5 #2", "Claude Haiku 5.5"]
+    );
     // Fewer Opus takes away the newest Opus, and leaves Haiku alone.
     room.set_model_count("claude", "opus", 1, on("opus"));
     let names: Vec<String> = room.members().iter().map(|m| m.name.clone()).collect();
-    assert_eq!(names, ["Claude Opus", "Claude Haiku"]);
+    assert_eq!(names, ["Claude Opus 5.5", "Claude Haiku 5.5"]);
     room.set_model_count("claude", "haiku", 0, on("haiku"));
     assert_eq!(room.count("claude"), 1);
     room.end().await;

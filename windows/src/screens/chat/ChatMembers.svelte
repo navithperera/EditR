@@ -6,7 +6,7 @@
   import { studio } from "../../lib/studio.svelte";
   import { onMount } from "svelte";
   import { ago } from "../../lib/chat";
-  import { chats, type ChatView, type Members, type Person } from "../../lib/chats.svelte";
+  import { chats, modelLabel, modelMenu, type ChatView, type Members, type Person } from "../../lib/chats.svelte";
   import ContextMenu from "../../components/ContextMenu.svelte";
   import Icon from "../../components/Icon.svelte";
   import Menu, { type MenuItem } from "../../components/Menu.svelte";
@@ -71,11 +71,16 @@
     return kind.models?.find((model) => model.slug === slug) ?? kind.models?.find((model) => model.slug === kind.model) ?? kind.models?.[0];
   };
   const modelItems = (kind: Kind): MenuItem[] =>
-    (kind.models ?? []).map((model) => ({
-      label: model.count ? `${model.name} (${model.count})` : model.name,
-      checked: model.slug === pick(kind)?.slug,
-      action: () => (picked[kind.key] = model.slug),
-    }));
+    modelMenu<NonNullable<Kind["models"]>[number], MenuItem>(
+      kind.models ?? [],
+      (model) => ({
+        label: model.count ? `${modelLabel(model)} (${model.count})` : modelLabel(model),
+        checked: model.slug === pick(kind)?.slug,
+        action: () => (picked[kind.key] = model.slug),
+      }),
+      (label) => ({ label, disabled: true, action: () => {} }),
+      "separator",
+    );
 
   async function copyInvite() {
     const invite = await act<string>("invite");

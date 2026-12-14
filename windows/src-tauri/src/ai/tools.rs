@@ -456,6 +456,8 @@ async fn reply_with_driver(
             if let Some(effort) = effort {
                 args.extend(["--effort".into(), effort.into()]);
             }
+            // JSON names the model that answered, so names follow Claude Code's versions.
+            args.extend(["--output-format".into(), "json".into()]);
         }
         Kind::Codex => {
             let answer = answer_file.to_string_lossy().into_owned();
@@ -560,7 +562,19 @@ async fn reply_with_driver(
     .await?;
     let mut text = output.clone();
     match tool.kind {
-        Kind::Claude => {}
+        Kind::Claude => {
+            if let Some((answer, failed, ids)) = super::claude_models::reply(&output) {
+                super::claude_models::learn(&ids);
+                if failed {
+                    return Err(if answer.trim().is_empty() {
+                        "Claude Code couldn't answer.".into()
+                    } else {
+                        answer
+                    });
+                }
+                text = answer;
+            }
+        }
         Kind::Codex => {
             if keep && resume.is_none() {
                 new_id = codex_thread(&output);

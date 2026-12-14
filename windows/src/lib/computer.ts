@@ -87,6 +87,7 @@ export function goLiveRequest(values: {
   handsFreeKind: string;
   handsFreeModel: string;
   handsFreeMode: "direct" | "hybrid" | "tandem";
+  handsFreeWorker?: string;
   usrPace: number;
   usrStopStyle: string;
   usrPointer: boolean;
@@ -96,7 +97,7 @@ export function goLiveRequest(values: {
   const pace = Math.max(0, Math.min(4, Math.round(values.usrPace)));
   const delegation = mode === "hybrid"
     ? { mode, pace, finder: { key: "", fast: false, effort: "" } }
-    : mode === "tandem" ? { mode, pace, worker: "haiku" } : { mode: "direct" };
+    : mode === "tandem" ? { mode, pace, worker: values.handsFreeWorker || "haiku" } : { mode: "direct" };
   return {
     kind: values.handsFreeKind || "claude",
     model: values.handsFreeModel || "haiku",

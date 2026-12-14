@@ -26,7 +26,7 @@ async fn a_council_of_stand_ins_answers_as_one() {
     assert_eq!(engines, [Engine::Claude, Engine::Codex, Engine::Gemini]);
     assert_eq!(setup.catalog.codex[0].name, "GPT Test");
     let names: Vec<String> = setup.roster.iter().map(|m| setup.name(m)).collect();
-    assert_eq!(names, ["Claude Opus", "GPT Test", "Gemini Test"]);
+    assert_eq!(names, ["Claude Opus 5.5", "GPT Test", "Gemini Test"]);
 
     let seats = setup.seats(false);
     assert_eq!(seats.len(), 3);
@@ -35,7 +35,7 @@ async fn a_council_of_stand_ins_answers_as_one() {
         .await;
     assert_eq!(outcome.answer, "The council's final answer.");
     assert_eq!(outcome.stopped_by, "consensus");
-    assert_eq!(outcome.leaders, ["Claude Opus"]);
+    assert_eq!(outcome.leaders, ["Claude Opus 5.5"]);
     assert_eq!(
         outcome.events.len(),
         4,

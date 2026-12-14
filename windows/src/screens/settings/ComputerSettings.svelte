@@ -1,6 +1,6 @@
 <script lang="ts">
   import ModelEffort from "./ModelEffort.svelte";
-  import { colors, engines, validCrew, type Worker, delegation, paceIndex, paces, sharing, workers, type Mode } from "../../lib/delegation";
+  import { colors, engines, validCrew, type Worker, delegation, paceIndex, paces, sharing, workers, type Mode, type Executor, executorOf, executorName, fromExecutor } from "../../lib/delegation";
   import { describe, needsFocus, type Plan } from "../../lib/plan";
   import { studio } from "../../lib/studio.svelte";
   import { pickModel, executor, reasoningLevels } from "../../lib/models";
@@ -255,11 +255,13 @@
       {#each liveList as c (c.kind + "|" + c.model)}<option value={c.kind + "|" + c.model}>{c.name}</option>{/each}
     </select>
   </label>
-  <label class="option">Mode
-    <select class="field" value={prefs.values.handsFreeMode} onchange={(e) => prefs.set("handsFreeMode", e.currentTarget.value as "direct" | "hybrid" | "tandem")}>
-      <option value="direct">Direct · the AI sees and clicks</option>
-      <option value="hybrid">Hybrid · the AI plans, this PC clicks</option>
-      <option value="tandem">Tandem · the AI plans, Claude Haiku clicks</option>
+  <label class="option">Executor
+    <select class="field" value={executorOf(prefs.values.handsFreeMode, prefs.values.handsFreeWorker)} onchange={(e) => {
+      const c = fromExecutor(e.currentTarget.value as Executor);
+      prefs.set("handsFreeMode", c.mode as "direct" | "hybrid" | "tandem");
+      if (c.worker) prefs.set("handsFreeWorker", c.worker);
+    }}>
+      {#each ["driver", "local", ...Object.keys(workers)] as Executor[] as option (option)}<option value={option}>{executorName(option)}</option>{/each}
     </select>
   </label>
   {#if !liveChoices.length}<p class="secondary">Connect Claude Code, Codex or Antigravity in Settings › Connected AIs first.</p>{/if}
@@ -278,8 +280,8 @@
   <label class="option">Find targets
     <select class="field" bind:value={slot}>
       <option value="none">Windows controls and text</option>
-      <option value="fast">Also use Fast</option>
-      <option value="medium">Also use Medium</option>
+      <option value="fast">Also use Holo Fast</option>
+      <option value="medium">Also use Holo Medium</option>
     </select>
   </label>
   {#if !ready}<p>Choose an installed finder in Settings › Models. Reasoning models cannot locate targets here.</p>{/if}
@@ -316,14 +318,14 @@
   </Dialog>
 {/if}
 
-<h2 class="t-headline">Work with a driver</h2>
+<h2 class="t-headline">Driver and Executor</h2>
 <div class="card stack">
-  <label class="option">Mode
-    <select class="field" bind:value={mode} disabled={running}>
-      <option value="direct">Direct</option>
-      <option value="hybrid">Hybrid · local executor</option>
-      <option value="crew">Crew · named workers</option>
-      <option value="tandem">Tandem · second AI</option>
+  <p class="secondary">The driver is the AI that plans and decides. The executor looks at the screen and clicks: the driver itself, this PC, a small cloud model or a crew.</p>
+  <label class="option">Executor
+    <select class="field" value={executorOf(mode, worker)} disabled={running} onchange={(e) => { const c = fromExecutor(e.currentTarget.value as Executor); mode = c.mode; if (c.worker) worker = c.worker; }}>
+      {#each ["driver", "local", ...Object.keys(workers), "crew"] as Executor[] as option (option)}
+        <option value={option}>{executorName(option, slot === "none" ? "Windows controls and text" : localModel ? (slot === "fast" ? "Holo Fast" : "Holo Medium") + " · " + localModel.key : slot === "fast" ? "Holo Fast" : "Holo Medium")}</option>
+      {/each}
     </select>
   </label>
   {#if mode !== "direct"}
@@ -348,13 +350,9 @@
       {#if !validCrew(crew)}<p>Use short, distinct names with letters, numbers, spaces, underscores or hyphens.</p>{/if}
       <Button disabled={crew.length >= 6} onclick={() => crew.push({ name: "Worker " + (crew.length + 1), kind: "local", effort: "" })}>Add Worker</Button>
     {:else if mode === "tandem"}
-      <label class="option">Executor
-        <select class="field" bind:value={worker}>
-          {#each Object.entries(workers) as [id, name]}<option value={id}>{name}</option>{/each}
-        </select>
-      </label>
+      <p>{workers[worker]} looks and clicks for each step the driver hands it.</p>
     {:else}
-      <p>Uses the On-Device target finder selected above. Each hand-off accepts up to {[1, 3, 8, 20, 50][pace]} steps.</p>
+      <p>Finds targets with “Find targets” in On-Device above. Each hand-off accepts up to {[1, 3, 8, 20, 50][pace]} steps.</p>
     {/if}
     <p class="secondary">{sharing(mode, worker, onScreen)}</p>
   {/if}
@@ -386,7 +384,8 @@
       {/each}
     </select>
   </label>
-  <label><input type="checkbox" checked={prefs.values.usrPointer} onchange={(e) => prefs.set("usrPointer", e.currentTarget.checked)} /> Show the driver pointer</label>
+  <label><input type="checkbox" checked={prefs.values.usrPointer} onchange={(e) => prefs.set("usrPointer", e.currentTarget.checked)} /> Show AI Pointer</label>
+  <p class="t-caption secondary">Before each click on the screen, a pointer named after the AI moves to the spot, in its colour, and the spot is marked in approvals. It lets your clicks through and isn't in the AI's screenshots.</p>
   {#if running}
     <Button onclick={() => void invoke("direct_stop")}>Stop</Button>
   {:else}

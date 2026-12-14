@@ -53,3 +53,7 @@ it("Go Live starts with Claude Haiku in Direct unless Settings say otherwise", (
   expect(goLiveRequest({ ...values, handsFreeMode: "hybrid" }).delegation).toMatchObject({ mode: "hybrid", pace: 2 });
   expect(goLiveRequest({ ...values, handsFreeKind: "", handsFreeModel: "" })).toMatchObject({ kind: "claude", model: "haiku" });
 });
+it("Go Live's Tandem uses the executor chosen in Settings", () => {
+  const values = { handsFreeKind: "codex", handsFreeModel: "", handsFreeMode: "tandem" as const, handsFreeWorker: "sonnet", usrPace: 2, usrStopStyle: "both", usrPointer: false, usrAllowWithoutAsking: false };
+  expect(goLiveRequest(values).delegation).toEqual({ mode: "tandem", pace: 2, worker: "sonnet" });
+});

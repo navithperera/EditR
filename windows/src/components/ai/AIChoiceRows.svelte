@@ -4,6 +4,7 @@
   // job's default.
   import { localModelPlace } from "../../lib/chat";
   import type { AIChoice, AIOptions } from "../../lib/reorganize";
+  import { modelLabel } from "../../lib/chats.svelte";
   import Button from "../Button.svelte";
 
   let {
@@ -57,9 +58,14 @@
     <label class="pick">
       <span>Model</span>
       <select class="field" value={member.model} onchange={(e) => change("model", e.currentTarget.value)}>
-        {#each ai.models as model (model.slug)}
-          <option value={model.slug}>{model.name}</option>
+        {#each ai.models.filter((m) => !m.older) as model (model.slug)}
+          <option value={model.slug}>{modelLabel(model)}</option>
         {/each}
+        {#if ai.models.some((m) => m.older)}
+          <optgroup label="More Models">
+            {#each ai.models.filter((m) => m.older) as model (model.slug)}<option value={model.slug}>{modelLabel(model)}</option>{/each}
+          </optgroup>
+        {/if}
       </select>
     </label>
   {/if}
