@@ -41,8 +41,8 @@ editr-channel = { path = "../../rust/crates/editr-channel" }
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-# Dictation: whisper.cpp, built from source with CMake (see CONTRIBUTING.md).
-whisper-rs = "0.16"
+# Dictation: Parakeet on the ONNX Runtime EditR downloads, the same version the engine's search uses.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 windows = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
@@ -50,6 +50,7 @@ windows = { version = "0.61", features = [
     "Graphics_DirectX_Direct3D11",
     "Graphics_Imaging",
     "Media_Ocr",
+    "Media_SpeechRecognition",
     "Globalization",
     "Foundation_Collections",
     "Storage_Streams",

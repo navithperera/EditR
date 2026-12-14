@@ -107,12 +107,33 @@ const EMBEDDER: &[File] = &[
     ),
 ];
 
-const WHISPER: &[File] = &[file(
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",
-    "ggml-base.bin",
-    147951465,
-    "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-)];
+/// NVIDIA's Parakeet TDT 0.6B v2 (English, CC-BY-4.0), as Ivan Stupakov's 8-bit ONNX export.
+const SPEECH: &[File] = &[
+    file(
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/109a6cdeeff6c99d6d0e487ae24cffdef58c3d84/encoder-model.int8.onnx",
+        "encoder-model.int8.onnx",
+        652184014,
+        "3e0581fda6ab843888b51e56d7ee78b6d5bc3237ec113af1f732d1d5286aa155",
+    ),
+    file(
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/109a6cdeeff6c99d6d0e487ae24cffdef58c3d84/decoder_joint-model.int8.onnx",
+        "decoder_joint-model.int8.onnx",
+        8998286,
+        "a449f49acd68979d418651dd2dcb737cc0f1bf0225e009e29ee326354edbf7d3",
+    ),
+    file(
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/109a6cdeeff6c99d6d0e487ae24cffdef58c3d84/nemo128.onnx",
+        "nemo128.onnx",
+        139764,
+        "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f",
+    ),
+    file(
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/109a6cdeeff6c99d6d0e487ae24cffdef58c3d84/vocab.txt",
+        "vocab.txt",
+        9384,
+        "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+    ),
+];
 
 include!("runtime_files.rs");
 
@@ -125,19 +146,19 @@ pub enum Asset {
     Runtime,
     /// multilingual-e5-small, for search by meaning.
     Embedder,
-    /// Whisper base, for dictation.
-    Whisper,
+    /// Parakeet, for dictation and Live.
+    Speech,
 }
 
 impl Asset {
-    pub const ALL: [Asset; 4] = [Asset::Phi, Asset::Runtime, Asset::Embedder, Asset::Whisper];
+    pub const ALL: [Asset; 4] = [Asset::Phi, Asset::Runtime, Asset::Embedder, Asset::Speech];
 
     pub fn key(self) -> &'static str {
         match self {
             Asset::Phi => "phi",
             Asset::Runtime => "runtime",
             Asset::Embedder => "embedder",
-            Asset::Whisper => "whisper",
+            Asset::Speech => "speech",
         }
     }
     pub fn from_key(key: &str) -> Option<Asset> {
@@ -148,7 +169,7 @@ impl Asset {
             Asset::Phi => "phi-4-mini",
             Asset::Runtime => "runtime",
             Asset::Embedder => "e5-small",
-            Asset::Whisper => "whisper",
+            Asset::Speech => "parakeet-tdt-0.6b-v2",
         }
     }
     pub fn files(self) -> &'static [File] {
@@ -156,7 +177,7 @@ impl Asset {
             Asset::Phi => PHI,
             Asset::Runtime => RUNTIME,
             Asset::Embedder => EMBEDDER,
-            Asset::Whisper => WHISPER,
+            Asset::Speech => SPEECH,
         }
     }
     pub fn dir(self, models: &Path) -> PathBuf {
@@ -168,7 +189,7 @@ impl Asset {
     }
     /// What else it needs: Phi-4-mini and the embedder run on the runtime.
     pub fn needs(self) -> Option<Asset> {
-        matches!(self, Asset::Phi | Asset::Embedder).then_some(Asset::Runtime)
+        matches!(self, Asset::Phi | Asset::Embedder | Asset::Speech).then_some(Asset::Runtime)
     }
     /// Whether every file arrived and was checked.
     pub fn installed(self, models: &Path) -> bool {
@@ -179,8 +200,22 @@ impl Asset {
 /// Written once every file of an asset is checked, so a start-up doesn't re-read 3 GB.
 const COMPLETE: &str = ".complete";
 
+/// Folders of models EditR no longer uses: Whisper, which Parakeet replaced for dictation.
+const RETIRED: &[&str] = &["whisper"];
+
+/// Delete what EditR downloaded before and no longer uses, to give the space back.
+pub fn forget_retired(models: &Path) {
+    for folder in RETIRED {
+        let dir = models.join(folder);
+        if dir.is_dir() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// The download's progress, for the window.
 pub fn status(models: &Path) -> Value {
+    forget_retired(models);
     let assets: Vec<Value> = Asset::ALL
         .iter()
         .map(|a| {
@@ -448,7 +483,7 @@ mod tests {
         }
         assert_eq!(Asset::from_key("phi"), Some(Asset::Phi));
         assert_eq!(Asset::Phi.needs(), Some(Asset::Runtime));
-        assert_eq!(Asset::Whisper.needs(), None);
+        assert_eq!(Asset::Speech.needs(), Some(Asset::Runtime));
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 ## 0.6.8 for Windows
 
+- **Dictation and Live use Parakeet on Windows,** NVIDIA's speech model, in English: much quicker than Whisper and more accurate, still entirely on the PC. Download it once in Settings › On-Device AI (about 660 MB); the old Whisper download is deleted.
+- **Windows speech recognition as an opt-in** in Settings › Voice › Speech to text: quicker still, but Windows sends what you say to Microsoft, so it's off unless chosen.
+- **A narrow window fits the chat on Windows.** Snapped to half the screen, the message box takes its own row and the AIs beside the chat narrow, so the Live and model buttons stay in the chat.
+- **Live hears a laptop's microphone on Windows**: its voice gate is about 4 dB gentler.
+- **AI apps' own errors are shown on Windows.** When Claude Code, Codex or Antigravity stops with an error, EditR shows what it said, and asks you to sign in again only when that's the problem.
+
 - **Another computer's memories open in their own window on Windows**, 900 × 600 and one per linked computer, as on the Mac.
 - **One memory folder works on Windows and the Mac.** Renaming a note to change only its capitals works; notes keep their line endings; a byte-order mark is read past and never written; names Windows can't store are refused on the Mac too.
 - **The title bar stays solid** in Folio, Bloom and Retro, and drags the window across its whole width.

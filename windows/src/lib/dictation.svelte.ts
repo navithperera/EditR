@@ -1,9 +1,10 @@
-// Dictation, as the Mac's Dictation: speech to text with Whisper on this PC, for a chat message
+// Dictation, as the Mac's Dictation: speech to text with Parakeet on this PC, in English, for a chat message
 // or Reorganize's instruction (src-tauri/src/dictation.rs). It listens only while switched on.
 // Speech is added after what was typed before listening started, as on the Mac.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { message } from "./bridge";
+import { prefs } from "./prefs.svelte";
 
 export type Target = "chat" | "reorganize";
 
@@ -52,7 +53,7 @@ class Dictation {
     this.issue = null;
     this.#heard.set(target, heard);
     try {
-      await invoke("dictation_start", { target });
+      await invoke("dictation_start", { target, windowsSpeech: prefs.values.windowsSpeech });
       this.listening = target;
     } catch (error) {
       this.issue = { target, text: message(error) };

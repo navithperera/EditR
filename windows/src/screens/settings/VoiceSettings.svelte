@@ -15,6 +15,17 @@
     return () => { synth.removeEventListener("voiceschanged", update); synth.cancel(); };
   });
 </script>
+<Section header="Speech to text" footer={prefs.values.windowsSpeech
+  ? "Windows speech recognition is quick, but Windows sends what you say to Microsoft to read it. It needs Online speech recognition on, in Windows Settings › Privacy & security › Speech."
+  : "Parakeet reads English on this PC, so what you say never leaves it. Download it once in Settings › On-Device AI."}>
+  <label>Read speech with
+    <select class="field" value={prefs.values.windowsSpeech ? "windows" : "parakeet"} onchange={(e) => prefs.set("windowsSpeech", e.currentTarget.value === "windows")}>
+      <option value="parakeet">Parakeet, on this PC</option>
+      <option value="windows">Windows speech recognition, sent to Microsoft</option>
+    </select>
+  </label>
+</Section>
+
 <Section header="Listen" footer={prefs.values.liveTalkKey === "rightAlt"
   ? "Live hears you only while the key is down, and sends what you said when you let go. Pressing it stops a reply being read. In some apps a tap of Alt opens the menu bar, and on keyboards with AltGr it types letters: Right Ctrl avoids both."
   : prefs.values.liveTalkKey
@@ -42,7 +53,7 @@
   {/if}
 </Section>
 
-<Section header="Live replies" footer="Download Dictation in On-Device AI for offline transcription: what you say stays on this PC. Computer Use reports, “Stopped.” and “Paused.” are shown, not read aloud.">
+<Section header="Live replies" footer="Computer Use reports, “Stopped.” and “Paused.” are shown, not read aloud.">
   <label>Voice
     <select class="field" value={prefs.values.liveVoice} onchange={(e) => prefs.set("liveVoice", e.currentTarget.value)}>
       <option value="">Silent</option>

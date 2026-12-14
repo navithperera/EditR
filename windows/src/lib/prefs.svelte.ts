@@ -41,6 +41,9 @@ export const defaults = {
   micSensitivity: 0.5,
   /** Seconds of quiet before Live sends, 0.5 to 3. */
   livePause: 1.1,
+  /** Dictation and Live with Windows speech recognition, which sends audio to Microsoft, instead
+   * of Parakeet on this PC. Off unless the owner chooses it in Settings › Voice. */
+  windowsSpeech: false,
   ...migrate({}),
   studioStartup: "",
   studioSetup: false,

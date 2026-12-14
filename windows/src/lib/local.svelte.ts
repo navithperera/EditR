@@ -9,7 +9,7 @@ import { message } from "./bridge";
 import { prefs } from "./prefs.svelte";
 import type { AIChoice, AIOptions } from "./reorganize";
 
-export type AssetKey = "phi" | "runtime" | "embedder" | "whisper";
+export type AssetKey = "phi" | "runtime" | "embedder" | "speech";
 
 export interface LocalAsset {
   key: AssetKey;

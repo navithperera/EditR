@@ -217,13 +217,14 @@ The Mac uses Apple Intelligence (Foundation Models, on device) for: filing memor
 
 ## 16. Dictation
 
-The Mac uses Apple's Speech framework, on device where the language allows. **Decided (3 Dec 2026): option 2**, Whisper on this PC. The options were:
+The Mac uses Apple's Speech framework, on device where the language allows. **Decided (3 Dec 2026): option 2**, Whisper on this PC; **changed (15 Dec 2026)** to Parakeet on this PC, English only, with option 3 as an opt-in. The options were:
 
 1. **Windows voice typing** (Win+H): the microphone button opens it in the message field. No code to maintain and all languages Windows supports, but it uses Microsoft's online recognition on most PCs.
 2. **Whisper on this PC** (`whisper.cpp`): fully offline, base model about 150 MB, small about 470 MB.
 3. **Windows.Media.SpeechRecognition**: free-form dictation needs Windows' online speech setting.
 
-- [~] `whisper.cpp` (built in through `whisper-rs`) with the base model (148 MB) downloaded once with your OK, fully offline, in Windows' display language when Whisper knows it. What has been heard is read again every second and a half, so text fills in as you speak; dictation longer than 25 seconds is read in parts. *Building needs CMake and LLVM's libclang (CONTRIBUTING).*
+- [~] NVIDIA's Parakeet TDT 0.6B v2 (English), its 8-bit ONNX export (about 660 MB) downloaded once with your OK and run on the processor with the ONNX Runtime EditR already downloads, fully offline. About 0.3 seconds to read 5 seconds of speech on a 12th-gen Core i7. What has been heard is read again every second, so text fills in as you speak; dictation longer than 25 seconds is read in parts. The old Whisper download is deleted.
+- [~] **Settings › Voice › Speech to text**: Windows speech recognition instead, quick and streaming, labelled as sent to Microsoft; it needs Windows' Online speech recognition on and says so when it's off.
 - [~] Microphone button in chats and **Speak** in Reorganize; microphone used only while dictating (WASAPI, converted by Windows to 16 kHz mono), stopped after five minutes, when the chat or sheet closes, or when Reorganize starts. **≠** whichever option, not Apple's recogniser.
 
 ## 17. Connected AIs

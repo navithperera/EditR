@@ -1,7 +1,7 @@
 //! Dictation, the Windows side of the Mac's `Dictation.swift`: speech to text for chat messages
-//! and Reorganize's instruction. It listens only while switched on, and recognises on this PC with
-//! Whisper (whisper.cpp and the base model, downloaded once in Settings › On-Device AI), so what
-//! you say never leaves it. Windows converts the microphone to Whisper's 16 kHz mono; what has been
+//! and Reorganize's instruction, in English. It listens only while switched on, and recognises on
+//! this PC with Parakeet (`parakeet.rs`, downloaded once in Settings › On-Device AI), so what you
+//! say never leaves it. Windows converts the microphone to Parakeet's 16 kHz mono; what has been
 //! heard is read again every second, so the text fills in as you speak, as on the Mac.
 //! The window hears `dictation` with `{target, text, listening, issue, talking}`, and
 //! `dictation-level` with `{target, level}` about ten times a second while listening, for the
@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
-/// Whisper reads 16,000 samples a second.
-const RATE: usize = 16_000;
-/// Whisper hears at most 30 seconds at once; longer dictation is read in parts this long.
+/// Parakeet hears 16,000 samples a second.
+pub const RATE: usize = 16_000;
+/// Longer dictation is read in parts this long, so each read stays quick.
 const PART: usize = 25 * RATE;
 /// How often what has been heard is read again, while the owner speaks.
 const EVERY: Duration = Duration::from_millis(1000);
@@ -66,21 +66,26 @@ impl Default for Listen {
 
 /// Start listening for `target` ("chat" or "reorganize"); a session for another target stops.
 /// Live targets ("live-…") end when the owner pauses, or lets go of the talk key, as `listen` says.
+/// `windows_speech` uses Windows speech recognition instead of Parakeet, as Settings › Voice says.
 #[tauri::command]
 pub fn dictation_start(
     handle: AppHandle,
     dictation: State<'_, Dictation>,
     target: String,
     listen: Option<Listen>,
+    windows_speech: Option<bool>,
 ) -> Result<(), String> {
+    let windows_speech = windows_speech.unwrap_or(false);
     let live = target
         .starts_with("live-")
         .then(|| listen.unwrap_or_default());
-    let model = crate::local::download::Asset::Whisper.dir(&crate::local::models_dir());
-    if !crate::local::download::Asset::Whisper.installed(&crate::local::models_dir()) {
-        return Err(
-            "Download Dictation in Settings › On-Device AI first. It's about 150 MB.".into(),
-        );
+    use crate::local::download::Asset;
+    let models = crate::local::models_dir();
+    crate::local::download::forget_retired(&models);
+    let (model, runtime) = (Asset::Speech.dir(&models), Asset::Runtime.dir(&models));
+    if !windows_speech && (!Asset::Speech.installed(&models) || !Asset::Runtime.installed(&models))
+    {
+        return Err("Download Dictation in Settings › On-Device AI first.".into());
     }
     let stop = Arc::new(AtomicBool::new(false));
     if let Some((_, old)) = dictation
@@ -99,16 +104,17 @@ pub fn dictation_start(
             );
         };
         say("", true, "", false);
-        let (text, issue) = match self::listen(
-            &model.join("ggml-base.bin"),
-            &stop,
-            live,
-            &|text| say(text, true, "", false),
-            &|| say("", true, "", true),
-            &|level| {
-                let _ = handle.emit("dictation-level", json!({"target": target, "level": level}));
-            },
-        ) {
+        let meter = |level: f32| {
+            let _ = handle.emit("dictation-level", json!({"target": target, "level": level}));
+        };
+        let heard = |text: &str| say(text, true, "", false);
+        let talking = || say("", true, "", true);
+        let result = if windows_speech {
+            listen_windows(&stop, live, &heard, &talking, &meter)
+        } else {
+            self::listen(&model, &runtime, &stop, live, &heard, &talking, &meter)
+        };
+        let (text, issue) = match result {
             Ok(text) => (text, String::new()),
             Err((text, issue)) => (text, issue),
         };
@@ -140,6 +146,7 @@ pub fn dictation_stop(dictation: State<'_, Dictation>, target: Option<String>) {
 /// that stretch is read. `talking` is told when the talk key goes down.
 fn listen(
     model: &std::path::Path,
+    runtime: &std::path::Path,
     stop: &Arc<AtomicBool>,
     live: Option<Listen>,
     heard: &dyn Fn(&str),
@@ -147,7 +154,13 @@ fn listen(
     meter: &dyn Fn(f32),
 ) -> Result<String, (String, String)> {
     let failed = |e: String| (String::new(), e);
-    let reader = Reader::shared(model).map_err(failed)?;
+    let reader = crate::parakeet::shared(model, runtime).map_err(failed)?;
+    let read = |samples: &[f32]| {
+        reader
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read(samples)
+    };
     let audio = Arc::new(Mutex::new(Vec::<f32>::new()));
     let microphone = {
         let (audio, stop) = (audio.clone(), stop.clone());
@@ -241,13 +254,12 @@ fn listen(
         let samples = audio.lock().unwrap().clone();
         // Finish each full part, then read the one being spoken.
         while samples.len() >= text.start + PART {
-            let part = reader.read(&samples[text.start..text.start + PART], false);
+            let part = read(&samples[text.start..text.start + PART]);
             text.finish(&part.map_err(|e| (text.current(), e))?, PART);
         }
         let now = &samples[text.start.min(samples.len())..];
         if now.len() >= RATE / 2 {
-            // While the owner speaks, a quick read; the last one, in full.
-            let part = reader.read(now, !ended).map_err(|e| (text.current(), e))?;
+            let part = read(now).map_err(|e| (text.current(), e))?;
             text.live = part;
         }
         heard(&text.current());
@@ -554,110 +566,6 @@ fn joined(a: &str, b: &str) -> String {
     }
 }
 
-/// Whisper's segments as plain text, without its notes about sounds: "[BLANK_AUDIO]",
-/// "(wind blowing)", "[Music]", "*laughs*".
-fn plain(segments: &[String]) -> String {
-    let mut text = String::new();
-    for segment in segments {
-        let s = segment.trim();
-        let note = |open: char, close: char| s.starts_with(open) && s.ends_with(close);
-        if s.is_empty() || note('[', ']') || note('(', ')') || note('*', '*') {
-            continue;
-        }
-        text = joined(&text, s);
-    }
-    text
-}
-
-/// whisper.cpp with the model loaded, in the language Windows is set to when Whisper knows it.
-struct Reader {
-    context: whisper_rs::WhisperContext,
-    language: Option<String>,
-}
-
-impl Reader {
-    /// The reader, loaded once and kept: Live listens again after every reply, and loading the
-    /// model each time made the start of each turn slow.
-    fn shared(model: &std::path::Path) -> Result<Arc<Reader>, String> {
-        static KEPT: Mutex<Option<(std::path::PathBuf, Arc<Reader>)>> = Mutex::new(None);
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((path, reader)) = kept.as_ref()
-            && path == model
-        {
-            return Ok(reader.clone());
-        }
-        let reader = Arc::new(Reader::load(model)?);
-        *kept = Some((model.to_path_buf(), reader.clone()));
-        Ok(reader)
-    }
-
-    fn load(model: &std::path::Path) -> Result<Reader, String> {
-        static QUIET: std::sync::Once = std::sync::Once::new();
-        // Keep whisper.cpp's progress notes off the console.
-        QUIET.call_once(whisper_rs::install_logging_hooks);
-        let context = whisper_rs::WhisperContext::new_with_params(
-            model,
-            whisper_rs::WhisperContextParameters::default(),
-        )
-        .map_err(|e| format!("The dictation model couldn't load: {e}"))?;
-        let language = windows_language().filter(|l| whisper_rs::get_lang_id(l).is_some());
-        Ok(Reader { context, language })
-    }
-
-    /// Read `samples`. A `quick` read, for the text that fills in while the owner speaks, has
-    /// Whisper look at only as much audio as there is, not its full 30 seconds, and skips its
-    /// retries: several times faster, a little less exact.
-    fn read(&self, samples: &[f32], quick: bool) -> Result<String, String> {
-        let mut state = self.context.create_state().map_err(|e| e.to_string())?;
-        let mut params =
-            whisper_rs::FullParams::new(whisper_rs::SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some(self.language.as_deref().unwrap_or("auto")));
-        params.set_n_threads(
-            std::thread::available_parallelism()
-                .map(|n| n.get().min(8) as i32)
-                .unwrap_or(4),
-        );
-        params.set_no_context(true);
-        if quick {
-            // Whisper's encoder covers 30 seconds in 1,500 steps; two seconds to spare.
-            let seconds = samples.len() / RATE + 2;
-            params.set_audio_ctx((seconds * 50).clamp(256, 1500) as i32);
-            params.set_temperature_inc(0.0);
-        }
-        params.set_no_timestamps(true);
-        params.set_suppress_blank(true);
-        params.set_suppress_nst(true);
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-        state
-            .full(params, samples)
-            .map_err(|e| format!("Dictation couldn't read what was said: {e}"))?;
-        let segments: Vec<String> = (0..state.full_n_segments())
-            .filter_map(|i| state.get_segment(i))
-            .filter_map(|s| s.to_str_lossy().ok().map(|t| t.into_owned()))
-            .collect();
-        Ok(plain(&segments))
-    }
-}
-
-/// The two-letter code of Windows' display language, such as "en" or "pt".
-fn windows_language() -> Option<String> {
-    #[cfg(windows)]
-    unsafe {
-        let mut name = [0u16; 85];
-        let n = windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name);
-        if n <= 1 {
-            return None;
-        }
-        let name = String::from_utf16_lossy(&name[..n as usize - 1]);
-        name.split('-').next().map(|l| l.to_lowercase())
-    }
-    #[cfg(not(windows))]
-    None
-}
-
 /// Record the default microphone into `audio` as 16 kHz mono until `stop`.
 #[cfg(windows)]
 fn capture(audio: &Mutex<Vec<f32>>, stop: &AtomicBool) -> Result<(), String> {
@@ -738,51 +646,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notes_about_sounds_are_left_out() {
-        let segments = [
-            " [BLANK_AUDIO]",
-            " Remember that Priya's",
-            "(wind blowing)",
-            " birthday is in May.",
-            "*laughs*",
-        ]
-        .map(String::from);
-        assert_eq!(
-            plain(&segments),
-            "Remember that Priya's birthday is in May."
-        );
-        assert_eq!(plain(&[" [Music]".into()]), "");
-    }
-
-    /// Whisper on a spoken WAV file (16 kHz, 16-bit, mono), made with Windows' own speech:
-    /// `EDITR_TEST_WAV=… cargo test --lib heard_speech -- --ignored`. Needs the Whisper download.
-    #[test]
-    #[ignore]
-    fn heard_speech_is_read() {
-        let wav = std::fs::read(std::env::var("EDITR_TEST_WAV").unwrap()).unwrap();
-        let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
-        let samples: Vec<f32> = wav[data..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&b| f32::from(i16::from_le_bytes(b)) / 32768.0)
-            .collect();
-        let model = crate::local::download::Asset::Whisper
-            .dir(&crate::local::models_dir())
-            .join("ggml-base.bin");
-        let reader = Reader::load(&model).unwrap();
-        let started = Instant::now();
-        let text = reader.read(&samples, false).unwrap();
-        eprintln!(
-            "{:.1} s of speech read in {:?}: {text}",
-            samples.len() as f32 / RATE as f32,
-            started.elapsed()
-        );
-        let lower = text.to_lowercase();
-        assert!(lower.contains("may") && lower.contains("tea"), "{text}");
-    }
-
-    #[test]
     fn long_dictation_is_read_in_parts() {
         let mut text = Transcript {
             live: "First part".into(),
@@ -795,4 +658,213 @@ mod tests {
         text.live = "and more".into();
         assert_eq!(text.current(), "First part, finished. and more");
     }
+}
+
+/// Windows speech recognition, the opt-in alternative to Parakeet in Settings › Voice: fast and
+/// streaming, but Windows sends the audio to Microsoft, and only works with Settings › Privacy &
+/// security › Speech › Online speech recognition on. It reads English; Live ends at the owner's
+/// pause, or when the talk key is let go. The microphone is still captured alongside, only for
+/// the level meter.
+#[cfg(windows)]
+fn listen_windows(
+    stop: &Arc<AtomicBool>,
+    live: Option<Listen>,
+    heard: &dyn Fn(&str),
+    talking: &dyn Fn(),
+    meter: &dyn Fn(f32),
+) -> Result<String, (String, String)> {
+    use windows::Foundation::TypedEventHandler;
+    use windows::Media::SpeechRecognition::*;
+    use windows::core::HSTRING;
+    /// Windows' code for "Online speech recognition is off".
+    const PRIVACY: i32 = 0x8004_5509_u32 as i32;
+    let explain = |e: windows::core::Error| {
+        if e.code().0 == PRIVACY {
+            "Windows speech recognition needs Online speech recognition on, in Windows Settings › Privacy & security › Speech. Or choose Parakeet in Settings › Voice, which stays on this PC.".to_owned()
+        } else {
+            format!("Windows speech recognition couldn't start: {}", e.message())
+        }
+    };
+    #[derive(Default)]
+    struct Heard {
+        done: String,
+        guess: String,
+        finished: bool,
+        issue: Option<String>,
+    }
+    // Windows' speech objects need COM on this thread.
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        );
+    }
+    let state = Arc::new(Mutex::new(Heard::default()));
+    let (key, one_turn) = (live.as_ref().and_then(|l| talk_key(&l.key)), live.is_some());
+    let recognizer = (|| -> windows::core::Result<SpeechRecognizer> {
+        let english = windows::Globalization::Language::CreateLanguage(&HSTRING::from("en-US"))?;
+        let recognizer = SpeechRecognizer::Create(&english).or_else(|_| SpeechRecognizer::new())?;
+        if let Some(listen) = &live {
+            let pause = Duration::from_secs_f64(listen.pause.clamp(0.5, 3.));
+            recognizer.Timeouts()?.SetEndSilenceTimeout(pause.into())?;
+        }
+        let compiled = recognizer.CompileConstraintsAsync()?.get()?;
+        if compiled.Status()? != SpeechRecognitionResultStatus::Success {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                format!("{:?}", compiled.Status()?),
+            ));
+        }
+        let guesses = state.clone();
+        recognizer.HypothesisGenerated(&TypedEventHandler::new(
+            move |_, args: windows::core::Ref<SpeechRecognitionHypothesisGeneratedEventArgs>| {
+                let text = args.ok()?.Hypothesis()?.Text()?.to_string();
+                guesses.lock().unwrap().guess = text;
+                Ok(())
+            },
+        ))?;
+        let session = recognizer.ContinuousRecognitionSession()?;
+        let results = state.clone();
+        session.ResultGenerated(
+            &TypedEventHandler::new(
+                move |_,
+                      args: windows::core::Ref<
+                    SpeechContinuousRecognitionResultGeneratedEventArgs,
+                >| {
+                    let result = args.ok()?.Result()?;
+                    let text = result.Text()?.to_string();
+                    let mut heard = results.lock().unwrap();
+                    heard.guess.clear();
+                    if !text.trim().is_empty() {
+                        heard.done = joined(&heard.done, &text);
+                        if one_turn {
+                            heard.finished = true;
+                        }
+                    }
+                    Ok(())
+                },
+            ),
+        )?;
+        let ends = state.clone();
+        session.Completed(&TypedEventHandler::new(
+            move |_, args: windows::core::Ref<SpeechContinuousRecognitionCompletedEventArgs>| {
+                let status = args.ok()?.Status()?;
+                let mut heard = ends.lock().unwrap();
+                heard.finished = true;
+                if status != SpeechRecognitionResultStatus::Success
+                    && status != SpeechRecognitionResultStatus::UserCanceled
+                    && status != SpeechRecognitionResultStatus::TimeoutExceeded
+                {
+                    heard.issue = Some(
+                        if status == SpeechRecognitionResultStatus::MicrophoneUnavailable {
+                            "No microphone was found. Connect one, then try again.".to_owned()
+                        } else {
+                            format!("Windows speech recognition stopped: {status:?}")
+                        },
+                    );
+                }
+                Ok(())
+            },
+        ))?;
+        Ok(recognizer)
+    })()
+    .map_err(|e| (String::new(), explain(e)))?;
+    let session = recognizer
+        .ContinuousRecognitionSession()
+        .map_err(|e| (String::new(), explain(e)))?;
+
+    // The microphone's level, for the meter, from EditR's own capture.
+    let audio = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let microphone = {
+        let (audio, stop) = (audio.clone(), stop.clone());
+        std::thread::spawn(move || capture(&audio, &stop))
+    };
+    struct StopOnDrop(Arc<AtomicBool>);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst)
+        }
+    }
+    let _cleanup = StopOnDrop(stop.clone());
+    let started = Instant::now();
+    // Push to talk starts recognition when the key goes down; otherwise now.
+    let mut running = false;
+    if key.is_none() {
+        session
+            .StartAsync()
+            .and_then(|a| a.get())
+            .map_err(|e| (String::new(), explain(e)))?;
+        running = true;
+    }
+    let mut shown = String::new();
+    let mut held = false;
+    loop {
+        std::thread::sleep(Duration::from_millis(100));
+        {
+            let mut audio = audio.lock().unwrap();
+            let len = audio.len();
+            meter(level(&audio[len.saturating_sub(RATE / 10)..]));
+            // Only the last moment is needed for the meter.
+            if len > RATE {
+                audio.drain(..len - RATE / 10);
+            }
+        }
+        if let Some(key) = key {
+            let down = key_down(key);
+            if down && !held {
+                held = true;
+                talking();
+                session
+                    .StartAsync()
+                    .and_then(|a| a.get())
+                    .map_err(|e| (String::new(), explain(e)))?;
+                running = true;
+            } else if !down && held {
+                break;
+            }
+        }
+        let (now, finished) = {
+            let heard = state.lock().unwrap();
+            (joined(&heard.done, &heard.guess), heard.finished)
+        };
+        if now != shown {
+            heard(&now);
+            shown = now;
+        }
+        if finished
+            || stop.load(Ordering::SeqCst)
+            || started.elapsed() >= LONGEST
+            || microphone.is_finished()
+        {
+            break;
+        }
+    }
+    if running {
+        // Stopping lets Windows finish what it was reading.
+        let _ = session.StopAsync().and_then(|a| a.get());
+    }
+    stop.store(true, Ordering::SeqCst);
+    let heard = state.lock().unwrap();
+    let text = joined(&heard.done, &heard.guess);
+    if let Some(issue) = &heard.issue {
+        return Err((text, issue.clone()));
+    }
+    if let Ok(Err(issue)) = microphone.join() {
+        return Err((text, issue));
+    }
+    Ok(text)
+}
+
+#[cfg(not(windows))]
+fn listen_windows(
+    _: &Arc<AtomicBool>,
+    _: Option<Listen>,
+    _: &dyn Fn(&str),
+    _: &dyn Fn(),
+    _: &dyn Fn(f32),
+) -> Result<String, (String, String)> {
+    Err((
+        String::new(),
+        "Windows speech recognition needs Windows.".into(),
+    ))
 }

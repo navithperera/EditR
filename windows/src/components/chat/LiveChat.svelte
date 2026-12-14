@@ -46,7 +46,7 @@
     listening = true;
     timeout = setTimeout(() => { if (active === target && (waiting || listening)) { mute(); issue = "Live timed out."; } }, 120000);
     try {
-      await invoke("dictation_start", { target, listen: listenOptions(prefs.values) });
+      await invoke("dictation_start", { target, listen: listenOptions(prefs.values), windowsSpeech: prefs.values.windowsSpeech });
       if (target !== active) void invoke("dictation_stop", { target });
     } catch (error) {
       if (target === active) { mute(); issue = message(error); }

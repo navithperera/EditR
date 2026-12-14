@@ -11,6 +11,8 @@ pub mod engine;
 mod fonts;
 mod frame;
 pub mod local;
+#[cfg(windows)]
+mod parakeet;
 mod settings;
 
 use companion::{Companion, Context, Notice};

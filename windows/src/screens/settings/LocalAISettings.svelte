@@ -24,9 +24,9 @@
       detail: "A small language model (multilingual-e5-small) that lets search find memories that use other words.",
     },
     {
-      key: "whisper",
+      key: "speech",
       title: "Dictation",
-      detail: "Whisper, for speaking instead of typing in chats and Reorganize with AI.",
+      detail: "Parakeet by NVIDIA, for speaking in English instead of typing in chats, Live and Reorganize with AI. Runs on the processor.",
     },
   ];
 

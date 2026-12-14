@@ -58,7 +58,7 @@
     const id = "live-" + crypto.randomUUID();
     target = id;
     partial = "";
-    invoke("dictation_start", { target: id, listen: listenOptions(prefs.values) }).catch((error) => {
+    invoke("dictation_start", { target: id, listen: listenOptions(prefs.values), windowsSpeech: prefs.values.windowsSpeech }).catch((error) => {
       if (target !== id) return;
       target = "";
       muted = true;
