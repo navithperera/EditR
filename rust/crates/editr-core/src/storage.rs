@@ -948,6 +948,8 @@ impl Store {
     }
     pub fn git(&self, args: &[&str]) -> Result<std::process::Output> {
         let repo = self.data()?.join("shadow.git");
+        #[cfg(windows)]
+        repair_branch(&repo);
         let mut c = platform::command(platform::git_program());
         c.env_remove("GIT_INDEX_FILE")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -1029,5 +1031,103 @@ impl Store {
             "Invalid revision"
         );
         Ok(self.git(&["show", &format!("{rev}:{path}")])?.stdout)
+    }
+}
+
+/// Put history back on its newest entry when a crash wiped the branch file, as a blue screen in
+/// the middle of a commit can leave it: full of zeros or cut short, so every Git command fails
+/// with "your current branch appears to be broken". The newest entry Git's own log names that
+/// still exists in the history is used, and the broken file is kept beside the history as
+/// `<branch>.broken-after-crash`. Windows only: the Mac's history is left as it was.
+#[cfg(windows)]
+fn repair_branch(repo: &Path) -> Option<String> {
+    let valid = |id: &str| {
+        id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) && id.bytes().any(|b| b != b'0')
+    };
+    let head = fs::read_to_string(repo.join("HEAD")).ok()?;
+    let branch = head.trim().strip_prefix("ref: ")?.to_owned();
+    if !branch.starts_with("refs/heads/") || branch.contains("..") {
+        return None;
+    }
+    let file = repo.join(&branch);
+    // A missing file is a branch kept in packed-refs, or a history with no entries yet.
+    let bytes = fs::read(&file).ok()?;
+    if valid(String::from_utf8_lossy(&bytes).trim()) {
+        return None;
+    }
+    let exists = |id: &str| {
+        platform::command(platform::git_program())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", platform::NULL_DEVICE)
+            .arg("--git-dir")
+            .arg(repo)
+            .args(["cat-file", "-e", &format!("{id}^{{commit}}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let newest = [repo.join("logs").join(&branch), repo.join("logs/HEAD")]
+        .iter()
+        .filter_map(|log| fs::read_to_string(log).ok())
+        .find_map(|log| {
+            log.lines()
+                .rev()
+                .filter_map(|line| line.split(' ').nth(1))
+                .find(|id| valid(id) && exists(id))
+                .map(str::to_owned)
+        })?;
+    let name = branch.rsplit('/').next().unwrap_or("branch");
+    fs::write(repo.join(format!("{name}.broken-after-crash")), &bytes).ok()?;
+    atomic(&file, format!("{newest}\n").as_bytes(), 0o644).ok()?;
+    Some(newest)
+}
+
+#[cfg(all(test, windows))]
+mod repair_tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = platform::command(platform::git_program())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", platform::NULL_DEVICE)
+            .current_dir(dir)
+            .args(["-c", "user.name=EditR", "-c", "user.email=editr@localhost"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    #[test]
+    fn a_branch_wiped_by_a_crash_goes_back_to_its_newest_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        git(d, &["init", "--quiet", "--initial-branch=master"]);
+        for text in ["one", "two"] {
+            fs::write(d.join("note.md"), text).unwrap();
+            git(d, &["add", "note.md"]);
+            git(d, &["commit", "--quiet", "-m", text]);
+        }
+        let newest = git(d, &["rev-parse", "HEAD"]);
+        let repo = d.join(".git");
+        let file = repo.join("refs/heads/master");
+        // Healthy history is left alone.
+        assert_eq!(repair_branch(&repo), None);
+        // A blue screen left the branch file full of zeros.
+        fs::write(&file, [0u8; 41]).unwrap();
+        assert_eq!(repair_branch(&repo), Some(newest.clone()));
+        assert_eq!(git(d, &["rev-parse", "HEAD"]), newest);
+        assert_eq!(
+            fs::read(repo.join("master.broken-after-crash")).unwrap(),
+            [0u8; 41]
+        );
+        // Cut short, it's repaired the same way.
+        fs::write(&file, &newest.as_bytes()[..12]).unwrap();
+        assert_eq!(repair_branch(&repo), Some(newest.clone()));
+        assert_eq!(git(d, &["rev-list", "--count", "HEAD"]), "2");
     }
 }

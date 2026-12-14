@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **History mends itself after a crash on Windows.** When a blue screen or power cut wipes the file that marks history's newest entry, EditR puts it back on the newest entry still there when it next starts, instead of stopping with "your current branch appears to be broken". The damaged file is kept beside the history.
+
 ## 0.6.8 for Windows
 
 - **Dictation and Live use Parakeet on Windows,** NVIDIA's speech model, in English: much quicker than Whisper and more accurate, still entirely on the PC. Download it once in Settings › On-Device AI (about 660 MB); the old Whisper download is deleted.
