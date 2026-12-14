@@ -5,6 +5,20 @@
   import type { IconName } from "../lib/icons";
   import type { Area } from "../lib/types";
   import { prefs } from "../lib/prefs.svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import { goLiveRequest } from "../lib/computer";
+  import { message } from "../lib/bridge";
+
+  // Go Live, hands-free: Computer Use with Live voice, as on the Mac. EditR steps aside.
+  async function goLive() {
+    brain.status = "";
+    try {
+      await invoke("golive_start", { start: goLiveRequest(prefs.values) });
+      await chats.refresh();
+    } catch (error) {
+      brain.status = message(error);
+    }
+  }
   import Activity from "../components/Activity.svelte";
   import Menu, { type MenuItem } from "../components/Menu.svelte";
   import PixelReader from "../components/PixelReader.svelte";
@@ -162,7 +176,7 @@
     <div class="row actions">
       <Button icon="compose" onclick={() => (brain.sheet = "newNote")}>New Note</Button>
       <Button icon="chat" onclick={() => brain.go("chat")}>Start a Chat</Button>
-      <Button icon="mic" onclick={async () => { await chats.open(); chats.openVoice = true; brain.go("chat"); }}>Go Live</Button>
+      <Button icon="mic" onclick={goLive} title="Talk to an AI that uses your PC. EditR steps aside; say “end live” to come back.">Go Live</Button>
     </div>
 
     {#if brain.status}

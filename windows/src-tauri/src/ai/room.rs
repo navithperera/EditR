@@ -1046,6 +1046,12 @@ impl Room {
     /// A council message: the owner's question or the council's answer. It never prompts the AIs
     /// in the room to reply. Returns the post's number.
     pub fn council_post(&self, sender: &str, message: &str, owner: bool) -> Option<u64> {
+        self.record(sender, message, owner, false)
+    }
+
+    /// A message kept in the chat's history without prompting the AIs in the room: Go Live's
+    /// spoken requests and its driver's reports. Returns the post's number.
+    pub fn record(&self, sender: &str, message: &str, owner: bool, spoken: bool) -> Option<u64> {
         if !self.state.lock().unwrap().live {
             return None;
         }
@@ -1062,7 +1068,7 @@ impl Room {
         } else {
             (sender, PostKind::Ai)
         };
-        self.append(sender, &text, kind, true, false);
+        self.append(sender, &text, kind, true, spoken);
         Some(self.state.lock().unwrap().sequence)
     }
 

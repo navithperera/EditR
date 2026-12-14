@@ -1,6 +1,7 @@
 //! A single foreground turn. The pipe handler never runs input or waits for approval.
 mod background;
 pub(crate) mod delegate;
+pub(crate) mod live;
 use super::{
     apps,
     capture::{self, Target},
@@ -36,6 +37,11 @@ pub(crate) struct Direct {
     grant: Mutex<Option<(String, Target, bool)>>,
     /// Whole-screen grants for one chat: app executable → what the owner allowed.
     grants: Mutex<(String, HashMap<String, Level>)>,
+    /// The app window in front at the last whole-screen screenshot, given the focus back after
+    /// the owner clicks the bubble.
+    last_front: std::sync::atomic::AtomicIsize,
+    /// Go Live, hands-free: on while its session lasts.
+    live: Mutex<Option<live::Live>>,
 }
 impl Direct {
     pub(crate) fn stamp(&self) -> String {
@@ -146,10 +152,14 @@ struct Run {
     hold: AtomicBool,
     paused: AtomicBool,
     approval_window: std::sync::atomic::AtomicIsize,
+    /// The bubble's window: the owner's clicks there aren't a takeover.
+    bubble: std::sync::atomic::AtomicIsize,
     baseline: AtomicU32,
     view: Mutex<Value>,
     answer: Mutex<Option<(String, oneshot::Sender<String>)>>,
     log: Log,
+    /// What the owner said while the turn ran, for the driver at its next step.
+    steer: Mutex<Vec<String>>,
 }
 impl Run {
     fn new(path: &Path, driver: &str, style: &str, pointer: bool) -> Self {
@@ -159,12 +169,14 @@ impl Run {
             hold: false.into(),
             paused: true.into(),
             approval_window: 0.into(),
+            bubble: 0.into(),
             baseline: 0.into(),
             view: Mutex::new(
                 json!({"driver":driver,"style":style,"pointer":pointer,"acting":"Notepad","step":format!("Starting {driver}…")}),
             ),
             answer: Mutex::default(),
             log: Log::new(path),
+            steer: Mutex::default(),
         }
     }
     fn step(&self, text: &str) {
@@ -173,10 +185,17 @@ impl Run {
         v["approval"] = Value::Null;
     }
     async fn checkpoint(&self) -> ResultOf<()> {
+        if !self.hold.load(SeqCst) {
+            return self.ready();
+        }
+        // While paused the PC is the owner's: using it isn't a takeover.
         while self.hold.load(SeqCst) {
-            self.ready()?;
+            if self.stopped.load(SeqCst) {
+                return Err(CANCEL);
+            }
             tokio::time::sleep(Duration::from_millis(80)).await;
         }
+        self.baseline.store(guard::last_input()?, SeqCst);
         self.ready()
     }
     fn decide(&self, id: &str, choice: String) -> bool {
@@ -204,11 +223,27 @@ impl Run {
         let approval = self.approval_window.load(SeqCst);
         if (approval != 0 && unsafe { GetForegroundWindow() }.0 as isize != approval)
             || self.stopped.load(SeqCst)
-            || (!self.paused.load(SeqCst) && guard::last_input()? != self.baseline.load(SeqCst))
         {
             return Err(CANCEL);
         }
+        if !self.paused.load(SeqCst) {
+            let now = guard::last_input()?;
+            if now != self.baseline.load(SeqCst) {
+                // Using the bubble (Mute, an option, Stop) isn't taking over the screen.
+                if !self.on_bubble() {
+                    return Err(CANCEL);
+                }
+                self.baseline.store(now, SeqCst);
+            }
+        }
         Ok(())
+    }
+    fn on_bubble(&self) -> bool {
+        let bubble = self.bubble.load(SeqCst);
+        let mut p = windows::Win32::Foundation::POINT::default();
+        bubble != 0
+            && unsafe { GetCursorPos(&mut p) }.is_ok()
+            && unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) }.0 as isize == bubble
     }
 }
 
@@ -333,16 +368,31 @@ pub(crate) fn direct_status(window: WebviewWindow, d: State<'_, Direct>) -> Valu
     if window.label() != "direct" {
         return Value::Null;
     }
-    d.active
+    let mut status = d
+        .active
         .lock()
         .unwrap()
         .as_ref()
         .map(|r| {
             let mut status = r.view.lock().unwrap().clone();
             status["held"] = json!(r.hold.load(SeqCst));
+            status["running"] = json!(true);
             status
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(l) = d.live.lock().unwrap().as_ref() {
+        l.describe(&mut status);
+    }
+    status
+}
+/// After a click in the bubble, gives the keyboard back to the app the AI was working in.
+#[tauri::command]
+pub(crate) fn direct_release(window: WebviewWindow, d: State<'_, Direct>) {
+    let Ok(h) = window.hwnd() else { return };
+    let front = d.last_front.load(SeqCst);
+    if window.label() == "direct" && front != 0 && guard::front() == h.0 as isize {
+        let _ = guard::refocus(front);
+    }
 }
 #[tauri::command]
 pub(crate) fn direct_stop(d: State<'_, Direct>) {
@@ -354,13 +404,18 @@ pub(crate) fn direct_answer(
     d: State<'_, Direct>,
     id: String,
     choice: String,
-) {
+    spoken: Option<bool>,
+) -> bool {
     if window.label() != "direct" || !matches!(choice.as_str(), "once" | "chat" | "deny") {
-        return;
+        return false;
     }
-    if let Some(r) = d.active.lock().unwrap().as_ref() {
-        r.decide(&id, choice);
+    let Some(r) = d.active.lock().unwrap().clone() else {
+        return false;
+    };
+    if spoken == Some(true) && !voice_may_answer(&r.view.lock().unwrap()["approval"], &choice) {
+        return false;
     }
+    r.decide(&id, choice)
 }
 
 struct Session<'a> {
@@ -406,8 +461,13 @@ impl Session<'_> {
         } else {
             "Checking Notepad…"
         });
+        let height = if self.direct.live.lock().unwrap().is_some() {
+            196.
+        } else {
+            64.
+        };
         self.bubble
-            .set_size(tauri::LogicalSize::new(510., 64.))
+            .set_size(tauri::LogicalSize::new(510., height))
             .map_err(|_| CANCEL)?;
         if answer == "deny" {
             return Err("You denied the action. Direct has stopped.");
@@ -593,7 +653,9 @@ impl Session<'_> {
                 if result.len() <= j.len() {
                     return Err(FAILED);
                 }
-                self.seen = Some((guard::front(), Instant::now()));
+                let front = guard::front();
+                self.direct.last_front.store(front, SeqCst);
+                self.seen = Some((front, Instant::now()));
                 self.frame = Some((w, h, j));
                 self.run.log.record(Event::Frame);
                 return Ok(result);
@@ -875,7 +937,7 @@ impl Session<'_> {
                     None => self.execute(&tool, &args).await,
                 };
                 match result {
-                    Ok(reply) => mail.lock().unwrap().reply = Some(reply),
+                    Ok(reply) => mail.lock().unwrap().reply = Some(steered(reply, &self.run)),
                     Err(reason) => {
                         self.run.log.record(Event::Refused);
                         mail.lock().unwrap().reply = Some(error(reason));
@@ -885,6 +947,42 @@ impl Session<'_> {
             }
         }
     }
+}
+
+/// Buttons such as Send, Pay and Delete need a click; a voice can only allow an app, or deny.
+fn voice_may_answer(approval: &Value, choice: &str) -> bool {
+    choice == "deny" || approval["confirm"] == false
+}
+
+/// Adds what the owner said since the last step to a tool reply, as the Mac's Live voice does.
+fn steered(reply: Vec<u8>, run: &Run) -> Vec<u8> {
+    let said: Vec<String> = std::mem::take(&mut *run.steer.lock().unwrap());
+    if said.is_empty() {
+        return reply;
+    }
+    let Ok(mut v) = serde_json::from_slice::<Value>(&reply) else {
+        run.steer.lock().unwrap().extend(said);
+        return reply;
+    };
+    if v.get("error").is_some() {
+        run.steer.lock().unwrap().extend(said);
+        return reply;
+    }
+    let note = said
+        .iter()
+        .map(|s| format!("“{s}”"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let text = v["text"].as_str().unwrap_or_default().to_owned();
+    v["text"] = json!(format!(
+        "{text}\n\nThe owner just said, by voice: {note}. Follow it for the rest of this task."
+    ));
+    let out = v.to_string().into_bytes();
+    if out.len() > MAX_REPLY {
+        run.steer.lock().unwrap().extend(said);
+        return reply;
+    }
+    out
 }
 
 #[derive(serde::Deserialize)]
@@ -911,14 +1009,24 @@ pub(crate) async fn direct_start(
     app: State<'_, crate::App>,
     chats: State<'_, Chats>,
     d: State<'_, Direct>,
+    task: Task,
+) -> ResultOf<String> {
+    if window.label() != "main" {
+        return Err(BLOCKED);
+    }
+    turn(&window, &app, &chats, &d, task).await
+}
+
+/// One driver turn. `window` is EditR's main window, which steps aside while it runs.
+async fn turn(
+    window: &WebviewWindow,
+    app: &crate::App,
+    chats: &Chats,
+    d: &Direct,
     mut task: Task,
 ) -> ResultOf<String> {
     let room = chats.hub.shown();
-    if window.label() != "main"
-        || room.id != task.room
-        || task.prompt.trim().is_empty()
-        || task.prompt.len() > 8000
-    {
+    if room.id != task.room || task.prompt.trim().is_empty() || task.prompt.len() > 8000 {
         return Err(BLOCKED);
     }
     let member = room
@@ -964,7 +1072,7 @@ pub(crate) async fn direct_start(
         .find(|t| t.kind == kind)
         .cloned()
         .ok_or(BLOCKED)?;
-    let mut hands = task.delegation.resolve(&chats, &app.engine)?;
+    let mut hands = task.delegation.resolve(chats, &app.engine)?;
     let roster = hands.as_ref().and_then(delegate::Hands::roster);
     let mode = if roster.is_some() {
         "crew"
@@ -1010,7 +1118,10 @@ pub(crate) async fn direct_start(
     run.log.record(Event::Start);
     let result = async {
         let _key = StopKey::register(run.clone())?;
-        let bubble = show_bubble(&window)?;
+        let bubble = show_bubble(window)?;
+        if let Ok(h) = bubble.hwnd() {
+            run.bubble.store(h.0 as isize, SeqCst);
+        }
         let token = Uuid::new_v4();
         let mail = Arc::new(Mutex::new(Mail::default()));
         let copy = mail.clone();
@@ -1024,7 +1135,7 @@ pub(crate) async fn direct_start(
         run.resume()?;
         let screen = target.screen;
         let mut session = Session {
-            run: run.clone(), direct: &d, room: room.id.clone(), bubble, target, frame: None,pace,
+            run: run.clone(), direct: d, room: room.id.clone(), bubble, target, frame: None,pace,
             seen: None, unattended: task.unattended,
         };
         let prompt = if screen { screen_prompt(roster.as_deref(), mode, pace.batch, &task.prompt) } else if let Some(names)=roster{
@@ -1055,7 +1166,11 @@ pub(crate) async fn direct_start(
         }
     }.await;
     run.stopped.store(true, SeqCst);
-    restore(&window, &run);
+    // Words the driver never got go back to Go Live, which makes them the next task.
+    if let Some(l) = d.live.lock().unwrap().as_mut() {
+        l.queue(std::mem::take(&mut *run.steer.lock().unwrap()));
+    }
+    restore(window, &run);
     run.log.record(match &result {
         Ok(_) => Event::Finished,
         Err(CANCEL) => Event::Stopped,
@@ -1209,14 +1324,32 @@ pub(crate) async fn local_start(
     result
 }
 
+/// The bubble's height when no approval is showing: taller in Go Live, for what was heard,
+/// the reply and any options.
+fn idle_height(window: &WebviewWindow) -> f64 {
+    let live = window
+        .app_handle()
+        .state::<Direct>()
+        .live
+        .lock()
+        .unwrap()
+        .is_some();
+    if live { 196. } else { 64. }
+}
+
 fn show_bubble(window: &WebviewWindow) -> ResultOf<WebviewWindow> {
+    if let Some(bubble) = window.app_handle().get_webview_window("direct") {
+        let _ = bubble.show();
+        return Ok(bubble);
+    }
+    let height = idle_height(window);
     let bubble = WebviewWindowBuilder::new(
         window.app_handle(),
         "direct",
         WebviewUrl::App("index.html?direct".into()),
     )
     .title("Computer Use")
-    .inner_size(510., 64.)
+    .inner_size(510., height)
     .decorations(false)
     .always_on_top(true)
     .resizable(false)
@@ -1271,6 +1404,20 @@ fn screen_prompt(roster: Option<&str>, mode: &str, batch: usize, task: &str) -> 
 }
 
 fn restore(window: &WebviewWindow, run: &Run) {
+    let live = window
+        .app_handle()
+        .state::<Direct>()
+        .live
+        .lock()
+        .unwrap()
+        .is_some();
+    if live && !run.closing.load(SeqCst) {
+        // Go Live keeps the bubble, and EditR stays out of the way, between turns.
+        if let Some(bubble) = window.app_handle().get_webview_window("direct") {
+            let _ = bubble.set_size(tauri::LogicalSize::new(510., idle_height(window)));
+        }
+        return;
+    }
     if let Some(bubble) = window.app_handle().get_webview_window("direct") {
         let _ = bubble.destroy();
     }
@@ -1378,6 +1525,38 @@ mod tests {
             assert!(run.ready().is_err());
             state.active.lock().unwrap().take();
         }
+    }
+    #[test]
+    fn steering_reaches_the_next_reply_once() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Run::new(d.path(), "Test", "both", false);
+        let plain = br#"{"done":true,"text":"Done."}"#.to_vec();
+        assert_eq!(steered(plain.clone(), &r), plain);
+        r.steer
+            .lock()
+            .unwrap()
+            .push("now open the second link".into());
+        // A refusal keeps the words for the next reply.
+        let refused = error("No.");
+        assert_eq!(steered(refused.clone(), &r), refused);
+        let out: Value = serde_json::from_slice(&steered(plain.clone(), &r)).unwrap();
+        assert!(
+            out["text"]
+                .as_str()
+                .unwrap()
+                .contains("“now open the second link”")
+        );
+        assert!(r.steer.lock().unwrap().is_empty());
+        assert_eq!(steered(plain.clone(), &r), plain);
+    }
+    #[test]
+    fn a_voice_cannot_confirm_send_pay_or_delete() {
+        let grant = json!({"confirm":false,"grant":true});
+        let confirm = json!({"confirm":true,"grant":false});
+        assert!(voice_may_answer(&grant, "once") && voice_may_answer(&grant, "chat"));
+        assert!(!voice_may_answer(&confirm, "once") && !voice_may_answer(&confirm, "chat"));
+        assert!(voice_may_answer(&confirm, "deny"));
+        assert!(!voice_may_answer(&Value::Null, "once"));
     }
     #[test]
     fn takeover_changes_the_last_input_clock() {

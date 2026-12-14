@@ -10,7 +10,7 @@
   import { message } from "../../lib/bridge";
   import { prefs } from "../../lib/prefs.svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
-  import { chooseDriver, stopStyles, targetFor, type DirectInfo, stillCurrent, type Permissions, type Preview } from "../../lib/computer";
+  import { chooseDriver, stopStyles, targetFor, type DirectInfo, type GoLiveChoice, stillCurrent, type Permissions, type Preview } from "../../lib/computer";
   import Button from "../../components/Button.svelte";
   import Dialog from "../../components/Dialog.svelte";
   import Activity from "../../components/Activity.svelte";
@@ -25,6 +25,18 @@
   const scope = $derived(prefs.values.usrScope);
   const onScreen = $derived(scope === "screen");
   const place = $derived(onScreen ? "the screen" : "Notepad");
+
+  // Go Live, hands-free: the AI it starts with, as Settings › Computer Use › Go Live on the Mac.
+  let liveChoices = $state<GoLiveChoice[]>([]);
+  const liveKey = $derived(prefs.values.handsFreeKind + "|" + prefs.values.handsFreeModel);
+  const liveList = $derived(liveChoices.some((c) => c.kind + "|" + c.model === liveKey) || !prefs.values.handsFreeKind
+    ? liveChoices
+    : [{ kind: prefs.values.handsFreeKind, model: prefs.values.handsFreeModel, name: prefs.values.handsFreeModel + " (not available)" }, ...liveChoices]);
+  function chooseLive(key: string) {
+    const [kind, model] = key.split("|");
+    prefs.set("handsFreeKind", kind);
+    prefs.set("handsFreeModel", model);
+  }
 
   let mode = $state<Mode>("direct");
   let crew = $state<Worker[]>([{ name: "Reader", kind: "local", effort: "" }, { name: "Editor", kind: "local", effort: "" }]);
@@ -165,6 +177,7 @@
   }
 
   onMount(() => {
+    void invoke<GoLiveChoice[]>("golive_choices").then((c) => (liveChoices = c)).catch(() => {});
     void studio.refresh();
     void refresh();
     return () => {
@@ -232,6 +245,25 @@
   {/if}
   <p class="secondary">Local previews stay on this PC. A driver sees what it works on and asks before input.</p>
   <Button disabled={busy || running} onclick={refresh}>Check Again</Button>
+</div>
+
+<h2 class="t-headline">Go Live, hands-free</h2>
+<div class="card stack">
+  <p>Go Live on Home starts Computer Use with Live voice on the whole screen. EditR steps aside and the bubble at the top of the screen listens. Say what to do. Say “allow”, “always” or “deny” to answer a request, “pause”, “continue” or “stop” for the task, and “end live” to come back.</p>
+  <label class="option">AI
+    <select class="field" value={liveKey} onchange={(e) => chooseLive(e.currentTarget.value)}>
+      {#each liveList as c (c.kind + "|" + c.model)}<option value={c.kind + "|" + c.model}>{c.name}</option>{/each}
+    </select>
+  </label>
+  <label class="option">Mode
+    <select class="field" value={prefs.values.handsFreeMode} onchange={(e) => prefs.set("handsFreeMode", e.currentTarget.value as "direct" | "hybrid" | "tandem")}>
+      <option value="direct">Direct · the AI sees and clicks</option>
+      <option value="hybrid">Hybrid · the AI plans, this PC clicks</option>
+      <option value="tandem">Tandem · the AI plans, Claude Haiku clicks</option>
+    </select>
+  </label>
+  {#if !liveChoices.length}<p class="secondary">Connect Claude Code, Codex or Antigravity in Settings › Connected AIs first.</p>{/if}
+  <p class="secondary">Listening uses Dictation from Settings › On-Device AI, so what you say stays on this PC. Replies are read with the voice chosen in Settings › Voice. Buttons such as Send, Pay and Delete still need a click. Moving the mouse or typing stops the current task, as Ctrl+Alt+Esc does.</p>
 </div>
 
 <h2 class="t-headline">On-Device</h2>

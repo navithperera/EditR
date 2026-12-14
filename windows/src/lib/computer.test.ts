@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { approvalText, chooseDriver, stillCurrent, stopControls, targetFor } from "./computer";
+import { approvalText, chooseDriver, goLiveRequest, stillCurrent, stopControls, targetFor } from "./computer";
 
 it("clears an old preview if the window moves, closes or changes displays", () => {
   const notepad = { left: -400, dpi: 144, pid: 100, monitor: [-1200, 0, 0, 900] };
@@ -44,4 +44,12 @@ it("approvals name the app and what is allowed", () => {
   expect(approvalText({ ...base, app: "Mail", confirm: true }).title).toBe("Review this action in Mail");
   expect(approvalText({ ...base, app: "Paint", open: true }).title).toBe("Allow AIs to open Paint?");
   expect(approvalText(base).title).toBe("Allow AIs to use Notepad?");
+});
+
+it("Go Live starts with Claude Haiku in Direct unless Settings say otherwise", () => {
+  const values = { handsFreeKind: "claude", handsFreeModel: "haiku", handsFreeMode: "direct" as const, usrPace: 2, usrStopStyle: "both", usrPointer: true, usrAllowWithoutAsking: false };
+  expect(goLiveRequest(values)).toMatchObject({ kind: "claude", model: "haiku", delegation: { mode: "direct" }, unattended: false });
+  expect(goLiveRequest({ ...values, handsFreeMode: "tandem", usrPace: 9 }).delegation).toEqual({ mode: "tandem", pace: 4, worker: "haiku" });
+  expect(goLiveRequest({ ...values, handsFreeMode: "hybrid" }).delegation).toMatchObject({ mode: "hybrid", pace: 2 });
+  expect(goLiveRequest({ ...values, handsFreeKind: "", handsFreeModel: "" })).toMatchObject({ kind: "claude", model: "haiku" });
 });

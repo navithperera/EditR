@@ -313,6 +313,14 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [~] `open_app` brings a running app forward, launches a Start menu shortcut or built-in app, or opens a web address in the default browser, after the policy and the owner allow that app. `list_apps` names open apps, front first. Live end-to-end use with a real driver, multi-monitor input and Store app launching remain unverified.
 - [~] **≠** Background work stays Notepad-only. On the screen, `usr_look` and local steps find text with Windows OCR (and the optional vision finder) instead of Notepad's control walk.
 
+### Computer Use · W2 (Go Live, hands-free)
+
+- [x] Home's Go Live opens a chat titled Hands-free in the Go Live project with the chosen driver seat (`handsFreeKind`, `handsFreeModel`, `handsFreeMode`; Claude Haiku in Direct by default), hides EditR and shows the bubble. Settings › Computer Use › Go Live, hands-free lists Claude's models and Codex's and Gemini's from their catalogs for the apps set up, and Direct, Hybrid or Tandem.
+- [x] Each thing said is recorded as a spoken owner post without prompting the room, then runs as a whole-screen Direct turn with the session's last six exchanges as context. Said during a turn, it is appended to the driver's next tool reply; words no turn took become the next task, and a stop drops them. Replies are recorded as the driver's post and read aloud; "Stopped." and refusals are shown, not read.
+- [x] Options in a reply that asks a question (numbered, lettered or bulleted, two to six) become buttons, ported from `HandsFree.choices(in:)`; an option can be said by name or number. Rust and Vitest cover options, history, steering, spoken commands and the request built from Settings.
+- [~] **≠** Voice answers: “allow” and “always” answer app requests; Send, Pay, Delete and Alt+F4 confirmations need a click (the Mac accepts a spoken answer). “deny” always works. Rust enforces this for spoken answers.
+- [~] Listening uses local Whisper dictation in the bubble and pauses while a reply is read. Clicks on the bubble give the keyboard back to the app the AI was working in and don't count as a takeover once the pointer is on the bubble; moving the pointer there across the screen does. A real microphone, playback, Hybrid and Tandem under Go Live, and a full spoken session remain unverified. Go Live history in Settings › History, push to talk and room-noise rejection are later phases.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

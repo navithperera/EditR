@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bubble",
+  "description": "The Computer Use and Go Live bubble at the top of the screen: it hears dictation and settings events.",
+  "windows": ["direct"],
+  "permissions": ["core:event:default"]
+}

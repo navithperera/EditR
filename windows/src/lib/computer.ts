@@ -75,3 +75,35 @@ export interface DirectInfo {
 export function chooseDriver(info: DirectInfo, selected: string) {
   return info.drivers.find((d) => d.name === selected) ?? info.drivers[0];
 }
+
+export interface GoLiveChoice {
+  kind: string;
+  model: string;
+  name: string;
+}
+
+/** What Go Live starts with, from Settings: Claude Haiku driving Direct on the whole screen by default. */
+export function goLiveRequest(values: {
+  handsFreeKind: string;
+  handsFreeModel: string;
+  handsFreeMode: "direct" | "hybrid" | "tandem";
+  usrPace: number;
+  usrStopStyle: string;
+  usrPointer: boolean;
+  usrAllowWithoutAsking: boolean;
+}) {
+  const mode = values.handsFreeMode;
+  const pace = Math.max(0, Math.min(4, Math.round(values.usrPace)));
+  const delegation = mode === "hybrid"
+    ? { mode, pace, finder: { key: "", fast: false, effort: "" } }
+    : mode === "tandem" ? { mode, pace, worker: "haiku" } : { mode: "direct" };
+  return {
+    kind: values.handsFreeKind || "claude",
+    model: values.handsFreeModel || "haiku",
+    effort: "",
+    style: values.usrStopStyle,
+    pointer: values.usrPointer,
+    unattended: values.usrAllowWithoutAsking,
+    delegation,
+  };
+}

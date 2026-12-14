@@ -23,6 +23,10 @@ export const defaults = {
   usrScope: "screen" as "screen" | "notepad",
   /** Same key as the Mac: AIs use allowed apps without asking. Send, Pay and Delete still ask. */
   usrAllowWithoutAsking: false,
+  /** Go Live, hands-free (the Mac's keys): the AI that drives, and the mode it works in. */
+  handsFreeKind: "claude",
+  handsFreeModel: "haiku",
+  handsFreeMode: "direct" as "direct" | "hybrid" | "tandem",
   liveVoice: "",
   liveSpeed: 1,
   ...migrate({}),
