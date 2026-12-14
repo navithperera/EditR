@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.8 for Windows
 
 - **Another computer's memories open in their own window on Windows**, 900 × 600 and one per linked computer, as on the Mac.
 - **One memory folder works on Windows and the Mac.** Renaming a note to change only its capitals works; notes keep their line endings; a byte-order mark is read past and never written; names Windows can't store are refused on the Mac too.
