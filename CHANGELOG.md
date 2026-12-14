@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Windows adds Computer Use access for paired phones in Settings › Devices. Follow and stop shares basic progress. Control also shares approval pictures, accepts signed answers and lets you pause, resume or post to the current live group chat. Access starts off.
+
+- Windows Computer Use adds Crew. Give workers distinct names, choose local or cloud executors and review who can see the window. Workers take turns on the approved Notepad editor.
+
+- Windows On-Device can check for labels and request scrolling in an approved background Notepad editor. A plan that needs foreground input requires Borrow the screen before it starts.
+
+- Windows adds Go Live to Home and group chats. Start Listening sends spoken messages to the current chat after a pause. Choose a local voice in Settings › Voice or keep playback silent.
+
+- Windows adds Hybrid and Tandem for the approved Notepad editor. A planner can delegate numbered steps to this PC or a second AI. Choose a pace and review who receives screenshots before starting. A local model can also draft steps for review.
+
 - Windows Computer Use can review a list of local Notepad steps before you share the window. On-Device looks for controls and text on this PC. You can also choose a local vision finder. Unsupported commands stop the plan before input.
 
 - Windows adds Settings › Models. See what LM Studio has loaded, load or unload a model, choose one for startup or set up Fast and Medium vision models. Chat shows which local models are loaded. Direct remembers Computer Use effort separately for each driver model.

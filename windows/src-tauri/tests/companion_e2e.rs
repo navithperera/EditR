@@ -187,12 +187,27 @@ fn notify() -> (editr_app::companion::Notify, Arc<Mutex<Vec<Notice>>>) {
 /// The app's side, made up: one waiting request and one chat, recording what phones ask.
 #[derive(Default)]
 struct Stand {
+    answered: Mutex<bool>,
     requests: Mutex<Vec<Value>>,
     posts: Mutex<Vec<Value>>,
     calls: Mutex<Vec<(String, Value)>>,
 }
 
 impl Bridge for Stand {
+    fn computer(&self, method: &str, p: &Value, access: &str) -> Result<Value, String> {
+        let mut answered = self.answered.lock().unwrap();
+        if method == "computer.answer" {
+            if p["id"] != "a" || *answered {
+                return Err("Expired".into());
+            }
+            *answered = true;
+        }
+        let mut v = json!({"access":access});
+        if !*answered && access == "control" {
+            v["approval"] = json!({"picture":"private"});
+        }
+        Ok(v)
+    }
     fn requests(&self) -> Vec<Value> {
         self.requests.lock().unwrap().clone()
     }
@@ -434,6 +449,27 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         assert!(again.unwrap_err().contains("already answered"));
         let calls: Vec<String> = stand.calls.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
         assert_eq!(calls, ["chat.say", "requests.answer"]);
+        assert!(phone.call("computer.state",json!({})).await.is_err());
+        server.set_computer(&device,"watch".into());
+        server.computer_changed();
+        assert!(phone.call("computer.state",json!({})).await.unwrap()["approval"].is_null());
+        assert!(phone.events.iter().any(|(e,v)| e=="computer" && v["access"]=="watch" && v["approval"].is_null()));
+        phone.call("computer.stop",json!({})).await.unwrap();
+        let signed=json!({"id":"a","answer":"once","signature":sign(&signer,"editr-computer|a|once")});
+        for method in ["computer.mode","computer.pause","computer.resume","computer.say","computer.answer"]{
+            assert!(phone.call(method,signed.clone()).await.is_err());
+        }
+        server.set_computer(&device,"control".into());
+        assert_eq!(phone.call("computer.state",json!({})).await.unwrap()["approval"]["picture"],"private");
+        for method in ["computer.mode","computer.pause","computer.resume","computer.say"]{
+            phone.call(method,json!({"chat":"c1","mode":"direct","text":"wait","spoken":true})).await.unwrap();
+        }
+        for bad in [json!({"id":"a","answer":"once"}),json!({"id":"a","answer":"deny","signature":signed["signature"]}),
+            json!({"id":"old","answer":"once","signature":sign(&signer,"editr-computer|old|once")})]{
+            assert!(phone.call("computer.answer",bad).await.is_err());
+        }
+        phone.call("computer.answer",signed.clone()).await.unwrap();
+        assert!(phone.call("computer.answer",signed.clone()).await.is_err());
         // The owner limits the phone: it reads chats only, and requests are off.
         server.set_modes(&device, Some("read".into()), Some("off".into()));
         assert!(phone.call("chat.say", json!({"chat": "c1", "text": "hi"})).await.unwrap_err().contains("can read chats but not post"));
@@ -442,6 +478,8 @@ fn a_phone_pairs_reads_suggests_and_a_computer_links() {
         assert!(phone.call("requests.explain", json!({"id": "r1"})).await.is_err());
         assert!(phone.events.iter().any(|(e, d)| e == "device" && d["chat"] == "read" && d["requests"] == "off"));
         server.set_modes(&device, Some("post".into()), Some("answer".into()));
+        assert!(phone.call("computer.state",json!({})).await.is_err());
+        assert!(phone.call("computer.answer",signed).await.is_err());
         assert!(phone.call("teleport", json!({})).await.unwrap_err().contains("doesn't know"));
 
         // Full access applies a phone's change at once; the phone hears its new settings.

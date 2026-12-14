@@ -319,13 +319,30 @@ impl Companion {
 
     /// Change what a device may do.
     pub fn update(&self, id: &str, changes: Option<String>, approve: Option<bool>) {
-        self.inner.update(id, changes, approve, None, None);
+        self.inner.update(id, changes, approve, None, None, None);
     }
 
     /// Change what a phone may do with chats (off, read, post) and AI permission requests (off,
     /// see, answer).
     pub fn set_modes(&self, id: &str, chat: Option<String>, requests: Option<String>) {
-        self.inner.update(id, None, None, chat, requests);
+        self.inner.update(id, None, None, chat, requests, None);
+    }
+
+    pub fn set_computer(&self, id: &str, access: String) {
+        self.inner.update(id, None, None, None, None, Some(access));
+    }
+
+    pub fn computer_changed(&self) {
+        self.inner.broadcast("computer", |d| {
+            if d.access() == "off" {
+                return None;
+            }
+            self.inner
+                .bridge()
+                .ok()?
+                .computer("computer.state", &json!({}), d.access())
+                .ok()
+        });
     }
 
     /// Hand the server the app's chats and permission requests.
@@ -1395,6 +1412,7 @@ impl Inner {
                 approve: false,
                 chat: "post".into(),
                 requests: "answer".into(),
+                computer: "off".into(),
                 kind: None,
             };
             if waiting.computer {
@@ -1469,6 +1487,7 @@ impl Inner {
         approve: Option<bool>,
         chat: Option<String>,
         requests: Option<String>,
+        computer: Option<String>,
     ) {
         {
             let mut state = self.state.lock().unwrap();
@@ -1490,6 +1509,10 @@ impl Inner {
                 {
                     d.requests = r;
                 }
+                if let Some(mode) = computer {
+                    d.computer = mode;
+                }
+                d.computer = d.access().into();
             }
             let _ = devices::save(&self.support, "devices.json", &state.devices);
         }

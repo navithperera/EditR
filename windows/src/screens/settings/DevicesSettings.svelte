@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { phoneAccess } from "../../lib/computer";
   // Settings › Devices: pair Android phones and other computers, and choose what each one may do.
   // A port of PhoneSettings in macos/EditR/Views/Phones.swift and OtherMacsSection in OtherMac.swift.
   import { ask } from "@tauri-apps/plugin-dialog";
@@ -201,6 +202,15 @@
           <option value="post">Read and post</option>
         </select>
       </Labeled>
+      <Labeled title="Computer Use">
+        <select class="field" aria-label="Computer Use on {d.name}" value={phoneAccess(d.computer, d.chat)}
+          onchange={(e) => void devices.run(() => companion.computer(d.id, e.currentTarget.value))}>
+          <option value="off">Off</option>
+          <option value="watch">Follow and stop</option>
+          <option value="control" disabled={d.chat !== "post"}>Control</option>
+        </select>
+      </Labeled>
+      <p class="secondary">Control requires Read and post. This phone can see approval screenshots and answer requests. A new instruction stops the current turn for review.</p>
       <Labeled title="AI permission requests">
         <select
           class="field"

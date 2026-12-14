@@ -18,3 +18,7 @@ export function describe(step: Step) {
       (step.value[1] ? (step.kind === "until" ? " until " : " in ") + step.value[1] : "");
   }
 }
+
+export function needsFocus(steps: Step[]) {
+  return steps.some((s) => s.kind === "scroll" ? !!s.value[1] : !["wait", "waitFor", "until"].includes(s.kind));
+}

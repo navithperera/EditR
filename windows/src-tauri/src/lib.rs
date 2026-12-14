@@ -181,6 +181,18 @@ fn companion_device(
 
 /// Change what a phone may do with chats and AI permission requests.
 #[tauri::command]
+fn companion_computer(
+    window: tauri::WebviewWindow,
+    companion: State<'_, Companion>,
+    id: String,
+    access: String,
+) {
+    if window.label() == "main" {
+        companion.set_computer(&id, access);
+    }
+}
+
+#[tauri::command]
 fn companion_modes(
     companion: State<'_, Companion>,
     id: String,
@@ -576,6 +588,7 @@ pub fn run() {
             engine,
             engine_path,
             computer::steps::local_plan,
+            computer::direct::delegate::draft_steps,
             computer::direct::local_start,
             computer::computer_permissions,
             computer::computer_preview,
@@ -609,6 +622,7 @@ pub fn run() {
             companion_pair_confirm,
             companion_device,
             companion_modes,
+            companion_computer,
             companion_level,
             companion_remove,
             link_pair,
@@ -750,6 +764,18 @@ pub fn run() {
                 .set_bridge(std::sync::Arc::new(ai::phone::Phone {
                     handle: handle.clone(),
                 }));
+            let monitor = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut last = String::new();
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    let stamp = monitor.state::<computer::direct::Direct>().stamp();
+                    if last != stamp {
+                        last = stamp;
+                        monitor.state::<Companion>().computer_changed();
+                    }
+                }
+            });
             if enabled {
                 handle.state::<Companion>().set_enabled(true);
             }

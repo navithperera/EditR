@@ -1,6 +1,7 @@
 <script lang="ts">
   import ModelEffort from "./ModelEffort.svelte";
-  import { describe, type Plan } from "../../lib/plan";
+  import { colors, engines, validCrew, type Worker, delegation, paceIndex, paces, sharing, workers, type Mode } from "../../lib/delegation";
+  import { describe, needsFocus, type Plan } from "../../lib/plan";
   import { studio } from "../../lib/studio.svelte";
   import { pickModel, executor, reasoningLevels } from "../../lib/models";
   import { effortFor } from "../../lib/models";
@@ -22,7 +23,28 @@
   let report = $state("");
   const driver = $derived(direct && chooseDriver(direct, selected));
 
+  let mode = $state<Mode>("direct");
+  let crew = $state<Worker[]>([{ name: "Reader", kind: "local", effort: "" }, { name: "Editor", kind: "local", effort: "" }]);
+  let worker = $state<keyof typeof workers>("haiku");
+  const pace = $derived(paceIndex(prefs.values.usrPace));
+  let planner = $state("");
+  let planning = $state(false);
+  async function draft() {
+    planning = true;
+    localReport = "";
+    try {
+      localTask = await invoke<string>("draft_steps", { model: planner, goal: localTask });
+      await review();
+    } catch (error) {
+      localReport = message(error);
+    } finally {
+      planning = false;
+    }
+  }
+
   let localReport = $state("");
+  let background = $state(false);
+  let borrow = $state(false);
   let localTask = $state("");
   let plan = $state<Plan>();
   let slot = $state<"none" | "fast" | "medium">("none");
@@ -40,12 +62,16 @@
   }
   async function runLocal() {
     if (!plan || !direct || !info?.notepad || running || !ready) return;
+    if (background && needsFocus(plan.steps) && !borrow) return;
+    const useScreen = borrow;
+    borrow = false;
     plan = undefined;
     running = true;
     clear();
     try {
       const key = localModel?.key ?? "";
       localReport = await invoke<string>("local_start", { task: {
+        background, borrow: background && useScreen,
         prompt: localTask, approved: info.notepad, room: direct.room,
         style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
         finder: { key, fast: slot === "fast", effort: effortFor(prefs.values.usrEfforts, "lmstudio", key, reasoningLevels) },
@@ -79,6 +105,8 @@
     report = "";
     try {
       report = await invoke<string>("direct_start", { task: {
+        delegation: delegation(mode, pace, worker, { key: localModel?.key ?? "", fast: slot === "fast",
+          effort: effortFor(prefs.values.usrEfforts, "lmstudio", localModel?.key ?? "", reasoningLevels) }, crew),
         effort: effortFor(prefs.values.usrEfforts, driver.kind, driver.model, driver.efforts ?? []),
         room: direct.room, driver: driver.name, prompt: task, approved: info.notepad,
         style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
@@ -115,7 +143,14 @@
     info = undefined;
     try {
       const [status, seats] = await Promise.all([check(), invoke<DirectInfo>("direct_info")]);
-      if (id === generation) direct = seats;
+      if (id === generation) {
+        direct = seats;
+        if (seats.phoneMode && !running) {
+          consent = false;
+          if (seats.phoneMode === "off") report = "Phone selection cleared.";
+          else mode = seats.phoneMode;
+        }
+      }
       if (id === generation) info = status;
     } catch (error) {
       if (id === generation) issue = message(error);
@@ -182,7 +217,12 @@
 <h2 class="t-headline">On-Device</h2>
 <div class="card stack">
   <p>Give steps for one open Notepad editor. Review them here before sharing the window. No cloud driver is used.</p>
-  <textarea class="field" rows="3" maxlength="2000" aria-label="On-Device steps" placeholder={'Type "Hello", then press Enter'} bind:value={localTask}></textarea>
+  <label><input type="checkbox" disabled={running} bind:checked={background} onchange={() => (borrow = false)} /> Work in the background</label>
+  {#if background}
+    <p class="secondary">Wait for labels or scroll in Notepad without moving the pointer. If Windows cannot scroll this way, the task stops.</p>
+    <label><input type="checkbox" disabled={running} bind:checked={borrow} /> Borrow the screen for foreground steps</label>
+  {/if}
+  <textarea class="field" rows="3" maxlength="2000" disabled={planning} aria-label="On-Device steps" placeholder={'Type "Hello", then press Enter'} bind:value={localTask}></textarea>
   <label class="option">Find targets
     <select class="field" bind:value={slot}>
       <option value="none">Windows controls and text</option>
@@ -191,26 +231,81 @@
     </select>
   </label>
   {#if !ready}<p>Choose an installed finder in Settings › Models. Reasoning models cannot locate targets here.</p>{/if}
-  <Button disabled={running || busy || !localTask.trim() || !ready} onclick={review}>Review Steps…</Button>
+  {#if studio.data?.phi || studio.data?.models.some((m) => m.type === "llm")}
+    <label class="option">Local planner
+      <select class="field" disabled={planning} bind:value={planner}>
+        <option value="">Use my steps</option>
+        {#if studio.data.phi}<option value="editr:phi-4-mini">Phi-4-mini</option>{/if}
+        {#each studio.data.models.filter((m) => m.type === "llm") as m}<option value={m.key}>{m.key}</option>{/each}
+      </select>
+    </label>
+  {/if}
+  <Button disabled={planning || running || busy || !localTask.trim() || !ready} onclick={() => planner ? draft() : review()}>
+    {planning ? "Planning…" : planner ? "Draft and Review Steps…" : "Review Steps…"}
+  </Button>
+  {#if running && background}<Button onclick={() => void invoke("direct_stop")}>Stop</Button>{/if}
   {#if localReport}<p class="selectable" role="status">{localReport}</p>{/if}
 </div>
 
 {#if plan}
   <Dialog label="Review local steps" onclose={() => (plan = undefined)}>
     <h2 class="t-title2">Review local steps</h2>
+    {#if background}
+      <p>{needsFocus(plan.steps) ? (borrow ? "This entire task will bring Notepad to the front and use the screen." : "This task needs the foreground. Cancel and choose Borrow the screen to continue.") : "Allow these background checks and scrolls without focusing Notepad?"}</p>
+    {/if}
     <ol class="scroll">{#each plan.steps as step}<li>{describe(step)}</li>{/each}</ol>
     {#if plan.done}<p>Check the result · {plan.done}</p>{/if}
     <p>Allow screenshots of the entire Notepad window, including tab names, on this PC{localModel ? " with " + localModel.key : ""}? Stop with Ctrl+Alt+Esc.</p>
     {#if !info?.notepad}<p>Open one Notepad window and choose Check Again to run these steps.</p>{/if}
     {#snippet footer()}
       <Button onclick={() => (plan = undefined)}>Cancel</Button>
-      <Button kind="primary" disabled={!direct || !info?.supported || !info.automation || !info.notepad || !ready} onclick={runLocal}>Allow and Start</Button>
+      <Button kind="primary" disabled={!plan || (background && needsFocus(plan.steps) && !borrow) || !direct || !info?.supported || !info.automation || !info.notepad || !ready} onclick={runLocal}>Allow and Start</Button>
     {/snippet}
   </Dialog>
 {/if}
 
-<h2 class="t-headline">Direct</h2>
+<h2 class="t-headline">Work with a driver</h2>
 <div class="card stack">
+  <label class="option">Mode
+    <select class="field" bind:value={mode} disabled={running}>
+      <option value="direct">Direct</option>
+      <option value="hybrid">Hybrid · local executor</option>
+      <option value="crew">Crew · named workers</option>
+      <option value="tandem">Tandem · second AI</option>
+    </select>
+  </label>
+  {#if mode !== "direct"}
+    <label class="option">Pace · {paces[pace]}
+      <input type="range" min="0" max="4" step="1" value={pace} oninput={(e) => prefs.set("usrPace", e.currentTarget.valueAsNumber)} />
+    </label>
+    {#if mode === "crew"}
+      {#each crew as seat, i}
+        <div class="crew">
+          <span style:color={colors[i]} aria-hidden="true">●</span>
+          <input class="field" aria-label={"Worker " + (i + 1)} bind:value={seat.name} maxlength="32" />
+          <select class="field" aria-label={"Executor " + (i + 1)} bind:value={seat.kind}>
+            {#each Object.entries(engines) as [id, title]}<option value={id}>{title}</option>{/each}
+          </select>
+          <select class="field" aria-label={"Effort " + (i + 1)} bind:value={seat.effort}>
+            <option value="">Default</option>
+            {#each reasoningLevels as level}<option value={level}>{level}</option>{/each}
+          </select>
+          <Button disabled={crew.length === 1} onclick={() => crew.splice(i, 1)}>Remove</Button>
+        </div>
+      {/each}
+      {#if !validCrew(crew)}<p>Use short, distinct names with letters, numbers, spaces, underscores or hyphens.</p>{/if}
+      <Button disabled={crew.length >= 6} onclick={() => crew.push({ name: "Worker " + (crew.length + 1), kind: "local", effort: "" })}>Add Worker</Button>
+    {:else if mode === "tandem"}
+      <label class="option">Executor
+        <select class="field" bind:value={worker}>
+          {#each Object.entries(workers) as [id, name]}<option value={id}>{name}</option>{/each}
+        </select>
+      </label>
+    {:else}
+      <p>Uses the On-Device target finder selected above. Each hand-off accepts up to {[1, 3, 8, 20, 50][pace]} steps.</p>
+    {/if}
+    <p class="secondary">{sharing(mode, worker)}</p>
+  {/if}
   {#if direct && driver}
     <label class="option"><span title={direct.title}>Driver · {direct.title || "Current chat"}</span>
       <select class="field grow" value={driver.name} onchange={(e) => (selected = e.currentTarget.value)}>
@@ -240,7 +335,7 @@
     <Button onclick={() => void invoke("direct_stop")}>Stop</Button>
   {:else}
     <Button disabled={busy} onclick={testStop}>Test Stop Without an AI</Button>
-    <Button kind="primary" disabled={!info?.supported || !info.automation || !info.notepad || !driver || !task.trim() || busy} onclick={() => (consent = true)}>Review Task…</Button>
+    <Button kind="primary" disabled={!info?.supported || !info.automation || !info.notepad || !driver || !task.trim() || busy || planning || (mode === "crew" && (!validCrew(crew) || (!ready && crew.some((w) => w.kind === "local")))) || (mode === "hybrid" && !ready)} onclick={() => (consent = true)}>Review Task…</Button>
   {/if}
   {#if report}<p class="selectable" role="status">{report}</p>{/if}
   {#if direct?.log}<Button onclick={() => direct?.log && void revealItemInDir(direct.log)}>Show ComputerUse.log</Button>{/if}
@@ -250,8 +345,9 @@
   <Dialog label="Share Notepad for this task?" onclose={() => (consent = false)}>
     <h2 class="t-title2">Share Notepad with {driver.name}?</h2>
     <p>{task}</p>
-    <p>The task and screenshots, including tab names, go to this AI. Its normal usage charges may apply. Close sensitive documents first. EditR steps aside until the turn ends.</p>
-    {#if driver.kind === "gemini"}<p>Antigravity will register the EditR computer server. It stays inactive outside approved runs.</p>{/if}
+    {#if mode === "crew"}{#each crew as seat}<p>{seat.name} · {engines[seat.kind]} · {seat.effort || "default"}</p>{/each}{/if}
+    <p>{sharing(mode, worker)} Normal usage charges may apply. Close sensitive documents first. EditR steps aside until the turn ends.</p>
+    {#if driver.kind === "gemini" || (mode === "tandem" && worker === "gemini") || (mode === "crew" && crew.some((w) => w.kind === "gemini"))}<p>Antigravity will register the EditR computer server. It stays inactive outside approved runs.</p>{/if}
     {#snippet footer()}
       <Button onclick={() => (consent = false)}>Cancel</Button>
       <Button kind="primary" onclick={start}>Share and Start</Button>
@@ -289,6 +385,8 @@
 
 <style>
   ol { max-height: 36vh; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .crew { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .crew input { min-width: 80px; flex: 1; }
   .option {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);

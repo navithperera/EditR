@@ -311,6 +311,10 @@ impl Chats {
         match action.as_str() {
             "say" => {
                 let message = text(&params, "text");
+                let spoken = params["spoken"] == true;
+                if spoken && (room.council_on() || hub.shown().id != room.id) {
+                    return Err("Live voice stopped because the chat changed.".into());
+                }
                 if room.council_on() {
                     if room.council_running() {
                         return Err(
@@ -318,7 +322,7 @@ impl Chats {
                         );
                     }
                     room.ask_council(&message);
-                } else if !room.say(&message) {
+                } else if !room.say_as(&message, spoken) {
                     return Err("Couldn't post that message. It may be too long.".into());
                 }
             }

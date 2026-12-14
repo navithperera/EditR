@@ -280,6 +280,7 @@ pub async fn reply(
 pub(crate) struct Driver<'a> {
     pub engine: &'a Path,
     pub token: uuid::Uuid,
+    pub mode: &'static str,
 }
 
 const DIRECT: [&str; 8] = [
@@ -294,16 +295,26 @@ const DIRECT: [&str; 8] = [
 ];
 fn driver_args(kind: Kind, driver: &Driver<'_>) -> Vec<String> {
     use serde_json::json;
+    let mode = driver.mode;
+    let tools: &[&str] = if mode == "crew" {
+        &["crew_start", "crew_wait", "list_apps", "usr_look"]
+    } else if mode == "planner" {
+        &["usr_do", "usr_look", "list_apps", "open_app"]
+    } else {
+        &DIRECT
+    };
     let token = driver.token.to_string();
     let engine = driver.engine;
     match kind {
         Kind::Claude => {
             let config = json!({"mcpServers": {"editr_computer": {
                 "command":engine, "args":["computer"],
-                "env":{"EDITR_USR_PORT":token, "EDITR_USR_MODE":"direct"}
+                "env":{"EDITR_USR_PORT":token, "EDITR_USR_MODE":mode}
             }}});
-            let allowed = DIRECT
+            let allowed = tools
+                .iter()
                 .map(|t| format!("mcp__editr_computer__{t}"))
+                .collect::<Vec<_>>()
                 .join(",");
             vec![
                 "--strict-mcp-config".into(),
@@ -317,8 +328,8 @@ fn driver_args(kind: Kind, driver: &Driver<'_>) -> Vec<String> {
             let settings = [
                 format!("command={}", json!(engine)),
                 "args=[\"computer\"]".into(),
-                format!("env={{EDITR_USR_PORT=\"{token}\",EDITR_USR_MODE=\"direct\"}}"),
-                format!("enabled_tools={}", json!(DIRECT)),
+                format!("env={{EDITR_USR_PORT=\"{token}\",EDITR_USR_MODE=\"{mode}\"}}"),
+                format!("enabled_tools={}", json!(tools)),
                 "default_tools_approval_mode=\"approve\"".into(),
                 "tool_timeout_sec=900".into(),
             ];
@@ -328,7 +339,10 @@ fn driver_args(kind: Kind, driver: &Driver<'_>) -> Vec<String> {
                 .collect()
         }
         Kind::Gemini => {
-            let allow = DIRECT.map(|t| format!("mcp(editr_computer/{t})"));
+            let allow: Vec<_> = tools
+                .iter()
+                .map(|t| format!("mcp(editr_computer/{t})"))
+                .collect();
             vec![
                 "--settings".into(),
                 json!({"permissions":{"allow":allow}}).to_string(),
@@ -528,7 +542,7 @@ async fn reply_with_driver(
             Kind::Codex => args.len() - 1,
             Kind::Gemini => {
                 register_driver(tool, d.engine, &folder).await?;
-                token = Some(d.token);
+                token = Some((d.token, d.mode));
                 args.len() - 2
             }
         };
@@ -753,7 +767,7 @@ async fn launch(
     input: Option<&str>,
     folder: &Path,
     seconds: u64,
-    token: Option<uuid::Uuid>,
+    token: Option<(uuid::Uuid, &'static str)>,
     direct: bool,
 ) -> Result<String, String> {
     let label = tool
@@ -780,10 +794,10 @@ async fn launch(
     command
         .env_remove("EDITR_USR_PORT")
         .env_remove("EDITR_USR_MODE");
-    if let Some(id) = token {
+    if let Some((id, mode)) = token {
         command
             .env("EDITR_USR_PORT", id.to_string())
-            .env("EDITR_USR_MODE", "direct");
+            .env("EDITR_USR_MODE", mode);
     }
     command.creation_flags(CREATE_NO_WINDOW);
     let mut child = command
@@ -945,6 +959,7 @@ fn direct_configs_are_scoped() {
     let d = Driver {
         engine: Path::new(r"C:\Program Files\EditR\editr-engine.exe"),
         token: uuid::Uuid::new_v4(),
+        mode: "direct",
     };
     for kind in Kind::ALL {
         let args = driver_args(kind, &d);
@@ -954,6 +969,22 @@ fn direct_configs_are_scoped() {
         }
         assert_eq!(body.contains(&d.token.to_string()), kind != Kind::Gemini);
         assert!(!body.contains("usr_do"));
+        let crew = driver_args(kind, &Driver { mode: "crew", ..d }).join(" ");
+        assert!(
+            crew.contains("crew_start")
+                && crew.contains("crew_wait")
+                && !crew.contains("screenshot")
+        );
+        let delegated = driver_args(
+            kind,
+            &Driver {
+                mode: "planner",
+                ..d
+            },
+        )
+        .join(" ");
+        assert!(delegated.contains("usr_do") && delegated.contains("usr_look"));
+        assert!(!delegated.contains("screenshot") && !delegated.contains("type_text"));
         if kind == Kind::Claude {
             assert!(body.contains("--strict-mcp-config"))
         }
@@ -984,11 +1015,25 @@ async fn isolated_direct_turns() {
             Driver {
                 engine: &engine,
                 token,
+                mode: "direct",
             },
         )
         .await
         .unwrap();
         assert_eq!(answer.trim(), "Direct");
+        let planner = drive(
+            t,
+            "ANSWER:Planner",
+            &options,
+            Driver {
+                engine: &engine,
+                token: uuid::Uuid::new_v4(),
+                mode: "planner",
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(planner.trim(), "Planner");
         let answer = ask(t, "ANSWER:Ordinary", &options).await.unwrap();
         assert_eq!(answer.trim(), "Ordinary");
         let log = std::fs::read_to_string(dir.path().join("calls.jsonl")).unwrap();
@@ -997,6 +1042,15 @@ async fn isolated_direct_turns() {
             .rev()
             .map(|l| serde_json::from_str::<Value>(l).unwrap());
         let regular = calls.next().unwrap();
+        let planner = calls.next().unwrap();
+        assert!(planner["args"].to_string().contains("usr_do"));
+        assert!(!planner["args"].to_string().contains("screenshot"));
+        if t.kind == Kind::Gemini {
+            assert_eq!(planner["direct"], "planner");
+            let registration = calls.next().unwrap();
+            assert_eq!(registration["args"], serde_json::json!(["mcp", "list"]));
+            assert_eq!(registration["has_port"], false);
+        }
         let direct = calls.next().unwrap();
         assert_eq!(regular["has_port"], false);
         assert!(!regular.to_string().contains("editr_computer"));

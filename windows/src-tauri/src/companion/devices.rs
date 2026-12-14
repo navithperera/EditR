@@ -30,6 +30,8 @@ pub struct Device {
     /// off, read or post.
     #[serde(default = "post")]
     pub chat: String,
+    #[serde(default = "off")]
+    pub computer: String,
     /// off, see or answer.
     #[serde(default = "answer")]
     pub requests: String,
@@ -48,7 +50,17 @@ fn answer() -> String {
     "answer".into()
 }
 
+fn off() -> String {
+    "off".into()
+}
 impl Device {
+    pub fn access(&self) -> &'static str {
+        match self.computer.as_str() {
+            "control" if !self.is_computer() && self.chat == "post" => "control",
+            "watch" if !self.is_computer() => "watch",
+            _ => "off",
+        }
+    }
     pub fn is_computer(&self) -> bool {
         self.kind.as_deref() == Some("mac")
     }
@@ -98,7 +110,7 @@ pub fn save<T: Serialize>(support: &Path, name: &str, items: &[T]) -> Result<(),
 pub fn settings(d: &Device, level: Option<&str>) -> Value {
     json!({
         "id": d.id, "name": d.name, "changes": d.changes, "approve": d.approve,
-        "chat": d.chat, "requests": d.requests, "level": level.unwrap_or("personal"),
+        "chat": d.chat, "computer":d.access(), "requests": d.requests, "level": level.unwrap_or("personal"),
     })
 }
 
@@ -175,6 +187,7 @@ mod tests {
         std::fs::write(folder(dir.path()).join("devices.json"), mac).unwrap();
         let mut devices: Vec<Device> = load(dir.path(), "devices.json");
         assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].access(), "off");
         assert!(!devices[0].is_computer());
         assert_eq!(devices[0].client(), "device:1");
         devices[0].kind = Some("mac".into());

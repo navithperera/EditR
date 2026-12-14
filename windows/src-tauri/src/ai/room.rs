@@ -49,6 +49,8 @@ pub struct Post {
     /// ISO 8601 in UTC, as the Mac sends it.
     pub date: String,
     pub kind: PostKind,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
 }
 
 /// Which AI a member EditR runs is. The on-device model joins in Phase 6.
@@ -287,7 +289,12 @@ pub fn mentions(message: &str, name: &str) -> bool {
 
 /// Reserve space for the triggering post, then include as much recent context as fits.
 pub fn transcript(posts: &[Post], trigger: &Post, count: usize, limit: usize) -> String {
-    let target = format!("Reply to {}: {}", trigger.sender, trigger.message);
+    let note = if trigger.spoken {
+        " (spoken, transcription may contain errors)"
+    } else {
+        ""
+    };
+    let target = format!("Reply to {}{note}: {}", trigger.sender, trigger.message);
     let mut remaining = limit as i64 - target.len() as i64;
     let mut context = Vec::new();
     let start = posts.len().saturating_sub(count);
@@ -1022,6 +1029,9 @@ impl Room {
 
     /// The owner's own message. Members EditR runs may answer it.
     pub fn say(&self, text: &str) -> bool {
+        self.say_as(text, false)
+    }
+    pub fn say_as(&self, text: &str, spoken: bool) -> bool {
         let message = text.trim();
         {
             let s = self.state.lock().unwrap();
@@ -1029,7 +1039,7 @@ impl Room {
                 return false;
             }
         }
-        self.append(OWNER, message, PostKind::Owner, false);
+        self.append(OWNER, message, PostKind::Owner, false, spoken);
         true
     }
 
@@ -1052,14 +1062,14 @@ impl Room {
         } else {
             (sender, PostKind::Ai)
         };
-        self.append(sender, &text, kind, true);
+        self.append(sender, &text, kind, true, false);
         Some(self.state.lock().unwrap().sequence)
     }
 
-    fn append(&self, sender: &str, message: &str, kind: PostKind, quiet: bool) {
+    fn append(&self, sender: &str, message: &str, kind: PostKind, quiet: bool, spoken: bool) {
         {
             let mut s = self.state.lock().unwrap();
-            Self::append_in(&mut s, sender, message, kind, quiet);
+            Self::append_in(&mut s, sender, message, kind, quiet, spoken);
         }
         self.schedule_save();
         if !quiet {
@@ -1067,7 +1077,14 @@ impl Room {
         }
         self.changed();
     }
-    fn append_in(s: &mut State, sender: &str, message: &str, kind: PostKind, quiet: bool) {
+    fn append_in(
+        s: &mut State,
+        sender: &str,
+        message: &str,
+        kind: PostKind,
+        quiet: bool,
+        spoken: bool,
+    ) {
         s.sequence += 1;
         if s.posts.len() >= SERVED {
             let expired = s.posts.remove(0).id;
@@ -1079,6 +1096,7 @@ impl Room {
             message: message.into(),
             date: crate::companion::devices::now(),
             kind,
+            spoken,
         };
         s.posts.push(post.clone());
         s.transcript.push(post.clone());
@@ -1188,12 +1206,12 @@ impl Room {
                             return error("That request ID was used for another message.");
                         }
                     } else {
-                        Self::append_in(&mut s, &sender, message, PostKind::Ai, false);
+                        Self::append_in(&mut s, &sender, message, PostKind::Ai, false, false);
                         let sequence = s.sequence;
                         s.requests.insert(key, sequence);
                     }
                 } else {
-                    Self::append_in(&mut s, &sender, message, PostKind::Ai, false);
+                    Self::append_in(&mut s, &sender, message, PostKind::Ai, false, false);
                 }
                 (
                     json!({"members": Self::names(&s), "stayTuned": s.stay_tuned,
@@ -1429,6 +1447,7 @@ impl Room {
                             &member.name,
                             cut(&message, MESSAGE_LIMIT),
                             kind,
+                            false,
                             false,
                         );
                         true
@@ -1794,9 +1813,20 @@ mod tests {
             message: message.into(),
             date: "2026-12-04T10:00:00Z".into(),
             kind,
+            spoken: false,
         }
     }
 
+    #[test]
+    fn spoken_round_trip_and_old_posts() {
+        let mut p = post(5, "You", "hello", PostKind::Owner);
+        let old = serde_json::to_value(&p).unwrap();
+        assert!(old.get("spoken").is_none());
+        assert!(!serde_json::from_value::<Post>(old).unwrap().spoken);
+        p.spoken = true;
+        assert_eq!(serde_json::to_value(&p).unwrap()["spoken"], true);
+        assert!(transcript(&[], &p, 10, 500).contains("transcription"));
+    }
     #[test]
     fn mentions_match_whole_names_and_copies() {
         assert!(mentions("@Claude what do you think?", "Claude"));

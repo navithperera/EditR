@@ -9,6 +9,7 @@ import { engine, message } from "./bridge";
 import type { Budget, CouncilEvent, Outcome } from "./chat";
 
 export interface Post {
+  spoken?: boolean;
   id: number;
   sender: string;
   message: string;
@@ -184,6 +185,7 @@ class Chats {
     }
   }
 
+  openVoice = false;
   async open() {
     this.opened = null;
     await this.act("open", {}, null);

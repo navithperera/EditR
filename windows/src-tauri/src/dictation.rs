@@ -55,9 +55,12 @@ pub fn dictation_start(
             );
         };
         say("", true, "");
-        let (text, issue) = match listen(&model.join("ggml-base.bin"), &stop, &|text| {
-            say(text, true, "")
-        }) {
+        let (text, issue) = match listen(
+            &model.join("ggml-base.bin"),
+            &stop,
+            target.starts_with("live-"),
+            &|text| say(text, true, ""),
+        ) {
             Ok(text) => (text, String::new()),
             Err((text, issue)) => (text, issue),
         };
@@ -76,8 +79,9 @@ pub fn dictation_start(
 
 /// Stop listening; the last of what was said is still read.
 #[tauri::command]
-pub fn dictation_stop(dictation: State<'_, Dictation>) {
-    if let Some((_, stop)) = dictation.session.lock().unwrap().take() {
+pub fn dictation_stop(dictation: State<'_, Dictation>, target: Option<String>) {
+    let mut session = dictation.session.lock().unwrap();
+    if let Some((_, stop)) = session.take_if(|(id, _)| target.as_ref().is_none_or(|t| t == id)) {
         stop.store(true, Ordering::SeqCst);
     }
 }
@@ -87,6 +91,7 @@ pub fn dictation_stop(dictation: State<'_, Dictation>) {
 fn listen(
     model: &std::path::Path,
     stop: &Arc<AtomicBool>,
+    live_turn: bool,
     heard: &dyn Fn(&str),
 ) -> Result<String, (String, String)> {
     let failed = |e: String| (String::new(), e);
@@ -99,10 +104,27 @@ fn listen(
     let started = Instant::now();
     let mut text = Transcript::default();
     let mut read = 0;
+    let mut voice = VoiceGate::default();
+    struct StopOnDrop(Arc<AtomicBool>);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst)
+        }
+    }
+    let _cleanup = StopOnDrop(stop.clone());
     loop {
         let ended = stop.load(Ordering::SeqCst) || microphone.is_finished();
         if !ended {
             std::thread::sleep(Duration::from_millis(100));
+            if live_turn && voice.finished(&audio.lock().unwrap()) {
+                stop.store(true, Ordering::SeqCst);
+                continue;
+            }
+            if live_turn && started.elapsed() >= Duration::from_secs(60) {
+                stop.store(true, Ordering::SeqCst);
+                let _ = microphone.join();
+                return Err((text.current(), "Live listening timed out.".into()));
+            }
             if started.elapsed() >= LONGEST {
                 stop.store(true, Ordering::SeqCst);
             }
@@ -131,6 +153,44 @@ fn listen(
             };
         }
     }
+}
+
+// Live only. Require sustained speech before 1.1 seconds of quiet. Process
+// each 20 ms frame once, even if transcription blocked for several seconds.
+#[derive(Default)]
+struct VoiceGate {
+    through: usize,
+    voiced: usize,
+    quiet: usize,
+}
+impl VoiceGate {
+    fn finished(&mut self, samples: &[f32]) -> bool {
+        const N: usize = RATE / 50;
+        for block in samples[self.through..].as_chunks::<N>().0 {
+            self.through += N;
+            if block.iter().map(|s| s * s).sum::<f32>() > N as f32 * 0.0001 {
+                self.voiced += 1;
+                self.quiet = 0;
+            } else {
+                self.quiet += 1;
+                if self.quiet >= 55 && self.voiced < 10 {
+                    self.voiced = 0
+                }
+            }
+        }
+        self.voiced >= 10 && self.quiet >= 55
+    }
+}
+#[test]
+fn live_ignores_silence_until_speech() {
+    let mut gate = VoiceGate::default();
+    let mut samples = vec![0.; RATE * 2];
+    assert!(!gate.finished(&samples));
+    samples.extend(vec![0.2; RATE]);
+    samples.extend(vec![0.; RATE]);
+    assert!(!gate.finished(&samples));
+    samples.extend(vec![0.; RATE / 10]);
+    assert!(gate.finished(&samples));
 }
 
 /// What has been heard: finished parts, and the part being spoken.

@@ -1,0 +1,128 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { message } from "../../lib/bridge";
+  import { brain } from "../../lib/brain.svelte";
+  import { chats, type ChatView } from "../../lib/chats.svelte";
+  import { prefs } from "../../lib/prefs.svelte";
+  import { currentTurn, excerpt, liveCommand, readAloud } from "../../lib/voice";
+  import Button from "../Button.svelte";
+
+  let { view, close }: { view: ChatView; close: () => void } = $props();
+  const room = $derived(view.chat.id);
+  const audience = $derived(view.members.people.map((p) => p.name).join(", "));
+  let active = $state("");
+  let listening = $state(false);
+  let waiting = $state(false);
+  let speaking = $state(false);
+  let transcript = $state("");
+  let issue = $state("");
+  let reply = $state("");
+  let ready = $state(false);
+  let through = $state(0);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let subscribed = "";
+  const paused = $derived(!listening && !speaking && !waiting);
+
+  function mute() {
+    const target = active;
+    active = "";
+    clearTimeout(timeout);
+    if (target && listening) void invoke("dictation_stop", { target });
+    if (speaking) window.speechSynthesis?.cancel();
+    listening = waiting = speaking = false;
+  }
+  function end() { mute(); close(); }
+  async function start() {
+    if (!ready || !paused || document.hidden || room !== chats.shown || !audience || view.council.on) return;
+    subscribed = audience;
+    issue = transcript = "";
+    const target = "live-" + crypto.randomUUID();
+    active = target;
+    listening = true;
+    timeout = setTimeout(() => { if (active === target && (waiting || listening)) { mute(); issue = "Live timed out."; } }, 120000);
+    try {
+      await invoke("dictation_start", { target });
+      if (target !== active) void invoke("dictation_stop", { target });
+    } catch (error) {
+      if (target === active) { mute(); issue = message(error); }
+    }
+  }
+  type Heard = { target: string; listening: boolean; text: string; issue: string };
+  async function heard(event: Heard) {
+    if (!currentTurn(active, event.target, room, chats.shown) || !listening) return;
+    if (document.hidden || audience !== subscribed || view.council.on) { mute(); return; }
+    transcript = event.text;
+    if (event.listening) return;
+    listening = false;
+    if (event.issue) { mute(); issue = event.issue; return; }
+    const command = liveCommand(event.text);
+    if (command === "end") { end(); return; }
+    if (command !== "say") { mute(); return; }
+    through = view.posts.at(-1)?.id ?? 0;
+    waiting = true;
+    try {
+      await invoke("chat_action", { id: room, action: "say", params: { text: transcript, spoken: true } });
+      if (event.target === active) await chats.refresh();
+    } catch (error) {
+      if (event.target === active) { mute(); issue = message(error); }
+    }
+  }
+  $effect(() => {
+    if (active && (room !== chats.shown || audience !== subscribed || view.council.on || brain.settingsOpen)) mute();
+    if (waiting && view.issue) { issue = view.issue; mute(); return; }
+    if (!waiting || view.chat.typing.length || view.chat.busy) return;
+    const last = view.posts.at(-1);
+    if (!last || last.kind === "owner" || last.id <= through) return;
+    waiting = false;
+    clearTimeout(timeout);
+    reply = excerpt(last.message);
+    const target = active;
+    speaking = true;
+    readAloud(reply, prefs.values.liveVoice, prefs.values.liveSpeed, () => {
+      if (active !== target) return;
+      timeout = setTimeout(() => {
+        if (active !== target) return;
+        speaking = false;
+        void start();
+      }, 450);
+    });
+  });
+  onMount(() => {
+    let disposed = false;
+    const visible = listen<boolean>("main-visible", (e) => { if (!e.payload) mute(); });
+    const off = listen<Heard>("dictation", (e) => void heard(e.payload));
+    void off.then(() => { if (!disposed) ready = true; });
+    const hide = () => { if (document.hidden) mute(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      disposed = true;
+      mute();
+      document.removeEventListener("visibilitychange", hide);
+      void off.then((stop) => stop());
+      void visible.then((stop) => stop());
+    };
+  });
+</script>
+
+<div class="card live">
+  <strong>Live voice · {listening ? "Listening" : waiting ? "Waiting for a reply" : speaking ? "Playing reply" : "Muted"}</strong>
+  <p class="secondary">{audience ? "After a pause, speech is posted to this chat with " + audience + ". Listening pauses during replies." : "Add an AI to the chat to start."}</p>
+  {#if transcript}<p class="selectable"><em>“{transcript}”</em></p>{/if}
+  {#if reply}<p class="selectable">{reply}</p>{/if}
+  {#if issue}<p role="alert">{issue}</p>{/if}
+  <div class="row">
+    {#if paused}
+      <Button icon="mic" disabled={!ready || !audience || view.council.on || view.chat.busy} onclick={start}>Start Listening</Button>
+      <Button onclick={() => brain.openSettings("voice")}>Voice</Button>
+    {:else}
+      <Button onclick={mute}>{speaking ? "Stop Speaking" : "Mute"}</Button>
+    {/if}
+    <Button onclick={end}>End</Button>
+  </div>
+</div>
+<style>
+  .live { display: grid; gap: 8px; padding: 12px; max-height: 38vh; overflow: auto; }
+  p { margin: 0; overflow-wrap: anywhere; }
+</style>

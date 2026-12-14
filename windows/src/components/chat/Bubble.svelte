@@ -25,7 +25,7 @@
         {#if post.kind === "onDevice"}<span class="secondary" title="Runs on this PC"><Icon name="laptop" size={12} /></span>{/if}
       </span>
     {/if}
-    <div class="bubble selectable" style:--tint={tint}>{post.message}</div>
+    <div class="bubble selectable" style:--tint={tint}>{#if post.spoken}<Icon name="mic" size={14} /> <em>“{post.message}”</em>{:else}{post.message}{/if}</div>
     <span class="t-caption2 time">{time}</span>
   </div>
 </div>

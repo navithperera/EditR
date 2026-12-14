@@ -279,6 +279,31 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Windows OCR on 56 generated nine-button images, seed 6513, light and dark, Segoe UI, Arial and Calibri at 96–192 DPI. 486/500 inside the target, 14 misses, no wrong controls, median 15 ms and p95 31 ms per image. This measures recognition on offscreen fixtures only.
 - [~] **≠** Only the approved Notepad editor is actionable. Windows UI Automation, local OCR and optional LM Studio vision finder share the Direct guard. No clipboard access, other apps, navigation, closing windows or model retry. Frames are compared after input and cannot prove the intended edit. Real finder accuracy, reasoning models, multi-monitor input and full end-to-end execution remain unverified.
 
+### Computer Use · C5
+
+- [x] Separate planner and executor tool lists. The planner pipe refuses raw input and screenshots. Hybrid returns label presence and step reports. The local draft parser rejects unknown tools and malformed plans. Five pace settings bound actions, hand-off time and settling.
+- [~] **≠** Only one approved Notepad editor. Tandem starts an isolated executor per hand-off and carries a bounded history of this turn. Local planning with Phi or LM Studio drafts one structured call for review. Live model compatibility, real input and multi-app execution remain unverified.
+
+### Computer Use · C6
+
+- [x] Unit tests cover silence after speech, old and spoken posts, transcript warnings, stale turn filtering and short reply excerpts. The composer grows to 20 lines.
+- [~] **≠** Go Live opens a group chat panel and starts muted. Whisper runs on this PC. Only installed local WebView voices are offered. Listening pauses during replies. A real microphone, playback and saved chat reopening remain unverified. Standalone Computer Use voice driving, a floating voice panel, talk-over, spoken approval, steering and an external voice endpoint are outstanding.
+
+### Computer Use · C7
+
+- [x] The entire local plan is checked for foreground actions before the first step. Borrow the screen is opt-in and resets after use. A failed UI Automation call cannot fall through to foreground SendInput.
+- [~] **≠** Background mode supports label checks, waiting and vertical UI Automation scroll in one approved Notepad window. Foreground plans return to EditR and attempt to restore the pointer on uninterrupted success. Background editing, other applications and two-window focus tests remain unverified.
+
+### Computer Use · C8
+
+- [x] Crew tool list is separate from Direct and Hybrid. Tests check the worker count, duplicate names, memory threshold and planner tool boundaries.
+- [~] **≠** Up to six named workers share one approved Notepad editor in sequence. Each worker has an effort setting and approval marker. The memory estimate reserves 1 GiB plus 128 MiB per worker before model-specific checks. Jobs run on crew_start and return a one-use report ID for crew_wait. Failure stops the session. Parallel applications, Crew voice control, partial recovery and live workers are unverified.
+
+### Computer Use · C9
+
+- [x] Per-phone Off, Follow and stop, and Control. Control needs chat posting. Reducing chat access clears Control. Windows checks the paired session, answer key, action and one-use request ID. PC identity remains in discovery, pairing, QR and hello.
+- [~] **≠** Follow shows generic progress only. Control may select a planner for the next Settings refresh. Starting input still needs review on the PC. Pause takes effect between actions. Typed or spoken instructions post to the current live group and stop the turn for fresh review. Android handles biometrics, speech and notifications. Simulated phone coverage only.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*

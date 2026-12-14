@@ -16,6 +16,9 @@ pub type Reply = Pin<Box<dyn Future<Output = Answer> + Send>>;
 /// What the app gives the server: its chats and requests, and a way to act on them.
 pub trait Bridge: Send + Sync {
     /// Every waiting AI permission request, in the phone's format (see [`request`]).
+    fn computer(&self, _method: &str, _p: &Value, _access: &str) -> Answer {
+        Err("Computer Use is unavailable.".into())
+    }
     fn requests(&self) -> Vec<Value>;
     /// Every open chat as one line each: id, title, council, live, onAir, busy, members, typing
     /// and latest.
@@ -63,7 +66,40 @@ fn unsent(posts: &[Value], sent: Option<u64>) -> (Vec<Value>, Option<u64>) {
 }
 
 impl Inner {
-    fn bridge(&self) -> Result<Arc<dyn Bridge>, String> {
+    fn computer(&self, session: u64, method: &str, p: &Value) -> Answer {
+        const NO: &str = "Check Computer Use access on your PC.";
+        let state = self.state.lock().unwrap();
+        let s = state.sessions.get(&session).ok_or(NO)?;
+        let d = state
+            .devices
+            .iter()
+            .find(|d| Some(&d.id) == s.device.as_ref() && d.fingerprint == s.fingerprint)
+            .ok_or(NO)?;
+        let access = d.access();
+        match method {
+            "computer.state" | "computer.stop" if access != "off" => {}
+            "computer.pause" | "computer.resume" | "computer.mode" | "computer.say"
+                if access == "control" => {}
+            "computer.answer" if access == "control" => {
+                let id = p["id"].as_str().ok_or(NO)?;
+                let answer = p["answer"].as_str().ok_or(NO)?;
+                if id.is_empty()
+                    || id.contains('|')
+                    || !matches!(answer, "once" | "chat" | "deny")
+                    || !verify(
+                        &format!("editr-computer|{id}|{answer}"),
+                        p["signature"].as_str().unwrap_or_default(),
+                        &d.answer_key,
+                    )
+                {
+                    return Err("Invalid Computer Use answer.".into());
+                }
+            }
+            _ => return Err(NO.into()),
+        }
+        self.bridge()?.computer(method, p, access)
+    }
+    pub(super) fn bridge(&self) -> Result<Arc<dyn Bridge>, String> {
         self.bridge
             .read()
             .unwrap()
@@ -102,6 +138,7 @@ impl Inner {
     ) -> Option<Answer> {
         let text = |key: &str| p[key].as_str().map(str::to_string);
         let answer = match method {
+            m if m.starts_with("computer.") => self.computer(session, m, p),
             "requests.list" => Ok(self.requests_for(device)),
             "requests.answer" => self.answer_request(p, device).await,
             "requests.explain" => match text("id").filter(|_| device.requests != "off") {

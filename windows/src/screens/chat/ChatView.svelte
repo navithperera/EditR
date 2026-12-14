@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LiveChat from "../../components/chat/LiveChat.svelte";
   import PixelActivity from "../../components/PixelActivity.svelte";
   import { prefs } from "../../lib/prefs.svelte";
   // One chat, as the Mac's ChatView: the owner, the AIs EditR runs and any AI chats invited in.
@@ -24,6 +25,7 @@
 
   let { view }: { view: ChatView } = $props();
 
+  let live = $state(false);
   let draft = $state("");
   let saving = $state(false);
   let more = $state(false);
@@ -34,6 +36,8 @@
   // Each chat keeps its unsent draft while you look at others.
   $effect(() => {
     if (view.chat.id !== shownId) {
+      live = chats.openVoice;
+      chats.openVoice = false;
       shownId = view.chat.id;
       draft = view.draft;
     }
@@ -62,7 +66,7 @@
   function fit() {
     if (!field) return;
     field.style.height = "auto";
-    field.style.height = `${Math.min(field.scrollHeight, 5 * 22 + 16)}px`;
+    field.style.height = `${Math.min(field.scrollHeight, 20 * 22 + 16)}px`;
   }
 
   const council = $derived(view.council);
@@ -226,6 +230,9 @@
     {/if}
   </div>
 
+  {#if live && !council.on}
+    {#key view.chat.id}<LiveChat {view} close={() => (live = false)} />{/key}
+  {/if}
   <div class="composer">
     <div class="line">
       <textarea
@@ -246,10 +253,12 @@
         title={hearing ? "Stop listening" : "Speak your message. EditR listens on this PC until you press this again."}
         aria-label={hearing ? "Stop listening" : "Speak"}
         aria-pressed={hearing}
+        disabled={live}
         onclick={speak}
       >
         <Icon name={hearing ? "micFill" : "mic"} size={20} />
       </button>
+      {#if !live && !council.on}<Button disabled={hearing} onclick={() => (live = true)}>Go Live</Button>{/if}
       {#if council.running}
         <Button kind="primary" icon="stop" title="Stop the council" onclick={() => void chats.act("stop")}>Stop</Button>
       {:else}
@@ -435,7 +444,7 @@
     flex: 1;
     resize: none;
     min-height: 36px;
-    max-height: 126px;
+    max-height: min(456px, 50vh);
     padding: 8px 12px;
     line-height: 20px;
   }

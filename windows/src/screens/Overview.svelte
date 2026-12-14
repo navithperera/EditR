@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chats } from "../lib/chats.svelte";
   import { openPath } from "@tauri-apps/plugin-opener";
   import { areaKind, areaNames, brain } from "../lib/brain.svelte";
   import type { IconName } from "../lib/icons";
@@ -161,6 +162,7 @@
     <div class="row actions">
       <Button icon="compose" onclick={() => (brain.sheet = "newNote")}>New Note</Button>
       <Button icon="chat" onclick={() => brain.go("chat")}>Start a Chat</Button>
+      <Button icon="mic" onclick={async () => { await chats.open(); chats.openVoice = true; brain.go("chat"); }}>Go Live</Button>
     </div>
 
     {#if brain.status}

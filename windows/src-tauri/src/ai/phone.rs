@@ -25,6 +25,26 @@ impl Phone {
 }
 
 impl Bridge for Phone {
+    fn computer(&self, method: &str, p: &Value, access: &str) -> Result<Value, String> {
+        let direct = self.handle.state::<crate::computer::direct::Direct>();
+        if matches!(method, "computer.mode" | "computer.say") {
+            let chats = self.handle.state::<Chats>();
+            let room = chats.hub.shown();
+            if p["chat"] != room.id || room.council_on() {
+                return Err("Choose the current group chat on your PC.".into());
+            }
+            if method == "computer.say" {
+                let text = p["text"].as_str().unwrap_or_default();
+                if !room.say_as(text, p["spoken"] == true) {
+                    return Err("Open a live group chat and write a shorter message.".into());
+                }
+                // A revised instruction cannot change an already reviewed input plan.
+                direct.stop();
+                return Ok(json!({"posted":true}));
+            }
+        }
+        direct.phone(method, p, access)
+    }
     fn requests(&self) -> Vec<Value> {
         self.center()
             .pending()

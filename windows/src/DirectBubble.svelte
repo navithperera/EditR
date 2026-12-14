@@ -1,10 +1,13 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import { colors } from "./lib/delegation";
   import { stopControls } from "./lib/computer";
 
   interface Status {
     driver: string;
+    held?: boolean;
+    worker?: number;
     step: string;
     pointer: boolean;
     style: string;
@@ -45,7 +48,7 @@
   <header>
     <div>
       <strong>{#if status?.pointer}<span aria-hidden="true">➤ </span>{/if}{status?.driver ?? "Direct"}{status?.driver === "Stop test" ? "" : " · Notepad"}</strong>
-      <div class="step">{status?.step ?? "Starting…"}</div>
+      <div class="step">{status?.held ? "Paused by phone" : status?.step ?? "Starting…"}</div>
     </div>
     {#if controls.clickable}
       <button onclick={stop}>Ctrl+Alt+Esc</button>
@@ -62,14 +65,14 @@
         <img bind:this={image} alt="Approved Notepad window" src={"data:image/jpeg;base64," + approval.image}
           onload={() => (scale = image ? image.clientWidth / image.naturalWidth : 0)} />
         {#if status?.pointer && approval.point && image && scale}
-          <span class="marker" style:left={approval.point[0] * scale + "px"} style:top={approval.point[1] * scale + "px"}>◉ {status.driver}</span>
+          <span class="marker" style:background={colors[status.worker ?? 0]} style:left={approval.point[0] * scale + "px"} style:top={approval.point[1] * scale + "px"}>◉ {status.driver}</span>
         {/if}
       </div>
       <div>{approval.full ? "Keyboard and pointer" : "Pointer only"} · Edits always ask again.</div>
       <footer>
         <button onclick={() => answer("deny")}>Deny and Stop</button>
         <button onclick={() => answer("once")}>Allow Once</button>
-        {#if approval.grant}<button onclick={() => answer("chat")}>Allow for Chat</button>{/if}
+        {#if approval.grant && !approval.confirm}<button onclick={() => answer("chat")}>Allow for Chat</button>{/if}
       </footer>
     </div>
   {/if}

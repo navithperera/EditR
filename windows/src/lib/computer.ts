@@ -28,7 +28,13 @@ export function stopControls(style: string) {
   };
 }
 
+export function phoneAccess(level: string | undefined, chat: string) {
+  if (level === "watch") return "watch";
+  return level === "control" && chat === "post" ? "control" : "off";
+}
+
 export interface DirectInfo {
+  phoneMode?: "direct" | "hybrid" | "tandem" | "crew" | "off" | null;
   room: string;
   title: string;
   drivers: { name: string; kind: string; model: string; efforts?: string[] }[];

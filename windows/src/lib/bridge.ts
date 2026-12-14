@@ -40,6 +40,7 @@ export interface DeviceRow {
   approve: boolean;
   chat: string;
   requests: string;
+  computer?: string;
   /** "mac" for another computer. */
   kind?: string;
   connected: boolean;
@@ -104,6 +105,7 @@ export const companion = {
   pairEnd: () => invoke<void>("companion_pair_end"),
   pairConfirm: () => invoke<void>("companion_pair_confirm"),
   device: (id: string, changes: string | null, approve: boolean | null) => invoke<void>("companion_device", { id, changes, approve }),
+  computer: (id: string, access: string) => invoke<void>("companion_computer", { id, access }),
   modes: (id: string, chat: string | null, requests: string | null) => invoke<void>("companion_modes", { id, chat, requests }),
   level: (id: string, level: string) => invoke<void>("companion_level", { id, level }),
   remove: (id: string) => invoke<void>("companion_remove", { id }),

@@ -28,6 +28,7 @@
     { id: "local", title: "On-Device AI", icon: "cpu" },
     { id: "models", title: "Models", icon: "brain" },
     { id: "computer", title: "Computer Use", icon: "laptop" },
+    { id: "voice", title: "Voice", icon: "mic" },
     { id: "phones", title: "Devices", icon: "devices" },
     { id: "dreamr", title: "DreamR", icon: "moon" },
   ];
@@ -100,6 +101,10 @@
           <computer.default />
         {:catch}
           <p role="alert">Couldn’t open Computer Use. Reopen Settings to try again.</p>
+        {/await}
+      {:else if pane.id === "voice"}
+        {#await import("./settings/VoiceSettings.svelte") then voice}
+          <voice.default />
         {/await}
       {:else if pane.id === "phones"}
         <DevicesSettings />

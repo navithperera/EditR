@@ -76,7 +76,7 @@ impl Inventory {
     }
 }
 
-fn memory() -> u64 {
+pub(crate) fn memory() -> u64 {
     let mut m = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
