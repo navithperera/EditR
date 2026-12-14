@@ -24,8 +24,8 @@
     <span class="title" data-tauri-drag-region>{title}</span>
   </div>
   <div class="centre" data-tauri-drag-region>{@render centre?.()}</div>
-  <div class="tools">{@render tools?.()}</div>
-  <div class="caption" role="group" aria-label="Window">
+  <div class="tools" data-tauri-drag-region>{@render tools?.()}</div>
+  <div class="caption" role="group" aria-label="Window" data-tauri-drag-region>
     <button type="button" aria-label="Minimize" title="Minimize" onclick={() => win.minimize()}>&#xE921;</button>
     <button type="button" aria-label={maximized ? "Restore" : "Maximize"} title={maximized ? "Restore" : "Maximize"} onclick={() => win.toggleMaximize()}
       >{@html maximized ? "&#xE923;" : "&#xE922;"}</button

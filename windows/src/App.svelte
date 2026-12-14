@@ -433,10 +433,14 @@
 {/if}
 
 <style>
+  /* The window paints its style's canvas itself (transparent under Native's Mica) rather than
+     leaving it to the page behind, which WebView2 sometimes skips on a transparent window and
+     the title bar then shows the desktop through. */
   .window {
     display: flex;
     flex-direction: column;
     height: 100%;
+    background: var(--canvas);
   }
   .busy {
     pointer-events: none;
