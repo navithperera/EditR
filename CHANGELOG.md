@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Windows no longer says "Mac".** Messages about linking to another computer, bringing memories over and reading another computer's notes say "this PC" and "the other computer" on Windows. The Mac keeps its wording.
 - **The message box lines up on Windows.** The message box, microphone, Live button, Solo's model chip and Send stand one height, and the chip sits in the row beside Send. The message box is a little shorter.
 - **Thinking marks for every style on Windows.** While an AI thinks, Folio rules a fine rust line with a slim nib, then lets the ink fade and rules the next; Bloom turns and morphs a scalloped shape in a tonal circle. Native keeps its dots and Retro its pixel crest. Work with no measure of progress in Folio and Bloom shows the same marks.
 - **The Live button in each style on Windows,** with a pulsing red dot while on air: Retro's tally light with a ring of pixels, Folio's pill that fills with rust, Bloom's pill with bars that follow your voice and a glow that swells as you speak. Native keeps the waveform. It stays in the message row and ends Live when pressed again.

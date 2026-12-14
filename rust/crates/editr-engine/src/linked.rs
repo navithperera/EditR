@@ -32,17 +32,20 @@ pub fn ask(port: &str, method: &str, params: Value, level: &str, wait: Duration)
         // The port is open but refused: say so rather than hide the other Mac.
         Err(e) => {
             return Some(Answer {
-                device: "the other Mac".into(),
-                this: "this Mac".into(),
+                device: format!("the other {}", editr_engine::OTHER_KIND),
+                this: format!("this {}", editr_engine::THIS_KIND),
                 result: Err(e),
             });
         }
     };
     let device = reply["device"]
         .as_str()
-        .unwrap_or("the other Mac")
-        .to_owned();
-    let this = reply["this"].as_str().unwrap_or("this Mac").to_owned();
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("the other {}", editr_engine::OTHER_KIND));
+    let this = reply["this"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("this {}", editr_engine::THIS_KIND));
     let result = (|| {
         let ticket = reply["ticket"].as_str().unwrap_or_default().to_owned();
         ensure!(!ticket.is_empty(), "EditR didn't take the request");
@@ -50,7 +53,9 @@ pub fn ask(port: &str, method: &str, params: Value, level: &str, wait: Duration)
         loop {
             let poll =
                 crate::wavr::send_open(port, json!({"action": "poll", "ticket": ticket}), 2.0)?
-                    .ok_or_else(|| anyhow::anyhow!("The other Mac's window closed"))?;
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("The other {}'s window closed", editr_engine::OTHER_KIND)
+                    })?;
             if poll["pending"] != true {
                 return Ok(poll["result"].clone());
             }
@@ -83,10 +88,12 @@ pub fn overview(local: Value, answer: &Answer) -> Value {
                 "this_device": answer.this,
                 "other_devices": [other(answer, "memory_map")],
                 "how": format!(
-                    "The owner has two Macs' memories open. Everything else in this overview is on {this}. \
+                    "The owner has two {kinds}' memories open. Everything else in this overview is on {this}. \
                      The memories under other_devices are on {other}: read them with read_note and device \"{other}\". \
-                     search_memory returns each device's results separately. Say which Mac a memory is on when it matters. \
+                     search_memory returns each device's results separately. Say which {kind} a memory is on when it matters. \
                      Changes you make go to {this} only.",
+                    kinds = if cfg!(target_os = "macos") { "Macs" } else { "computers" },
+                    kind = editr_engine::OTHER_KIND,
                     this = answer.this,
                     other = answer.device
                 ),

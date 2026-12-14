@@ -358,8 +358,10 @@ impl Brain {
             }
             Some(answer) if !answer.device.eq_ignore_ascii_case(device.trim()) => {
                 CallToolResult::error(vec![Content::text(format!(
-                    "The other Mac open now is {}. Leave device out to read this Mac's notes.",
-                    answer.device
+                    "The other {} open now is {}. Leave device out to read this {}'s notes.",
+                    editr_engine::OTHER_KIND,
+                    answer.device,
+                    editr_engine::THIS_KIND
                 ))])
             }
             Some(answer) => match crate::linked::note(answer) {
@@ -367,7 +369,8 @@ impl Brain {
                 Err(e) => CallToolResult::error(vec![Content::text(format!("{e:#}"))]),
             },
             None => CallToolResult::error(vec![Content::text(format!(
-                "{device} isn't open in EditR now, so only this Mac's notes can be read. Leave device out."
+                "{device} isn't open in EditR now, so only this {}'s notes can be read. Leave device out.",
+                editr_engine::THIS_KIND
             ))]),
         }
     }

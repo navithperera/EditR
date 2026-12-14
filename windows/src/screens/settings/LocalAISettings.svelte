@@ -64,7 +64,7 @@
   <div class="row intro">
     <Icon name="cpu" size={28} />
     <span class="t-callout secondary">
-      EditR's AI features run on this PC, as Apple Intelligence does on a Mac. Download only what you want; the first one also brings the
+      EditR's AI features run on this PC, so what they read stays here. Download only what you want; the first one also brings the
       ONNX Runtime they share (about {size(status?.assets.find((a) => a.key === "runtime")?.size ?? 220_000_000)}).
     </span>
   </div>

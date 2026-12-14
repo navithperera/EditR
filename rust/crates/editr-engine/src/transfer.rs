@@ -151,7 +151,8 @@ fn input(a: &Value) -> Result<Input> {
     let input: Input = serde_json::from_str(text).context("Transfer input must be JSON")?;
     ensure!(
         !input.source.trim().is_empty(),
-        "Name the Mac the memories come from"
+        "Name the {} the memories come from",
+        crate::OTHER_KIND
     );
     let mut seen = BTreeSet::new();
     for n in &input.notes {
@@ -267,7 +268,8 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             confirmed(&plan)?;
             ensure!(
                 !plan.changes.is_empty(),
-                "This Mac already has all of these memories"
+                "This {} already has all of these memories",
+                crate::THIS_KIND
             );
             if a["review"] == true || a["review"].as_str() == Some("true") {
                 let mut proposals = vec![];
@@ -318,7 +320,8 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             confirmed(&plan)?;
             ensure!(
                 !plan.changes.is_empty(),
-                "This Mac's memories already match"
+                "This {}'s memories already match",
+                crate::THIS_KIND
             );
             let applied = crate::reorganize::record_and_apply(
                 s,

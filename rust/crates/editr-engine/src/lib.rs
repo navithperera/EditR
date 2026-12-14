@@ -52,3 +52,17 @@ pub mod sections;
 pub mod split;
 pub mod status;
 pub mod transfer;
+
+/// What messages call this computer: "Mac" on a Mac, "PC" on Windows.
+pub const THIS_KIND: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "PC"
+};
+/// What messages call another computer, which may be a Mac or a PC: "Mac" on a Mac, as before,
+/// and "computer" elsewhere.
+pub const OTHER_KIND: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "computer"
+};
