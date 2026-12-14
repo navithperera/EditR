@@ -12,6 +12,7 @@
   import Button from "../../components/Button.svelte";
   import Switch from "../../components/Switch.svelte";
   import ChatStops from "./ChatStops.svelte";
+  import ConnectApps from "./ConnectApps.svelte";
   import Labeled from "./Labeled.svelte";
   import Section from "./Section.svelte";
 
@@ -73,7 +74,9 @@
   }
 </script>
 
-<Section header="Connect an AI app" footer="Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.">
+<ConnectApps />
+
+<Section header="Setup codes" footer="For any other AI app, copy its setup code. Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.">
   <Labeled title="AI app">
     <select class="field" aria-label="AI app" bind:value={client}>
       {#each setupClients as c (c)}<option value={c}>{c}</option>{/each}

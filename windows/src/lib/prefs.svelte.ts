@@ -10,6 +10,8 @@ export const defaults = {
   style: "native" as Style,
   appearance: "System" as "System" | "Daylight" | "Midnight",
   accentRGB: -1,
+  /** Bloom's seed colour, kept apart from Native's accent as on the Mac 0.6.8. */
+  bloomRGB: -1,
   folioSansHeadings: false,
   nativeInterfaceFont: "",
   folioInterfaceFont: "",
@@ -61,6 +63,10 @@ export const defaults = {
   otherMacSharesWithAIs: true,
   companionEnabled: false,
   chatsStartOnAir: false,
+  /** Set once the owner has finished or skipped Connect your AI apps. */
+  connectAIsSeen: false,
+  /** Settings › Usage: the plan chosen for each AI, by claude, codex and gemini. */
+  usagePlans: {} as Record<string, string>,
   /** Solo, Group or Council: the mode new chats start in, as on the Mac. */
   chatDefaultMode: "solo" as "solo" | "group" | "council",
   /** Solo's effort slider, lowest first, at most five; empty follows the AIs on this PC. */
@@ -86,7 +92,14 @@ export function sanitize(saved: Record<string, unknown>): Prefs {
   if (!["System", "Daylight", "Midnight"].includes(out.appearance as string)) out.appearance = "System";
   if (!styles.some(({ id }) => id === out.style)) out.style = "native";
   Object.assign(out, migrate(saved));
+  // Bloom starts from the colour chosen before it had its own.
+  if (saved.bloomRGB === undefined && typeof saved.accentRGB === "number") out.bloomRGB = saved.accentRGB;
   return out as Prefs;
+}
+
+/** The setting that holds a style's colour: Bloom's seed or everyone else's accent. */
+export function accentKey(style: string): "bloomRGB" | "accentRGB" {
+  return style === "bloom" ? "bloomRGB" : "accentRGB";
 }
 
 class PrefStore {

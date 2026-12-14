@@ -2,7 +2,7 @@
 // attribute that per-style CSS keys on, and Mica and the title-bar theme on the Rust side.
 import { system, windowStyle } from "./bridge";
 import { fontKeys, loadFont } from "./fonts";
-import { prefs } from "./prefs.svelte";
+import { prefs, accentKey } from "./prefs.svelte";
 import { defaultAccent, variables } from "./theme";
 
 class Look {
@@ -47,7 +47,7 @@ class Look {
         style,
         dark: this.dark,
         sansHeadings: prefs.values.folioSansHeadings,
-        accentRGB: prefs.values.accentRGB,
+        accentRGB: prefs.values[accentKey(style)],
         systemAccent: this.accent,
         mica: transparent && this.mica && style === "native",
       });

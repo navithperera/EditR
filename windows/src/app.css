@@ -307,3 +307,42 @@ hr {
   font-size: 17px;
   font-weight: var(--heading-weight);
 }
+
+/* Retro's sliders, every one alike, as the Mac's StyledSlider (0.6.8): a recessed tray of
+   square cells lit in the spectrum from the low end up to the value (`--fill-n`, kept by
+   lib/sliders.ts), under a dark fader cap with a lit groove. */
+[data-style="retro"] input[type="range"] {
+  appearance: none;
+  height: 26px;
+  background: transparent;
+  cursor: pointer;
+}
+[data-style="retro"] input[type="range"]::-webkit-slider-runnable-track {
+  height: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  background:
+    /* The gaps between cells. */
+    repeating-linear-gradient(90deg, transparent 0 7px, var(--canvas-solid, var(--paper)) 7px 9px) 3px 0 / calc(100% - 6px) 100% no-repeat,
+    /* The cells above the value, unlit. */
+    linear-gradient(var(--hairline), var(--hairline)) right 3px center / calc((100% - 6px) * (1 - var(--fill-n, 0.5))) 12px no-repeat,
+    /* The spectrum, yellow to red, under them. */
+    linear-gradient(90deg, #ffbe00, #ff9b00, #ff7900, #ff5229, #e93621, #c91825) 3px center / calc(100% - 6px) 12px no-repeat,
+    color-mix(in srgb, var(--hairline) 35%, transparent);
+}
+[data-style="retro"] input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 26px;
+  margin-top: -5px;
+  border-radius: 2px;
+  background: linear-gradient(#ff7900, #ff7900) center 4px / 2px 9px no-repeat, var(--text);
+  box-shadow: 0 0 0 2px var(--canvas-solid, var(--paper));
+}
+[data-style="retro"] input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+[data-style="retro"] input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

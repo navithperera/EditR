@@ -3,7 +3,9 @@
 //! Whisper (whisper.cpp and the base model, downloaded once in Settings › On-Device AI), so what
 //! you say never leaves it. Windows converts the microphone to Whisper's 16 kHz mono; what has been
 //! heard is read again every second and a half, so the text fills in as you speak, as on the Mac.
-//! The window hears `dictation` with `{target, text, listening, issue, talking}`.
+//! The window hears `dictation` with `{target, text, listening, issue, talking}`, and
+//! `dictation-level` with `{target, level}` about ten times a second while listening, for the
+//! dictation meter and the Live button's bars.
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -103,6 +105,9 @@ pub fn dictation_start(
             live,
             &|text| say(text, true, "", false),
             &|| say("", true, "", true),
+            &|level| {
+                let _ = handle.emit("dictation-level", json!({"target": target, "level": level}));
+            },
         ) {
             Ok(text) => (text, String::new()),
             Err((text, issue)) => (text, issue),
@@ -139,6 +144,7 @@ fn listen(
     live: Option<Listen>,
     heard: &dyn Fn(&str),
     talking: &dyn Fn(),
+    meter: &dyn Fn(f32),
 ) -> Result<String, (String, String)> {
     let failed = |e: String| (String::new(), e);
     let reader = Reader::load(model).map_err(failed)?;
@@ -155,6 +161,7 @@ fn listen(
     // Dictation reads everything; Live only once the owner speaks.
     let mut speaking = live.is_none();
     let mut held = false;
+    let mut metered = Instant::now();
     struct StopOnDrop(Arc<AtomicBool>);
     impl Drop for StopOnDrop {
         fn drop(&mut self) {
@@ -169,6 +176,15 @@ fn listen(
             if started.elapsed() >= LONGEST {
                 stop.store(true, Ordering::SeqCst);
                 continue;
+            }
+            // The last tenth of a second's level, for the meter.
+            if metered.elapsed() >= Duration::from_millis(100) {
+                metered = Instant::now();
+                let heard = {
+                    let audio = audio.lock().unwrap();
+                    level(&audio[audio.len().saturating_sub(RATE / 10)..])
+                };
+                meter(heard);
             }
             if let Some(key) = key {
                 let down = key_down(key);

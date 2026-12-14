@@ -372,6 +372,28 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             }
             return Ok(crate::permissions::status(&home));
         }
+        "connect status" | "connect add" | "connect remove" => {
+            // The owner's home, or a test's stand-in.
+            let home = std::env::var_os("EDITR_HOOKS_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(crate::home_directory)
+                .context("Home folder unavailable")?;
+            let exe = std::env::current_exe()?;
+            if cmd != "connect status" {
+                let app = req("app")?;
+                ensure!(
+                    crate::connections::APPS.contains(&app),
+                    "Choose claude, claude-desktop, codex or antigravity"
+                );
+                let cli = opt("cli").map(Path::new);
+                if cmd == "connect add" {
+                    crate::connections::add(&home, app, &exe, cli)?;
+                } else {
+                    crate::connections::remove(&home, app, cli)?;
+                }
+            }
+            return Ok(crate::connections::status(&home, &exe));
+        }
         "detail set" => {
             let client = crate::access::client_key(req("client")?);
             let level = req("level")?.trim().to_lowercase();

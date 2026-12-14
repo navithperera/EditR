@@ -18,6 +18,7 @@ pub mod room;
 pub mod setup;
 pub mod studio;
 pub mod tools;
+pub mod usage;
 
 /// A new lowercase UUID (version 4), for room codes, sessions and requests.
 pub fn uuid() -> String {

@@ -610,3 +610,42 @@ async fn explain_in_chat(
     }
     Err(format!("{ai} didn't reply in the chat within 90 seconds."))
 }
+
+/// The AI apps on this PC that EditR can connect to its memories, and Claude Code's command-line
+/// tool for `editr-engine connect --cli`, as the Mac's `AIConnections.refresh` finds them.
+#[tauri::command]
+pub async fn ai_connectable() -> Value {
+    // Looked for here rather than taken from the chats' setup, which may still be looking.
+    let found = tauri::async_runtime::spawn_blocking(|| tools::installed_in(&tools::search_dirs()))
+        .await
+        .unwrap_or_default();
+    connectable(&found)
+}
+
+fn connectable(tools: &[tools::Tool]) -> Value {
+    let tool = |kind: tools::Kind| tools.iter().find(|t| t.kind == kind);
+    let home = std::env::var_os("EDITR_HOOKS_HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let mut found = Vec::new();
+    if tool(tools::Kind::Claude).is_some() {
+        found.push("claude");
+    }
+    if home.join("AppData/Roaming/Claude").is_dir() || local.join("AnthropicClaude").is_dir() {
+        found.push("claude-desktop");
+    }
+    if tool(tools::Kind::Codex).is_some() || home.join(".codex").is_dir() {
+        found.push("codex");
+    }
+    if tool(tools::Kind::Gemini).is_some() || home.join(".gemini/config").is_dir() {
+        found.push("antigravity");
+    }
+    json!({
+        "found": found,
+        "cli": tool(tools::Kind::Claude).map(|t| t.path.display().to_string()),
+    })
+}

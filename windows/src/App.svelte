@@ -45,6 +45,8 @@
   import SearchPalette from "./sheets/SearchPalette.svelte";
   import DreamReview from "./sheets/DreamReview.svelte";
   import ReorganizeSheet from "./sheets/ReorganizeSheet.svelte";
+  import ConnectSetup from "./components/connect/ConnectSetup.svelte";
+  import { connections } from "./lib/connections.svelte";
 
   look.apply(true);
 
@@ -68,6 +70,15 @@
   let started = $state(false);
 
   const vault = $derived(brain.vault);
+  // Connect your AI apps, offered once a memory folder is open, as on the Mac 0.6.8.
+  let connecting = $state(false);
+  let offeredFor = "";
+  $effect(() => {
+    const path = vault?.path;
+    if (!path || offeredFor === path) return;
+    offeredFor = path;
+    void connections.shouldOffer().then((offer) => (connecting = offer));
+  });
   const note = $derived(
     ["chat", "atlas", "review", "conflicts", "timeline"].includes(brain.area)
       ? undefined
@@ -366,6 +377,10 @@
   <ReorganizeSheet />
 {:else if dreamer.reviewing}
   <DreamReview />
+{/if}
+
+{#if connecting && !brain.sheet}
+  <ConnectSetup onclose={() => (connecting = false)} />
 {/if}
 
 {#if brain.recovering}

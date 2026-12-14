@@ -14,6 +14,7 @@
   import FolderSettings from "./settings/FolderSettings.svelte";
   import GeneralSettings from "./settings/GeneralSettings.svelte";
   import HistorySettings from "./settings/HistorySettings.svelte";
+  import UsageSettings from "./settings/UsageSettings.svelte";
   import DreamSettings from "./settings/DreamSettings.svelte";
   import LocalAISettings from "./settings/LocalAISettings.svelte";
   import SearchSettings from "./settings/SearchSettings.svelte";
@@ -27,6 +28,7 @@
     { id: "atlas", title: "Atlas", icon: "globe" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
     { id: "history", title: "History", icon: "clock" },
+    { id: "usage", title: "Usage", icon: "gauge" },
     { id: "local", title: "On-Device AI", icon: "cpu" },
     { id: "models", title: "Models", icon: "brain" },
     { id: "computer", title: "Computer Use", icon: "laptop" },
@@ -86,6 +88,8 @@
         <SearchSettings />
       {:else if pane.id === "ais"}
         <AISettings bind:notice />
+      {:else if pane.id === "usage"}
+        <UsageSettings />
       {:else if pane.id === "history"}
         <HistorySettings />
       {:else if pane.id === "local"}

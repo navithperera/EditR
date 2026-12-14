@@ -55,7 +55,8 @@ async fn claude_code_runs_with_no_tools_and_the_prompt_on_stdin() {
             "--effort",
             "high",
             "--output-format",
-            "json"
+            "stream-json",
+            "--verbose"
         ]
     );
     assert_eq!(call["stdin"], "Say hello\nANSWER:Hello there");

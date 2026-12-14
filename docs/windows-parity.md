@@ -334,7 +334,7 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Model menus (seat controls, Add AI, Reorganize) put older models under More Models after a divider and show Claude Code's notes. Seat names carry versions, and mentions and copy numbers work with them (“@Claude Haiku 5.5 #2”).
 - [x] Settings › Computer Use asks Driver and Executor over the existing modes (`executorOf`, `fromExecutor`); Go Live adds `handsFreeWorker` for its cloud executor. Find targets names Holo Fast and Holo Medium.
 - [~] Show AI Pointer: a click-through, non-activating, capture-excluded window placed 2 px past the target on screen actions, named after the driver in its worker colour, removed at the end of the turn. **≠** Not shown for Notepad-only targets or local steps, and it jumps rather than travels. Not yet seen on a real screen or a second monitor.
-- [~] **≠** No per-chat Computer Use menu (Use This PC, Driver, Executor) yet; the choice is in Settings. Settings › Usage and Connect AI apps are a later phase.
+- [~] **≠** No per-chat Computer Use menu (Use This PC, Driver, Executor) yet; the choice is in Settings.
 
 ### Chats · C10 (Solo, the 0.6.7 chat list, History)
 
@@ -342,6 +342,17 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Solo chip under the message box with the effort slider and its words; the window sends the stop 450 ms after the slider settles. Settings › Connected AIs › Chats: mode for new chats, stops with AI, model (More Models), effort, Start, Move Up/Down, Remove, Add Stop, Use the Usual Stops. **≠** Move Up/Down buttons instead of dragging rows.
 - [x] Chat list: New Chat, Search, Recents (open then saved, newest first), projects; untouched new chats hidden; ⋯ menu and × per row; Go Live (`Go Live` project) left out (`lib/chatList.ts`).
 - [x] Settings › History: Chats / Go Live lists with search, Open, Delete; Delete History by span and kind, to the Recycle Bin, closing open copies.
+
+### 0.6.8 polish · P6
+
+- [x] Composer row (`--composer-row: 30px`): message box, microphone, Live, Solo chip and Send one height; the chip in the row beside Send.
+- [x] `ThinkingMark.svelte` ports `ThinkingMark` (Folio nib line and Bloom seven-lobed scallop on a canvas at 30 fps while shown, one still pose under Reduce Motion; Native dots; Retro `PixelActivity`). Used for "is writing…" and, in Folio and Bloom, by `Activity`.
+- [x] `LiveMark.svelte` ports `LiveMark` in CSS (Retro tally with pixel ring at eight ticks a second, Folio rust pill with swelling dot and ink ring, Bloom springing pill with three level bars and a voice glow, Native waveform). The composer's Live button toggles Live. **≠** Fluent's pulse icon stands in for SF Symbols' waveform.
+- [x] `DictationMark.svelte` ports `DictationMark`: five level bars while listening. `dictation.rs` sends `dictation-level` `{target, level}` ten times a second from the last 0.1 s of audio.
+- [x] Retro sliders: every `input[type=range]` in Retro draws the spectrum tray and fader cap (`app.css`), its fill kept in `--fill-n` by `lib/sliders.ts`. **≠** WebView2 (Chromium) styling only; no travelling dim cell while work runs.
+- [x] Connect AI apps: the engine gains `connect status|add|remove` (`connections.rs` from the Mac's engine, with `editr-engine.exe`, case-insensitive paths, `%APPDATA%\Claude` for Claude Desktop and `;` PATH). `ai_connectable` finds the apps; `ConnectSetup` is offered once after a folder opens (`connectAIsSeen`) or when an app runs an older copy; Settings › Connected AIs › Connect an AI app above the setup codes. **≠** Claude Desktop from the Microsoft Store keeps its settings elsewhere and isn't found.
+- [x] Settings › Usage: `ai/usage.rs` ports `UsageLimits` (Claude `rate_limit_event`, Codex `app-server` `account/rateLimits/read`, `agy usage --json`), kept in `usage-limits.json`. Claude Code now runs with `--output-format stream-json --verbose`, and `claude_models::reply` reads either form. Plans in `usagePlans`. **≠** Codex and Antigravity are refreshed when the page opens, not after each answer.
+- [x] `bloomRGB` apart from `accentRGB`, seeded from it once; phones get Bloom's colour in Bloom.
 
 ## 19. Permission requests
 

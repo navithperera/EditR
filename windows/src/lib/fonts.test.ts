@@ -22,3 +22,11 @@ it("quotes system families and only maps valid private keys to local CSS names",
   expect(fontFamily("bad\nname")).toBe("");
   await expect(loadFont("file:" + hash + ".ttf")).rejects.toThrow("couldn’t load");
 });
+
+it("keeps Bloom's seed apart from Native's accent, starting from the old colour", async () => {
+  const { accentKey } = await import("./prefs.svelte");
+  expect(sanitize({ accentRGB: 0x336699 }).bloomRGB).toBe(0x336699);
+  expect(sanitize({ accentRGB: 0x336699, bloomRGB: 0x112233 }).bloomRGB).toBe(0x112233);
+  expect(sanitize({}).bloomRGB).toBe(-1);
+  expect([accentKey("bloom"), accentKey("native"), accentKey("folio")]).toEqual(["bloomRGB", "accentRGB", "accentRGB"]);
+});

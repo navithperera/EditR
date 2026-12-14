@@ -49,7 +49,7 @@
 
   // Colours follow the style, appearance and accent.
   $effect(() => {
-    void [prefs.values.style, prefs.values.appearance, prefs.values.accentRGB, look.accent, look.dark];
+    void [prefs.values.style, prefs.values.appearance, prefs.values.accentRGB, prefs.values.bloomRGB, look.accent, look.dark];
     if (canvas) paint = readPaint(canvas, look.dark);
   });
 

@@ -58,10 +58,10 @@
 
 <style>
   .solo { position: relative; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 260px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--hairline, #8884); background: transparent; color: inherit; }
+  .chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; max-width: 220px; height: var(--composer-row, 30px); padding: 0 10px; border-radius: 999px; border: 1px solid var(--hairline, #8884); background: transparent; color: inherit; }
   .chip:hover:not(:disabled) { background: var(--surface-high, #8882); }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 280px; padding: 12px; display: grid; gap: 8px; }
+  .pop { position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 20; width: 280px; padding: 12px; display: grid; gap: 8px; }
   .head { display: grid; gap: 2px; }
   input[type="range"] { width: 100%; }
   .words { display: flex; justify-content: space-between; }

@@ -113,6 +113,8 @@ import merge from "@fluentui/svg-icons/icons/merge_20_regular.svg?raw";
 import moonFill from "@fluentui/svg-icons/icons/weather_moon_20_filled.svg?raw";
 import mic from "@fluentui/svg-icons/icons/mic_20_regular.svg?raw";
 import micFill from "@fluentui/svg-icons/icons/mic_20_filled.svg?raw";
+import waveform from "@fluentui/svg-icons/icons/pulse_20_regular.svg?raw";
+import gauge from "@fluentui/svg-icons/icons/gauge_20_regular.svg?raw";
 import doneFill from "@fluentui/svg-icons/icons/checkmark_circle_20_filled.svg?raw";
 import comment from "@fluentui/svg-icons/icons/comment_20_regular.svg?raw";
 export const icons = {
@@ -122,6 +124,8 @@ export const icons = {
   moonFill,
   mic,
   micFill,
+  waveform,
+  gauge,
   doneFill,
   comment,
   hand,

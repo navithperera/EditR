@@ -293,11 +293,29 @@ impl Catalog {
     }
 }
 
-/// What a Claude Code JSON reply says: its text, whether it failed, and the model ids it used.
+/// What a Claude Code reply says, in `json` or `stream-json` output: its text, whether it
+/// failed, and the model ids it used. In a stream the result is the last `result` event, and
+/// the model is named by the `system` event that starts it.
 pub fn reply(output: &str) -> Option<(String, bool, Vec<String>)> {
-    let v: Value = serde_json::from_str(output.trim()).ok()?;
-    let text = v["result"].as_str()?.to_owned();
+    let output = output.trim();
     let mut ids = vec![];
+    let v: Value = match serde_json::from_str(output) {
+        Ok(v) => v,
+        Err(_) => {
+            let events: Vec<Value> = output
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .collect();
+            ids.extend(
+                events
+                    .iter()
+                    .filter(|e| e["type"] == "system")
+                    .filter_map(|e| e["model"].as_str().map(str::to_owned)),
+            );
+            events.into_iter().rev().find(|e| e["type"] == "result")?
+        }
+    };
+    let text = v["result"].as_str()?.to_owned();
     if let Some(model) = v["model"].as_str() {
         ids.push(model.to_owned());
     }
@@ -559,6 +577,15 @@ mod tests {
         assert_eq!((text.as_str(), failed), ("Hi.", false));
         assert_eq!(ids, ["claude-haiku-5-5", "claude-opus-5-5"]);
         assert!(reply("plain text").is_none());
+        let stream = [
+            json!({"type":"system","subtype":"init","model":"claude-sonnet-5-5"}).to_string(),
+            json!({"type":"rate_limit_event","rate_limit_info":{}}).to_string(),
+            json!({"type":"result","result":"Yes.","is_error":true}).to_string(),
+        ]
+        .join("\n");
+        let (text, failed, ids) = reply(&stream).unwrap();
+        assert_eq!((text.as_str(), failed), ("Yes.", true));
+        assert_eq!(ids, ["claude-sonnet-5-5"]);
     }
 
     #[test]

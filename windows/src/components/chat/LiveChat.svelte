@@ -5,6 +5,7 @@
   import { message } from "../../lib/bridge";
   import { brain } from "../../lib/brain.svelte";
   import { chats, type ChatView } from "../../lib/chats.svelte";
+  import { dictation } from "../../lib/dictation.svelte";
   import { prefs } from "../../lib/prefs.svelte";
   import { currentTurn, excerpt, listenOptions, liveCommand, readAloud, tooShort, withoutAINotes } from "../../lib/voice";
   import Button from "../Button.svelte";
@@ -102,6 +103,7 @@
     });
   });
   onMount(() => {
+    void dictation.watch();
     let disposed = false;
     const visible = listen<boolean>("main-visible", (e) => { if (!e.payload) mute(); });
     const off = listen<Heard>("dictation", (e) => void heard(e.payload));

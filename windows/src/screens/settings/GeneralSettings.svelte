@@ -5,7 +5,7 @@
   import { fontKeys, loadFont } from "../../lib/fonts";
   import { brain } from "../../lib/brain.svelte";
   import { look } from "../../lib/look.svelte";
-  import { prefs } from "../../lib/prefs.svelte";
+  import { prefs, accentKey } from "../../lib/prefs.svelte";
   import { hex, styles, systemAccent, variables } from "../../lib/theme";
   import Button from "../../components/Button.svelte";
   import Segmented from "../../components/Segmented.svelte";
@@ -51,7 +51,7 @@
     }
   }
 
-  const accent = $derived(prefs.values.accentRGB);
+  const accent = $derived(prefs.values[accentKey(style)]);
   /** Each style's own colours and fonts, for its preview card. */
   const previews = $derived(
     styles.map((s) => {
@@ -59,7 +59,7 @@
         style: s.id,
         dark: look.dark,
         sansHeadings: prefs.values.folioSansHeadings,
-        accentRGB: accent,
+        accentRGB: prefs.values[accentKey(s.id)],
         systemAccent: look.accent,
         mica: false,
       });
@@ -71,7 +71,7 @@
 
   function pick(event: Event) {
     const value = (event.currentTarget as HTMLInputElement).value;
-    prefs.set("accentRGB", parseInt(value.slice(1), 16));
+    prefs.set(accentKey(style), parseInt(value.slice(1), 16));
   }
 </script>
 
@@ -174,7 +174,7 @@
         {#if accent !== systemAccent}
           <Button
             title="Follow the accent colour chosen in Windows' Settings › Personalization › Colors"
-            onclick={() => prefs.set("accentRGB", systemAccent)}>Use System Colour</Button
+            onclick={() => prefs.set(accentKey(style), systemAccent)}>Use System Colour</Button
           >
         {/if}
         <input

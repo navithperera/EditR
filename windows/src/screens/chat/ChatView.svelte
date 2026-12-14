@@ -1,7 +1,9 @@
 <script lang="ts">
   import SoloChip from "../../components/chat/SoloChip.svelte";
   import LiveChat from "../../components/chat/LiveChat.svelte";
-  import PixelActivity from "../../components/PixelActivity.svelte";
+  import ThinkingMark from "../../components/ThinkingMark.svelte";
+  import LiveMark from "../../components/chat/LiveMark.svelte";
+  import DictationMark from "../../components/chat/DictationMark.svelte";
   import { prefs } from "../../lib/prefs.svelte";
   // One chat, as the Mac's ChatView: the owner, the AIs EditR runs and any AI chats invited in.
   // In Group mode each AI answers in turn; in Council mode they work each question out together
@@ -59,6 +61,8 @@
     });
   }
   const hearing = $derived(dictation.listening === "chat");
+  /** Live's microphone level, for the bars and glow on the Live button. */
+  const liveLevel = $derived(live && dictation.level.target.startsWith("live-") ? dictation.level.value : 0);
   // Stop listening when the chat is left.
   $effect(() => () => {
     if (dictation.listening === "chat") void dictation.stop();
@@ -212,11 +216,10 @@
       <div class="typing">
         {#if prefs.values.style === "retro"}
           <Avatar {name} onDevice size={28} />
-          <PixelActivity writing />
         {:else}
           <span class="hop"><Avatar {name} onDevice size={28} /></span>
-          <span class="dots" style:--tint={colourOf(name)}><span></span><span></span><span></span></span>
         {/if}
+        <ThinkingMark tint={colourOf(name)} />
         <span class="t-caption secondary">{name} is writing…</span>
       </div>
     {/each}
@@ -261,22 +264,32 @@
         disabled={live}
         onclick={speak}
       >
-        <Icon name={hearing ? "micFill" : "mic"} size={20} />
+        <DictationMark listening={hearing} level={dictation.levelFor("chat")} />
       </button>
-      {#if !live && !council.on}<Button disabled={hearing} onclick={() => (live = true)}>Go Live</Button>{/if}
+      {#if !council.on}
+        <button
+          type="button"
+          class="live-button"
+          aria-pressed={live}
+          aria-label={live ? "End Live" : "Go Live"}
+          title={live ? "End Live voice in this chat" : "Talk with the chat hands-free: speak, and the replies are read to you"}
+          disabled={hearing && !live}
+          onclick={() => (live = !live)}
+        >
+          <LiveMark on={live} level={liveLevel} />
+        </button>
+      {/if}
+      {#if solo && view.solo}<SoloChip solo={view.solo} disabled={view.chat.busy} />{/if}
       {#if council.running}
         <Button kind="primary" icon="stop" title="Stop the council" onclick={() => void chats.act("stop")}>Stop</Button>
       {:else}
         <button type="button" class="send" title="Send (Enter)" aria-label="Send" disabled={tooLong || !draft.trim()} onclick={send}>
-          <Icon name="send" size={28} />
+          <Icon name="send" size={26} />
         </button>
       {/if}
     </div>
     {#if dictation.issueFor("chat")}
       <span class="t-caption issue row tight"><Icon name="warning" size={12} />{dictation.issueFor("chat")}</span>
-    {/if}
-    {#if solo && view.solo}
-      <div class="line solo-line"><SoloChip solo={view.solo} disabled={view.chat.busy} /></div>
     {/if}
     {#if council.on && chats.setup}
       <div class="line effort-line">
@@ -395,26 +408,6 @@
     display: inline-flex;
     animation: hop 0.9s ease-in-out infinite;
   }
-  .dots {
-    display: inline-flex;
-    gap: 4px;
-    padding: 9px 12px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--tint) 14%, transparent);
-  }
-  .dots span {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--tint);
-    animation: dot 1.2s ease-in-out infinite;
-  }
-  .dots span:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-  .dots span:nth-child(3) {
-    animation-delay: 0.4s;
-  }
   .working {
     display: flex;
     align-items: flex-start;
@@ -428,6 +421,9 @@
     min-width: 0;
   }
   .composer {
+    /* One row height for the message box, microphone, Live, the Solo chip and Send, as the
+       Mac's ComposerRow. */
+    --composer-row: 30px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -442,7 +438,22 @@
   .line {
     display: flex;
     align-items: flex-end;
-    gap: 10px;
+    gap: 8px;
+  }
+  .line > :global(*) {
+    min-height: var(--composer-row);
+  }
+  .live-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    border-radius: 999px;
+  }
+  .live-button:disabled {
+    opacity: 0.45;
   }
   .effort-line {
     align-items: center;
@@ -451,9 +462,9 @@
   .message {
     flex: 1;
     resize: none;
-    min-height: 36px;
+    min-height: var(--composer-row);
     max-height: min(456px, 50vh);
-    padding: 8px 12px;
+    padding: 4px 12px;
     line-height: 20px;
   }
   .too-long {
@@ -462,7 +473,11 @@
   }
   .send {
     display: inline-flex;
-    padding: 2px;
+    align-items: center;
+    justify-content: center;
+    width: var(--composer-row);
+    height: var(--composer-row);
+    padding: 0;
     border: none;
     background: none;
     color: var(--primary);
@@ -470,7 +485,11 @@
   }
   .mic {
     display: inline-flex;
-    padding: 6px;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--composer-row);
+    height: var(--composer-row);
+    padding: 0;
     border: none;
     background: none;
     color: var(--text-2);
@@ -499,19 +518,9 @@
       translate: 0 -2px;
     }
   }
-  @keyframes dot {
-    0%,
-    100% {
-      opacity: 0.35;
-    }
-    40% {
-      opacity: 1;
-    }
-  }
   @media (prefers-reduced-motion: reduce) {
     .on-air,
-    .hop,
-    .dots span {
+    .hop {
       animation: none;
     }
   }

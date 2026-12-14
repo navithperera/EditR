@@ -82,6 +82,18 @@ impl Tool {
     pub fn name(&self) -> &'static str {
         self.kind.name()
     }
+    /// A command that starts this tool with no window, for EditR's own short asks such as
+    /// Settings › Usage's limits.
+    pub fn command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(&self.program);
+        command
+            .args(&self.prefix)
+            .env("EDITR_EXPLAINING", "1")
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        command
+    }
 }
 
 /// Folders to look in: `PATH` as this process has it, the user's and the system's `PATH` from the
@@ -456,8 +468,13 @@ async fn reply_with_driver(
             if let Some(effort) = effort {
                 args.extend(["--effort".into(), effort.into()]);
             }
-            // JSON names the model that answered, so names follow Claude Code's versions.
-            args.extend(["--output-format".into(), "json".into()]);
+            // The stream names the model that answered, so names follow Claude Code's versions,
+            // and reports the plan's limits for Settings › Usage, as on the Mac.
+            args.extend([
+                "--output-format".into(),
+                "stream-json".into(),
+                "--verbose".into(),
+            ]);
         }
         Kind::Codex => {
             let answer = answer_file.to_string_lossy().into_owned();
@@ -563,6 +580,7 @@ async fn reply_with_driver(
     let mut text = output.clone();
     match tool.kind {
         Kind::Claude => {
+            super::usage::heard_from_claude(&output);
             if let Some((answer, failed, ids)) = super::claude_models::reply(&output) {
                 super::claude_models::learn(&ids);
                 if failed {

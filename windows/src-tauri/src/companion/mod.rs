@@ -241,9 +241,11 @@ impl Companion {
     }
 
     /// The style phones copy, from the app's settings.
+    /// Bloom's seed colour is kept apart from everyone else's accent, as on the Mac 0.6.8.
     pub fn set_style(&self, settings: &Map<String, Value>) {
-        let accent = settings
-            .get("accentRGB")
+        let bloom = settings.get("style").and_then(Value::as_str) == Some("bloom");
+        let accent = (bloom.then(|| settings.get("bloomRGB")).flatten())
+            .or_else(|| settings.get("accentRGB"))
             .and_then(Value::as_i64)
             .filter(|&rgb| rgb >= 0);
         self.inner.state.lock().unwrap().style = json!({

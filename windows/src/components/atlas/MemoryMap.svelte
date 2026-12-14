@@ -64,7 +64,7 @@
   const colour = (category: number): RGB => (category < 0 || !paint ? (paint?.accent ?? [0, 120, 212]) : colours[category % colours.length]);
 
   $effect(() => {
-    void [prefs.values.style, prefs.values.appearance, prefs.values.accentRGB, look.accent, look.dark];
+    void [prefs.values.style, prefs.values.appearance, prefs.values.accentRGB, prefs.values.bloomRGB, look.accent, look.dark];
     if (canvas) paint = readPaint(canvas, look.dark);
   });
 
