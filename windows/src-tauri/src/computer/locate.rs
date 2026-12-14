@@ -92,6 +92,10 @@ fn unique(boxes: &[BoxLabel], name: &str) -> Result<Option<Point>, &'static str>
     }
 }
 fn controls(t: &Target, w: u32, h: u32) -> Result<Vec<BoxLabel>, &'static str> {
+    if t.screen {
+        // The whole screen is read with OCR; the window walk below is Notepad's.
+        return Ok(vec![]);
+    }
     let _dpi = Physical::enter().ok_or(MISS)?;
     let bounds = guard::bounds(t, w, h)?;
     let mut out = vec![];

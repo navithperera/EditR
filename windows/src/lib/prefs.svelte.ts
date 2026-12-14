@@ -19,6 +19,10 @@ export const defaults = {
   usrStopStyle: "both",
   usrPointer: true,
   usrPace: 2,
+  /** Windows: "screen" (the whole screen, as on the Mac) or "notepad" (one Notepad window). */
+  usrScope: "screen" as "screen" | "notepad",
+  /** Same key as the Mac: AIs use allowed apps without asking. Send, Pay and Delete still ask. */
+  usrAllowWithoutAsking: false,
   liveVoice: "",
   liveSpeed: 1,
   ...migrate({}),

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { chooseDriver, stillCurrent, stopControls } from "./computer";
+import { approvalText, chooseDriver, stillCurrent, stopControls, targetFor } from "./computer";
 
 it("clears an old preview if the window moves, closes or changes displays", () => {
   const notepad = { left: -400, dpi: 144, pid: 100, monitor: [-1200, 0, 0, 900] };
@@ -27,4 +27,21 @@ it("defaults to an eligible seat and falls back when it leaves", () => {
   expect(chooseDriver(info, "Codex")).toBe(drivers[1]);
   expect(chooseDriver(info, "missing")).toBe(drivers[0]);
   expect(chooseDriver({ ...info, drivers: [] }, "")).toBeUndefined();
+});
+
+it("the task approves the chosen target only", () => {
+  const info = { supported: true, automation: true, notepad: { handle: 1 }, screen: { handle: 2, screen: true } };
+  expect(targetFor(info, "screen")).toEqual(info.screen);
+  expect(targetFor(info, "notepad")).toEqual(info.notepad);
+  expect(targetFor({ ...info, screen: undefined }, "screen")).toBeNull();
+  expect(targetFor(undefined, "notepad")).toBeNull();
+});
+
+it("approvals name the app and what is allowed", () => {
+  const base = { id: "a", image: "", full: false, confirm: false, grant: true };
+  expect(approvalText({ ...base, app: "Firefox" }).title).toBe("Allow AIs to use Firefox?");
+  expect(approvalText({ ...base, app: "Firefox", full: true }).detail).toContain("type");
+  expect(approvalText({ ...base, app: "Mail", confirm: true }).title).toBe("Review this action in Mail");
+  expect(approvalText({ ...base, app: "Paint", open: true }).title).toBe("Allow AIs to open Paint?");
+  expect(approvalText(base).title).toBe("Allow AIs to use Notepad?");
 });

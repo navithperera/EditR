@@ -10,7 +10,7 @@
   import { message } from "../../lib/bridge";
   import { prefs } from "../../lib/prefs.svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
-  import { chooseDriver, stopStyles, type DirectInfo, stillCurrent, type Permissions, type Preview } from "../../lib/computer";
+  import { chooseDriver, stopStyles, targetFor, type DirectInfo, stillCurrent, type Permissions, type Preview } from "../../lib/computer";
   import Button from "../../components/Button.svelte";
   import Dialog from "../../components/Dialog.svelte";
   import Activity from "../../components/Activity.svelte";
@@ -22,6 +22,9 @@
   let running = $state(false);
   let report = $state("");
   const driver = $derived(direct && chooseDriver(direct, selected));
+  const scope = $derived(prefs.values.usrScope);
+  const onScreen = $derived(scope === "screen");
+  const place = $derived(onScreen ? "the screen" : "Notepad");
 
   let mode = $state<Mode>("direct");
   let crew = $state<Worker[]>([{ name: "Reader", kind: "local", effort: "" }, { name: "Editor", kind: "local", effort: "" }]);
@@ -61,7 +64,8 @@
     }
   }
   async function runLocal() {
-    if (!plan || !direct || !info?.notepad || running || !ready) return;
+    const approved = targetFor(info, scope);
+    if (!plan || !direct || !approved || running || !ready) return;
     if (background && needsFocus(plan.steps) && !borrow) return;
     const useScreen = borrow;
     borrow = false;
@@ -71,8 +75,9 @@
     try {
       const key = localModel?.key ?? "";
       localReport = await invoke<string>("local_start", { task: {
-        background, borrow: background && useScreen,
-        prompt: localTask, approved: info.notepad, room: direct.room,
+        background: background && !onScreen, borrow: background && !onScreen && useScreen,
+        screen: onScreen, unattended: prefs.values.usrAllowWithoutAsking,
+        prompt: localTask, approved, room: direct.room,
         style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
         finder: { key, fast: slot === "fast", effort: effortFor(prefs.values.usrEfforts, "lmstudio", key, reasoningLevels) },
       } });
@@ -98,7 +103,8 @@
   }
 
   async function start() {
-    if (!driver || !direct || !info?.notepad || running || !consent) return;
+    const approved = targetFor(info, scope);
+    if (!driver || !direct || !approved || running || !consent) return;
     consent = false;
     clear();
     running = true;
@@ -108,7 +114,8 @@
         delegation: delegation(mode, pace, worker, { key: localModel?.key ?? "", fast: slot === "fast",
           effort: effortFor(prefs.values.usrEfforts, "lmstudio", localModel?.key ?? "", reasoningLevels) }, crew),
         effort: effortFor(prefs.values.usrEfforts, driver.kind, driver.model, driver.efforts ?? []),
-        room: direct.room, driver: driver.name, prompt: task, approved: info.notepad,
+        room: direct.room, driver: driver.name, prompt: task, approved,
+        screen: onScreen, unattended: prefs.values.usrAllowWithoutAsking,
         style: prefs.values.usrStopStyle, pointer: prefs.values.usrPointer,
       } });
     } catch (error) {
@@ -210,15 +217,28 @@
   {:else if !issue}
     <div role="status"><Activity /> Checking Windows…</div>
   {/if}
-  <p class="secondary">Local previews stay on this PC. Direct sends the approved Notepad window to your chosen AI and asks before input.</p>
+  <label class="option">Where AIs work
+    <select class="field" disabled={running} value={scope} onchange={(e) => prefs.set("usrScope", e.currentTarget.value as "screen" | "notepad")}>
+      <option value="screen">The whole screen</option>
+      <option value="notepad">One Notepad window</option>
+    </select>
+  </label>
+  {#if onScreen}
+    <p class="secondary">AIs see the screen EditR is on, with EditR, password managers and Windows security tools left out. Nothing is allowed until you allow it: each app, to click or to click and type, once or for the chat. Terminals, code editors and Settings are look-only, File Explorer is click-only, and password fields are never typed in.</p>
+    <label><input type="checkbox" checked={prefs.values.usrAllowWithoutAsking} onchange={(e) => prefs.set("usrAllowWithoutAsking", e.currentTarget.checked)} /> Allow Computer Use without asking</label>
+    {#if prefs.values.usrAllowWithoutAsking}<p class="secondary">AIs use allowed apps without asking first. Apps that are never allowed stay off limits, and buttons such as Send, Pay and Delete still ask every time.</p>{/if}
+  {:else}
+    <p class="secondary">Only the text area of one open Notepad window accepts input, and edits ask every time.</p>
+  {/if}
+  <p class="secondary">Local previews stay on this PC. A driver sees what it works on and asks before input.</p>
   <Button disabled={busy || running} onclick={refresh}>Check Again</Button>
 </div>
 
 <h2 class="t-headline">On-Device</h2>
 <div class="card stack">
-  <p>Give steps for one open Notepad editor. Review them here before sharing the window. No cloud driver is used.</p>
-  <label><input type="checkbox" disabled={running} bind:checked={background} onchange={() => (borrow = false)} /> Work in the background</label>
-  {#if background}
+  <p>Give steps for {onScreen ? "apps on the screen" : "one open Notepad editor"}. Review them here before anything runs. No cloud driver is used.</p>
+  {#if !onScreen}<label><input type="checkbox" disabled={running} bind:checked={background} onchange={() => (borrow = false)} /> Work in the background</label>{/if}
+  {#if background && !onScreen}
     <p class="secondary">Wait for labels or scroll in Notepad without moving the pointer. If Windows cannot scroll this way, the task stops.</p>
     <label><input type="checkbox" disabled={running} bind:checked={borrow} /> Borrow the screen for foreground steps</label>
   {/if}
@@ -250,16 +270,16 @@
 {#if plan}
   <Dialog label="Review local steps" onclose={() => (plan = undefined)}>
     <h2 class="t-title2">Review local steps</h2>
-    {#if background}
+    {#if background && !onScreen}
       <p>{needsFocus(plan.steps) ? (borrow ? "This entire task will bring Notepad to the front and use the screen." : "This task needs the foreground. Cancel and choose Borrow the screen to continue.") : "Allow these background checks and scrolls without focusing Notepad?"}</p>
     {/if}
     <ol class="scroll">{#each plan.steps as step}<li>{describe(step)}</li>{/each}</ol>
     {#if plan.done}<p>Check the result · {plan.done}</p>{/if}
-    <p>Allow screenshots of the entire Notepad window, including tab names, on this PC{localModel ? " with " + localModel.key : ""}? Stop with Ctrl+Alt+Esc.</p>
-    {#if !info?.notepad}<p>Open one Notepad window and choose Check Again to run these steps.</p>{/if}
+    <p>Allow screenshots of {onScreen ? "the whole screen" : "the entire Notepad window, including tab names,"} on this PC{localModel ? " with " + localModel.key : ""}? Stop with Ctrl+Alt+Esc.</p>
+    {#if !targetFor(info, scope)}<p>{onScreen ? "Windows didn't report a screen. Choose Check Again." : "Open one Notepad window and choose Check Again to run these steps."}</p>{/if}
     {#snippet footer()}
       <Button onclick={() => (plan = undefined)}>Cancel</Button>
-      <Button kind="primary" disabled={!plan || (background && needsFocus(plan.steps) && !borrow) || !direct || !info?.supported || !info.automation || !info.notepad || !ready} onclick={runLocal}>Allow and Start</Button>
+      <Button kind="primary" disabled={!plan || (background && !onScreen && needsFocus(plan.steps) && !borrow) || !direct || !info?.supported || !info.automation || !targetFor(info, scope) || !ready} onclick={runLocal}>Allow and Start</Button>
     {/snippet}
   </Dialog>
 {/if}
@@ -304,7 +324,7 @@
     {:else}
       <p>Uses the On-Device target finder selected above. Each hand-off accepts up to {[1, 3, 8, 20, 50][pace]} steps.</p>
     {/if}
-    <p class="secondary">{sharing(mode, worker)}</p>
+    <p class="secondary">{sharing(mode, worker, onScreen)}</p>
   {/if}
   {#if direct && driver}
     <label class="option"><span title={direct.title}>Driver · {direct.title || "Current chat"}</span>
@@ -315,13 +335,17 @@
       </select>
     </label>
     <ModelEffort engine={driver.kind} model={driver.model} levels={driver.efforts ?? []} />
-    <textarea maxlength="2000" class="field" placeholder="What should the AI do in Notepad?" aria-label="Direct task" rows="3" bind:value={task}></textarea>
+    <textarea maxlength="2000" class="field" placeholder={onScreen ? "What should the AI do on your PC?" : "What should the AI do in Notepad?"} aria-label="Direct task" rows="3" bind:value={task}></textarea>
   {:else}
     <p>Add Claude Code, Codex or Gemini to the current chat, then choose Check Again.</p>
   {/if}
   <p class="secondary">
-    {info?.notepad ? "One Notepad window is available." : "Open one Notepad window and choose Check Again."}
-    Only its text area accepts input. Stop with Ctrl+Alt+Esc or move the mouse during a task.
+    {#if onScreen}
+      {info?.screen ? "The screen EditR is on is ready." : "Windows didn't report a screen. Choose Check Again."}
+    {:else}
+      {info?.notepad ? "One Notepad window is available." : "Open one Notepad window and choose Check Again."} Only its text area accepts input.
+    {/if}
+    Stop with Ctrl+Alt+Esc or move the mouse during a task.
   </p>
   <label class="option"><span>Stop display</span>
     <select class="field grow" value={prefs.values.usrStopStyle} onchange={(e) => prefs.set("usrStopStyle", e.currentTarget.value)}>
@@ -335,18 +359,19 @@
     <Button onclick={() => void invoke("direct_stop")}>Stop</Button>
   {:else}
     <Button disabled={busy} onclick={testStop}>Test Stop Without an AI</Button>
-    <Button kind="primary" disabled={!info?.supported || !info.automation || !info.notepad || !driver || !task.trim() || busy || planning || (mode === "crew" && (!validCrew(crew) || (!ready && crew.some((w) => w.kind === "local")))) || (mode === "hybrid" && !ready)} onclick={() => (consent = true)}>Review Task…</Button>
+    <Button kind="primary" disabled={!info?.supported || !info.automation || !targetFor(info, scope) || !driver || !task.trim() || busy || planning || (mode === "crew" && (!validCrew(crew) || (!ready && crew.some((w) => w.kind === "local")))) || (mode === "hybrid" && !ready)} onclick={() => (consent = true)}>Review Task…</Button>
   {/if}
   {#if report}<p class="selectable" role="status">{report}</p>{/if}
   {#if direct?.log}<Button onclick={() => direct?.log && void revealItemInDir(direct.log)}>Show ComputerUse.log</Button>{/if}
 </div>
 
 {#if consent && driver}
-  <Dialog label="Share Notepad for this task?" onclose={() => (consent = false)}>
-    <h2 class="t-title2">Share Notepad with {driver.name}?</h2>
+  <Dialog label={"Share " + place + " for this task?"} onclose={() => (consent = false)}>
+    <h2 class="t-title2">Share {place} with {driver.name}?</h2>
     <p>{task}</p>
     {#if mode === "crew"}{#each crew as seat}<p>{seat.name} · {engines[seat.kind]} · {seat.effort || "default"}</p>{/each}{/if}
-    <p>{sharing(mode, worker)} Normal usage charges may apply. Close sensitive documents first. EditR steps aside until the turn ends.</p>
+    <p>{sharing(mode, worker, onScreen)} Normal usage charges may apply. Close sensitive documents first. EditR steps aside until the turn ends.</p>
+    {#if onScreen}<p>{prefs.values.usrAllowWithoutAsking ? "AIs will use allowed apps without asking. Send, Pay and Delete still ask." : "You'll be asked before AIs use each app."}</p>{/if}
     {#if driver.kind === "gemini" || (mode === "tandem" && worker === "gemini") || (mode === "crew" && crew.some((w) => w.kind === "gemini"))}<p>Antigravity will register the EditR computer server. It stays inactive outside approved runs.</p>{/if}
     {#snippet footer()}
       <Button onclick={() => (consent = false)}>Cancel</Button>

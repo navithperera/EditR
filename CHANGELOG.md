@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Windows Computer Use works on the whole screen, as on the Mac.** Settings › Computer Use › Where AIs work is now The whole screen by default, with One Notepad window still offered. AIs see the screen EditR is on, with EditR, password managers and Windows security tools blanked out. Nothing is allowed until you allow it: each app, to click or to click and type, once or for the chat, in the bubble at the top of the screen with the screenshot. Terminals, code editors and Settings are look-only, File Explorer is click-only, password fields are never typed in, and buttons such as Send, Pay and Delete ask every time. AIs can open an app or a web address by name, list open apps and use common shortcuts; the Windows key and pasting stay off. **Allow Computer Use without asking** skips the per-app question. Ctrl+Alt+Esc, or moving the mouse or typing yourself, still stops it.
+
 - Windows adds Computer Use access for paired phones in Settings › Devices. Follow and stop shares basic progress. Control also shares approval pictures, accepts signed answers and lets you pause, resume or post to the current live group chat. Access starts off.
 
 - Windows Computer Use adds Crew. Give workers distinct names, choose local or cloud executors and review who can see the window. Workers take turns on the approved Notepad editor.

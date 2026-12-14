@@ -1,7 +1,10 @@
-//! Direct initially admits just the editor surface in the approved Windows Notepad.
-//! Every other process, dialog, title bar and unknown control fails closed.
-use super::capture::{Apartment, Physical, Target};
+//! Input checks. A window target admits just the editor surface in the approved Windows
+//! Notepad. A screen target admits whatever app the policy and the owner allow, checked again
+//! for the exact app and control right before SendInput. Unknown apps fail closed.
+use super::capture::{self, Apartment, Physical, Target};
+use super::policy::{self, Decision, Level};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::{
     Foundation::*,
@@ -44,7 +47,85 @@ fn key(s: &str) -> Check<u16> {
     .0)
 }
 
+/// Keys an AI may press on the whole screen. The Windows key is left out: Start search and
+/// Win+R launch programs from typed text. "cmd" means Ctrl, so Mac-style shortcuts work.
+fn screen_key(s: &str) -> Check<u16> {
+    Ok(match s {
+        "ctrl" | "control" | "cmd" | "command" | "meta" => VK_CONTROL.0,
+        "shift" => VK_SHIFT.0,
+        "alt" | "option" => VK_MENU.0,
+        "return" | "enter" => VK_RETURN.0,
+        "tab" => VK_TAB.0,
+        "escape" | "esc" => VK_ESCAPE.0,
+        "space" => VK_SPACE.0,
+        "backspace" => VK_BACK.0,
+        "delete" | "del" => VK_DELETE.0,
+        "left" => VK_LEFT.0,
+        "right" => VK_RIGHT.0,
+        "up" => VK_UP.0,
+        "down" => VK_DOWN.0,
+        "home" => VK_HOME.0,
+        "end" => VK_END.0,
+        "pageup" | "page_up" => VK_PRIOR.0,
+        "pagedown" | "page_down" => VK_NEXT.0,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => {
+            k.as_bytes()[0].to_ascii_uppercase() as u16
+        }
+        k if k.starts_with('f') => match k[1..].parse::<u16>() {
+            Ok(n @ 1..=12) => VK_F1.0 + n - 1,
+            _ => return Err(DENY_KEY),
+        },
+        _ => return Err(DENY_KEY),
+    })
+}
+pub(super) const DENY_KEY: &str = "That key or shortcut isn't available to AIs.";
+
 impl Action {
+    /// Like `parse`, but for a whole-screen target: more keys, the same coordinate bounds.
+    pub(super) fn parse_screen(tool: &str, q: &Value, width: u32, height: u32) -> Check<Self> {
+        if tool != "key" {
+            return Self::parse(tool, q, width, height);
+        }
+        let mut keys = q["keys"]
+            .as_array()
+            .ok_or(DENY_KEY)?
+            .iter()
+            .map(|k| screen_key(&k.as_str().ok_or(DENY_KEY)?.to_ascii_lowercase()))
+            .collect::<Check<Vec<_>>>()?;
+        keys.dedup();
+        let has = |k: VIRTUAL_KEY| keys.contains(&k.0);
+        let main: Vec<_> = keys
+            .iter()
+            .filter(|k| ![VK_CONTROL.0, VK_SHIFT.0, VK_MENU.0].contains(k))
+            .collect();
+        if keys.is_empty()
+            || keys.len() > 4
+            || main.len() > 1
+            // Ctrl+Alt reads as AltGr and holds the stop shortcut; Ctrl+Shift+Esc opens Task Manager.
+            || (has(VK_CONTROL) && has(VK_MENU))
+            || (has(VK_CONTROL) && has(VK_SHIFT) && has(VK_ESCAPE))
+            // No pasting the owner's clipboard, which may hold a password.
+            || (has(VK_CONTROL) && has(VK_V))
+            || (has(VK_SHIFT) && has(VK_INSERT))
+        {
+            return Err(DENY_KEY);
+        }
+        // Modifiers first, so they're held when the main key goes down.
+        keys.sort_by_key(|k| ![VK_CONTROL.0, VK_SHIFT.0, VK_MENU.0].contains(k));
+        Ok(Self::Keys(keys))
+    }
+    /// Closing an app with Alt+F4 may lose work, so it asks each time.
+    pub(super) fn screen_confirm(&self) -> bool {
+        matches!(self, Self::Keys(k) if k.contains(&VK_MENU.0) && k.contains(&VK_F4.0))
+    }
+    /// What the policy needs from the app for this action.
+    pub(super) fn level(&self) -> Level {
+        if self.keyboard() {
+            Level::Full
+        } else {
+            Level::Click
+        }
+    }
     pub(super) fn parse(tool: &str, q: &Value, width: u32, height: u32) -> Check<Self> {
         let number = |field: &str, limit: u32| -> Check<i32> {
             let n = q[field].as_f64().ok_or(DENY)?;
@@ -134,22 +215,29 @@ impl Action {
             Self::Keys(k) => format!(
                 "Press {}",
                 k.iter()
-                    .map(|v| match *v {
-                        8 => "Backspace",
-                        13 => "Enter",
-                        16 => "Shift",
-                        17 => "Ctrl",
-                        35 => "End",
-                        36 => "Home",
-                        37 => "Left",
-                        38 => "Up",
-                        39 => "Right",
-                        40 => "Down",
-                        46 => "Delete",
-                        65 => "A",
-                        89 => "Y",
-                        90 => "Z",
-                        _ => "?",
+                    .map(|v| -> String {
+                        match *v {
+                            8 => "Backspace".into(),
+                            13 => "Enter".into(),
+                            16 => "Shift".into(),
+                            17 => "Ctrl".into(),
+                            35 => "End".into(),
+                            36 => "Home".into(),
+                            37 => "Left".into(),
+                            38 => "Up".into(),
+                            39 => "Right".into(),
+                            40 => "Down".into(),
+                            46 => "Delete".into(),
+                            9 => "Tab".into(),
+                            18 => "Alt".into(),
+                            27 => "Esc".into(),
+                            32 => "Space".into(),
+                            33 => "Page Up".into(),
+                            34 => "Page Down".into(),
+                            112..=123 => format!("F{}", v - 111),
+                            48..=57 | 65..=90 => char::from(*v as u8).to_string(),
+                            _ => "?".into(),
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join(" + ")
@@ -177,7 +265,7 @@ fn keyboard(code: u16, unicode: bool, up: bool) -> INPUT {
         k.dwFlags = KEYEVENTF_UNICODE;
     } else {
         k.wVk = VIRTUAL_KEY(code);
-        if (35..=46).contains(&code) {
+        if (33..=46).contains(&code) {
             k.dwFlags = KEYEVENTF_EXTENDEDKEY
         }
     }
@@ -219,6 +307,9 @@ pub(super) fn last_input() -> Check<u32> {
     }
 }
 pub(super) fn focus(t: &Target) -> Check<()> {
+    if t.screen {
+        return if t.valid() { Ok(()) } else { Err(STALE) };
+    }
     if !t.valid() || t.sample {
         return Err(DENY);
     }
@@ -231,6 +322,9 @@ pub(super) fn focus(t: &Target) -> Check<()> {
 }
 
 pub(super) fn bounds(t: &Target, w: u32, h: u32) -> Check<RECT> {
+    if t.screen {
+        return if t.valid() { Ok(t.rect()) } else { Err(STALE) };
+    }
     let mut r = RECT::default();
     unsafe {
         DwmGetWindowAttribute(
@@ -269,12 +363,276 @@ fn movement(p: POINT) -> Check<INPUT> {
     })
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone, Debug)]
 pub(super) struct Control {
     class: String,
     automation_id: String,
     bounds: RECT,
     native: isize,
+    root: isize,
+    pid: i32,
+    name: String,
+}
+
+/// What a screen action would touch, found before the owner is asked and checked again, field
+/// for field, right before SendInput.
+#[derive(Clone, Debug)]
+pub(super) struct Probe {
+    pub(super) app: policy::App,
+    pub(super) decision: Decision,
+    /// The control commits something, so a grant prompt can't become a chat-wide yes.
+    pub(super) commit: bool,
+    pub(super) controls: Vec<Control>,
+    /// The top-level window to bring back in front after an approval.
+    pub(super) root: isize,
+}
+
+/// Maps image pixels from a scaled whole-screen frame to physical desktop pixels.
+pub(super) fn to_desktop(t: &Target, (w, h): (u32, u32), x: i32, y: i32) -> POINT {
+    let r = t.rect();
+    let sx = i64::from(r.right - r.left);
+    let sy = i64::from(r.bottom - r.top);
+    POINT {
+        x: r.left + (i64::from(x) * sx / i64::from(w.max(1))) as i32,
+        y: r.top + (i64::from(y) * sy / i64::from(h.max(1))) as i32,
+    }
+}
+
+unsafe fn identify(
+    uia: &IUIAutomation,
+    root: HWND,
+    element: &IUIAutomationElement,
+) -> Check<(policy::App, policy::Control, Control)> {
+    unsafe {
+        let mut root_pid = 0;
+        GetWindowThreadProcessId(root, Some(&mut root_pid));
+        let pid = element.CurrentProcessId().map_err(|_| DENY)?;
+        let framed = capture::process(root_pid);
+        let inner = capture::process(pid as u32);
+        // Store apps draw inside ApplicationFrameHost; judge them by the app itself, and
+        // never let a frame from one app vouch for content from another.
+        let app = if framed.exe == "applicationframehost.exe" {
+            inner.clone()
+        } else {
+            framed
+        };
+        if inner.exe != app.exe
+            && matches!(
+                policy::check(
+                    &inner,
+                    &Default::default(),
+                    Level::Click,
+                    &HashMap::new(),
+                    true
+                ),
+                Decision::Deny(_)
+            )
+        {
+            return Err(DENY_APP);
+        }
+        let name = element
+            .CurrentName()
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let control = policy::Control {
+            name: name.chars().take(200).collect(),
+            password: element.CurrentIsPassword().map_err(|_| DENY)?.as_bool(),
+        };
+        let _ = uia;
+        let snapshot = Control {
+            class: element
+                .CurrentControlType()
+                .map_err(|_| DENY)?
+                .0
+                .to_string(),
+            automation_id: element
+                .CurrentAutomationId()
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
+            bounds: element.CurrentBoundingRectangle().map_err(|_| DENY)?,
+            native: element.CurrentNativeWindowHandle().map_err(|_| DENY)?.0 as isize,
+            root: root.0 as isize,
+            pid,
+            name: control.name.clone(),
+        };
+        Ok((app, control, snapshot))
+    }
+}
+const DENY_APP: &str =
+    "That part of the screen belongs to an app AIs can't use. No input was sent.";
+
+/// Checks a whole-screen action against the policy and this chat's grants. With `expected`, it
+/// also requires the same app and controls as before the approval and then sends the input.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn perform_screen(
+    t: &Target,
+    dimensions: (u32, u32),
+    action: &Action,
+    stop: &AtomicBool,
+    baseline: u32,
+    grants: &HashMap<String, Level>,
+    unattended: bool,
+    expected: Option<&Probe>,
+) -> Check<Probe> {
+    let _com = Apartment::start().map_err(|_| DENY)?;
+    let _dpi = Physical::enter().ok_or(DENY)?;
+    if !t.screen || !t.valid() {
+        return Err(STALE);
+    }
+    let mut events = Vec::new();
+    unsafe {
+        let uia: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|_| DENY)?;
+        let mut found: Vec<(policy::App, policy::Control, Control)> = vec![];
+        let mut at = |x: i32, y: i32| -> Check<POINT> {
+            let p = to_desktop(t, dimensions, x, y);
+            let r = t.rect();
+            if p.x < r.left || p.y < r.top || p.x >= r.right || p.y >= r.bottom {
+                return Err(DENY);
+            }
+            let root = GetAncestor(WindowFromPoint(p), GA_ROOT);
+            if root.is_invalid() {
+                return Err(DENY_APP);
+            }
+            found.push(identify(
+                &uia,
+                root,
+                &uia.ElementFromPoint(p).map_err(|_| DENY)?,
+            )?);
+            Ok(p)
+        };
+        match action {
+            Action::Click(x, y, b, n) => {
+                events.push(movement(at(*x, *y)?)?);
+                let (down, up) = match b.as_str() {
+                    "left" => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+                    "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+                    "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+                    _ => return Err(DENY),
+                };
+                for _ in 0..*n {
+                    events.extend([mouse(down, 0), mouse(up, 0)])
+                }
+            }
+            Action::Scroll(x, y, d, h) => {
+                events.push(movement(at(*x, *y)?)?);
+                if *d != 0 {
+                    events.push(mouse(MOUSEEVENTF_WHEEL, -d))
+                }
+                if *h != 0 {
+                    events.push(mouse(MOUSEEVENTF_HWHEEL, *h))
+                }
+            }
+            Action::Drag(x, y, a, b) => {
+                let from = at(*x, *y)?;
+                let to = at(*a, *b)?;
+                events.extend([
+                    movement(from)?,
+                    mouse(MOUSEEVENTF_LEFTDOWN, 0),
+                    movement(to)?,
+                    mouse(MOUSEEVENTF_LEFTUP, 0),
+                ]);
+            }
+            Action::Text(s) => {
+                for c in s.encode_utf16() {
+                    let (code, unicode) = if c == 10 { (13, false) } else { (c, true) };
+                    events.extend([
+                        keyboard(code, unicode, false),
+                        keyboard(code, unicode, true),
+                    ])
+                }
+            }
+            Action::Keys(keys) => {
+                events.extend(keys.iter().map(|k| keyboard(*k, false, false)));
+                events.extend(keys.iter().rev().map(|k| keyboard(*k, false, true)));
+            }
+        }
+        if action.keyboard() {
+            let front = GetForegroundWindow();
+            let focused = uia.GetFocusedElement().map_err(|_| DENY)?;
+            found.push(identify(&uia, GetAncestor(front, GA_ROOT), &focused)?);
+        }
+        // A drag must stay within one app.
+        let (app, control, _) = found.first().cloned().ok_or(DENY)?;
+        if found.iter().any(|(a, ..)| a.exe != app.exe) {
+            return Err(DENY_APP);
+        }
+        let mut decision = policy::check(&app, &control, action.level(), grants, unattended);
+        if let Some((_, c, _)) = found.get(1) {
+            // The second point of a drag must pass on its own too.
+            let second = policy::check(&app, c, action.level(), grants, unattended);
+            if matches!(second, Decision::Deny(_)) || second == Decision::Confirm {
+                decision = second;
+            }
+        }
+        if decision == Decision::Allow && action.screen_confirm() {
+            decision = Decision::Confirm;
+        }
+        let commit = found
+            .iter()
+            .any(|(_, c, _)| policy::committing_word(&c.name).is_some());
+        let probe = Probe {
+            commit,
+            root: found.first().map_or(0, |f| f.2.root),
+            controls: found.into_iter().map(|f| f.2).collect(),
+            app,
+            decision,
+        };
+        if let Decision::Deny(reason) = probe.decision {
+            return Err(reason);
+        }
+        if [
+            VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN, VK_LBUTTON, VK_RBUTTON, VK_MBUTTON,
+        ]
+        .iter()
+        .any(|k| GetAsyncKeyState(k.0.into()) < 0)
+            || !t.valid()
+            || last_input()? != baseline
+            || stop.load(Ordering::SeqCst)
+        {
+            return Err(STALE);
+        }
+        let Some(previous) = expected else {
+            return Ok(probe);
+        };
+        // The owner approved this app and these controls; anything else is a different action.
+        if previous.controls != probe.controls
+            || previous.app != probe.app
+            || (probe.decision == Decision::Confirm
+                && previous.decision != Decision::Confirm
+                && !previous.commit)
+            || matches!(probe.decision, Decision::Grant(_))
+            || (action.keyboard()
+                && GetAncestor(GetForegroundWindow(), GA_ROOT).0 as isize
+                    != previous.controls.last().map_or(0, |c| c.root))
+            || stop.load(Ordering::SeqCst)
+        {
+            return Err(STALE);
+        }
+        if SendInput(&events, size_of::<INPUT>() as _) != events.len() as u32 {
+            return Err("Windows interrupted the input. Check the app before continuing.");
+        }
+        Ok(probe)
+    }
+}
+
+/// The top-level window in front.
+pub(super) fn front() -> isize {
+    unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT).0 as isize }
+}
+
+/// Brings an app's window back in front after the approval bubble took the focus.
+pub(super) fn refocus(root: isize) -> Check<()> {
+    let hwnd = HWND(root as _);
+    unsafe {
+        if root == 0 || !IsWindow(Some(hwnd)).as_bool() {
+            return Err(STALE);
+        }
+        if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
+            return Err(STALE);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn perform(
@@ -318,6 +676,9 @@ pub(super) fn perform(
                 automation_id: control.CurrentAutomationId().map_err(|_| DENY)?.to_string(),
                 bounds: control.CurrentBoundingRectangle().map_err(|_| DENY)?,
                 native: control.CurrentNativeWindowHandle().map_err(|_| DENY)?.0 as isize,
+                root: 0,
+                pid: t.pid as i32,
+                name: String::new(),
             });
             if control.CurrentIsOffscreen().map_err(|_| DENY)?.as_bool() {
                 return Err(DENY);
@@ -460,6 +821,65 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn screen_keys_allow_shortcuts_but_not_launchers_or_paste() {
+        let ok = |k: Value| Action::parse_screen("key", &json!({"keys":k}), 10, 10);
+        for keys in [
+            json!(["ctrl", "s"]),
+            json!(["cmd", "t"]),
+            json!(["alt", "tab"]),
+            json!(["f5"]),
+            json!(["shift", "tab"]),
+            json!(["pagedown"]),
+            json!(["ctrl", "shift", "t"]),
+        ] {
+            assert!(ok(keys.clone()).is_ok(), "{keys}");
+        }
+        for keys in [
+            json!(["win", "r"]),
+            json!(["lwin"]),
+            json!(["ctrl", "v"]),
+            json!(["shift", "insert"]),
+            json!(["ctrl", "alt", "delete"]),
+            json!(["ctrl", "alt", "escape"]),
+            json!(["ctrl", "shift", "escape"]),
+            json!(["a", "b"]),
+            json!(["f13"]),
+            json!([]),
+            json!(["ctrl", "shift", "alt", "x", "y"]),
+        ] {
+            assert!(ok(keys.clone()).is_err(), "{keys}");
+        }
+        // Modifiers go down first whatever order the AI gives.
+        assert_eq!(
+            ok(json!(["s", "ctrl"])).unwrap(),
+            Action::Keys(vec![17, 83])
+        );
+        assert!(ok(json!(["alt", "f4"])).unwrap().screen_confirm());
+        assert!(!ok(json!(["ctrl", "w"])).unwrap().screen_confirm());
+        assert_eq!(ok(json!(["ctrl", "s"])).unwrap().level(), Level::Full);
+        assert_eq!(
+            Action::parse_screen(
+                "click",
+                &json!({"x":1,"y":1,"count":1,"button":"left"}),
+                10,
+                10
+            )
+            .unwrap()
+            .level(),
+            Level::Click
+        );
+        assert!(
+            Action::parse_screen(
+                "click",
+                &json!({"x":10,"y":1,"count":1,"button":"left"}),
+                10,
+                10
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn shortcuts_and_coordinates_are_bounded() {
         for keys in [

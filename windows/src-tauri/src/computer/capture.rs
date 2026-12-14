@@ -81,9 +81,20 @@ pub(super) struct Target {
     pub(super) dpi: u32,
     monitor: [i32; 4],
     pub(super) sample: bool,
+    /// The whole monitor rather than one window. `handle` is then the HMONITOR.
+    #[serde(default)]
+    pub(super) screen: bool,
 }
 impl Target {
     pub(super) fn description(&self, width: u32, height: u32) -> String {
+        if self.screen {
+            return format!(
+                "Whole screen · {width} × {height} image pixels, scaled from {} × {} at {} DPI · coordinates are image pixels",
+                self.right - self.left,
+                self.bottom - self.top,
+                self.dpi
+            );
+        }
         format!(
             "{width} × {height} pixels · {} × {} logical pixels · {} DPI",
             width * 96 / self.dpi,
@@ -95,8 +106,220 @@ impl Target {
         HWND(self.handle as _)
     }
     pub(super) fn valid(&self) -> bool {
+        if self.screen {
+            return monitor(HMONITOR(self.handle as _)).as_ref() == Some(self);
+        }
         inspect(self.hwnd(), self.sample).as_ref() == Some(self)
     }
+    /// The window's or monitor's rectangle in physical desktop pixels.
+    pub(super) fn rect(&self) -> RECT {
+        RECT {
+            left: self.left,
+            top: self.top,
+            right: self.right,
+            bottom: self.bottom,
+        }
+    }
+}
+
+/// The monitor as a screen target, if Windows still reports it on the ordinary desktop.
+fn monitor(handle: HMONITOR) -> Option<Target> {
+    let _dpi = Physical::enter()?;
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let (mut x, mut y) = (0, 0);
+    unsafe {
+        if handle.is_invalid()
+            || !GetMonitorInfoW(handle, &mut info).as_bool()
+            || GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut x, &mut y).is_err()
+            || !default_desktop(GetCurrentThreadId())
+        {
+            return None;
+        }
+    }
+    let m = info.rcMonitor;
+    Some(Target {
+        handle: handle.0 as _,
+        pid: 0,
+        thread: 0,
+        left: m.left,
+        top: m.top,
+        right: m.right,
+        bottom: m.bottom,
+        dpi: x,
+        monitor: [m.left, m.top, m.right, m.bottom],
+        sample: false,
+        screen: true,
+    })
+}
+
+/// The monitor EditR's window is on, or the primary one.
+pub(super) fn screen(near: Option<HWND>) -> Option<Target> {
+    let _dpi = Physical::enter()?;
+    let handle = unsafe {
+        match near {
+            Some(hwnd) => MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY),
+            None => MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY),
+        }
+    };
+    monitor(handle)
+}
+
+/// The app a process belongs to: its executable name, and whether it runs elevated.
+/// An empty name means Windows wouldn't say, which the policy treats as never allowed.
+pub(super) fn process(pid: u32) -> super::policy::App {
+    let mut app = super::policy::App::default();
+    unsafe {
+        let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return app;
+        };
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            proc,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut size,
+        );
+        app.elevated = !unelevated(proc);
+        let _ = CloseHandle(proc);
+        if ok.is_ok() {
+            let path = String::from_utf16_lossy(&buf[..size as usize]);
+            app.exe = path
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or_default()
+                .to_lowercase();
+            app.name = super::policy::display_name(&app.exe);
+        }
+    }
+    app
+}
+
+/// Rectangles, relative to the monitor, of visible windows whose apps AIs may never see.
+/// EditR's own windows are hidden or excluded from capture while a turn runs.
+fn protected(t: &Target) -> Vec<RECT> {
+    struct Walk {
+        own: u32,
+        found: Vec<(RECT, u32)>,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+        let walk = unsafe { &mut *(data.0 as *mut Walk) };
+        unsafe {
+            let mut cloaked = 0u32;
+            if !IsWindowVisible(hwnd).as_bool()
+                || IsIconic(hwnd).as_bool()
+                || (windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+                    hwnd,
+                    windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+                    (&mut cloaked as *mut u32).cast(),
+                    4,
+                )
+                .is_ok()
+                    && cloaked != 0)
+            {
+                return true.into();
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let mut r = RECT::default();
+            if pid != walk.own && GetWindowRect(hwnd, &mut r).is_ok() {
+                walk.found.push((r, pid));
+            }
+        }
+        true.into()
+    }
+    let mut walk = Walk {
+        own: std::process::id(),
+        found: vec![],
+    };
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&mut walk as *mut _ as isize));
+    }
+    let mut seen = std::collections::HashMap::new();
+    walk.found
+        .into_iter()
+        .filter(|(_, pid)| {
+            *seen
+                .entry(*pid)
+                .or_insert_with(|| super::policy::never_allowed(&process(*pid).exe))
+        })
+        .filter_map(|(r, _)| {
+            let r = RECT {
+                left: r.left.max(t.left) - t.left,
+                top: r.top.max(t.top) - t.top,
+                right: r.right.min(t.right) - t.left,
+                bottom: r.bottom.min(t.bottom) - t.top,
+            };
+            (r.right > r.left && r.bottom > r.top).then_some(r)
+        })
+        .collect()
+}
+
+/// Paints the given rectangles of a BGRA image dark grey.
+fn redact(pixels: &mut [u8], stride: usize, width: usize, height: usize, rects: &[RECT]) {
+    for r in rects {
+        let (x0, x1) = (r.left.max(0) as usize, (r.right.max(0) as usize).min(width));
+        let (y0, y1) = (
+            r.top.max(0) as usize,
+            (r.bottom.max(0) as usize).min(height),
+        );
+        for y in y0..y1 {
+            let row = y * stride;
+            for x in x0..x1 {
+                if let Some(px) = pixels.get_mut(row + x * 4..row + x * 4 + 4) {
+                    px.copy_from_slice(&[40, 40, 40, 255]);
+                }
+            }
+        }
+    }
+}
+
+fn redact_bitmap(bitmap: &SoftwareBitmap, rects: &[RECT]) -> Result<()> {
+    use windows::{
+        Graphics::Imaging::BitmapBufferAccessMode, Win32::System::WinRT::IMemoryBufferByteAccess,
+    };
+    if rects.is_empty() {
+        return Ok(());
+    }
+    let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::ReadWrite)?;
+    let plane = buffer.GetPlaneDescription(0)?;
+    let reference = buffer.CreateReference()?;
+    let access: IMemoryBufferByteAccess = reference.cast()?;
+    let mut data = std::ptr::null_mut();
+    let mut capacity = 0;
+    unsafe { access.GetBuffer(&mut data, &mut capacity)? };
+    if data.is_null() || plane.Stride <= 0 || plane.StartIndex < 0 {
+        return Err(Error::empty());
+    }
+    let pixels = unsafe { std::slice::from_raw_parts_mut(data, capacity as usize) };
+    let start = plane.StartIndex as usize;
+    redact(
+        pixels.get_mut(start..).ok_or_else(Error::empty)?,
+        plane.Stride as usize,
+        plane.Width as usize,
+        plane.Height as usize,
+        rects,
+    );
+    reference.Close()?;
+    buffer.Close()?;
+    Ok(())
+}
+
+/// The longest side a whole-screen image is sent at, as on the Mac.
+const SCREEN_SIDE: u32 = 1280;
+fn scaled(width: u32, height: u32) -> (u32, u32) {
+    let side = width.max(height);
+    if side <= SCREEN_SIDE {
+        return (width, height);
+    }
+    let f = f64::from(SCREEN_SIDE) / f64::from(side);
+    (
+        ((f64::from(width) * f).round() as u32).max(1),
+        ((f64::from(height) * f).round() as u32).max(1),
+    )
 }
 
 // A window can outlive a desktop switch. Reject inaccessible or secure desktops
@@ -229,6 +452,7 @@ fn inspect(hwnd: HWND, sample: bool) -> Option<Target> {
             dpi,
             monitor: [m.left, m.top, m.right, m.bottom],
             sample,
+            screen: false,
         })
     }
 }
@@ -295,11 +519,23 @@ pub(super) fn take(approved: Option<Target>) -> Result<(Target, u32, u32, Vec<u8
         return Err(Error::empty());
     }
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(target.hwnd())? };
+    let item: GraphicsCaptureItem = unsafe {
+        if target.screen {
+            interop.CreateForMonitor(HMONITOR(target.handle as _))?
+        } else {
+            interop.CreateForWindow(target.hwnd())?
+        }
+    };
     let size = item.Size()?;
+    let (out_w, out_h) = if target.screen {
+        scaled(size.Width.max(0) as u32, size.Height.max(0) as u32)
+    } else {
+        (size.Width.max(0) as u32, size.Height.max(0) as u32)
+    };
     if size.Width <= 0
         || size.Height <= 0
-        || i64::from(size.Width) * i64::from(size.Height) > crate::ai::studio::capture_limit()
+        || i64::from(size.Width) * i64::from(size.Height) > 40_000_000
+        || i64::from(out_w) * i64::from(out_h) > crate::ai::studio::capture_limit()
     {
         return Err(Error::empty());
     }
@@ -349,9 +585,20 @@ pub(super) fn take(approved: Option<Target>) -> Result<(Target, u32, u32, Vec<u8
     session.Close()?;
     pool.Close()?;
     let bitmap = result?;
+    if target.screen {
+        // Blank protected apps after capture and before anything leaves this function.
+        redact_bitmap(&bitmap, &protected(&target))?;
+    }
     let stream = InMemoryRandomAccessStream::new()?;
     let encoder = BitmapEncoder::CreateAsync(BitmapEncoder::JpegEncoderId()?, &stream)?.get()?;
     encoder.SetSoftwareBitmap(&bitmap)?;
+    if (out_w, out_h) != (size.Width as u32, size.Height as u32) {
+        let transform = encoder.BitmapTransform()?;
+        transform.SetScaledWidth(out_w)?;
+        transform.SetScaledHeight(out_h)?;
+        transform
+            .SetInterpolationMode(windows::Graphics::Imaging::BitmapInterpolationMode::Fant)?;
+    }
     encoder.FlushAsync()?.get()?;
     let n = stream.Size()?;
     if n == 0 || n > 2_250_000 || !target.valid() {
@@ -363,7 +610,38 @@ pub(super) fn take(approved: Option<Target>) -> Result<(Target, u32, u32, Vec<u8
     }
     let mut bytes = vec![0; n as usize];
     reader.ReadBytes(&mut bytes)?;
-    Ok((target, size.Width as u32, size.Height as u32, bytes))
+    Ok((target, out_w, out_h, bytes))
+}
+
+#[cfg(test)]
+#[test]
+fn redaction_and_scaling_are_bounded() {
+    assert_eq!(scaled(1920, 1080), (1280, 720));
+    assert_eq!(scaled(1080, 1920), (720, 1280));
+    assert_eq!(scaled(800, 600), (800, 600));
+    let (w, h, stride) = (6, 4, 28);
+    let mut px = vec![200u8; stride * h];
+    let rect = RECT {
+        left: 4,
+        top: 2,
+        right: 99,
+        bottom: 99,
+    };
+    let off = RECT {
+        left: -9,
+        top: -9,
+        right: -1,
+        bottom: -1,
+    };
+    redact(&mut px, stride, w, h, &[rect, off]);
+    for y in 0..h {
+        for x in 0..w {
+            let blank = x >= 4 && y >= 2;
+            assert_eq!(px[y * stride + x * 4] == 40, blank, "({x}, {y})");
+        }
+        // Row padding beyond the image width is never touched.
+        assert_eq!(px[y * stride + 24..y * stride + 28], [200; 4]);
+    }
 }
 
 // Only generated windows participate in this opt-in interactive check.
@@ -418,4 +696,25 @@ fn covered_sample_keeps_its_pixels_and_rejects_a_move() {
         assert!(!target.valid());
         assert!(take(Some(target)).is_err());
     }
+}
+
+// Opt-in: takes one real screenshot of the primary monitor, kept in memory only.
+#[cfg(test)]
+#[test]
+fn whole_screen_is_captured_scaled_and_checked() {
+    if std::env::var_os("EDITR_PREVIEW_TEST_ENGINE").is_none() {
+        return;
+    }
+    let target = screen(None).expect("a screen");
+    assert!(target.screen && target.valid());
+    let (_, w, h, jpeg) = take(Some(target.clone())).unwrap();
+    assert!(jpeg.starts_with(&[0xff, 0xd8]));
+    assert!(w.max(h) <= SCREEN_SIDE);
+    let (sw, sh) = (target.right - target.left, target.bottom - target.top);
+    assert_eq!((w, h), scaled(sw as u32, sh as u32));
+    assert!(target.description(w, h).starts_with("Whole screen"));
+    // A screen target is never a window and never a stale copy of another monitor.
+    let mut other = target.clone();
+    other.right += 1;
+    assert!(!other.valid());
 }

@@ -18,9 +18,10 @@ export function delegation(mode: Mode, pace: number, worker: keyof typeof worker
   if (mode === "hybrid") return { mode, pace: paceIndex(pace), finder };
   return { mode, pace: paceIndex(pace), worker };
 }
-export function sharing(mode: Mode, worker: keyof typeof workers) {
-  if (mode === "crew") return "The planner receives the task and reports. Cloud workers receive their steps and Notepad screenshots, including tab names. Workers take turns.";
+export function sharing(mode: Mode, worker: keyof typeof workers, screen = false) {
+  const shots = screen ? "screenshots of the screen" : "Notepad screenshots, including tab names";
+  if (mode === "crew") return `The planner receives the task and reports. Cloud workers receive their steps and ${shots}. Workers take turns.`;
   if (mode === "hybrid") return "The planner receives the task, step reports and label checks. Screenshots stay on this PC.";
-  if (mode === "tandem") return workers[worker] + " receives delegated steps and Notepad screenshots, including tab names. The planner gets the task and executor reports. Both AIs may use your plan.";
-  return "The driver receives the task and Notepad screenshots, including tab names.";
+  if (mode === "tandem") return `${workers[worker]} receives delegated steps and ${shots}. The planner gets the task and executor reports. Both AIs may use your plan.`;
+  return `The driver receives the task and ${shots}.`;
 }

@@ -1,8 +1,10 @@
-//! One approved window, one local preview. No desktop or input fallback.
+//! Computer Use: a local preview, and turns on the approved screen or Notepad window.
+mod apps;
 mod capture;
 pub(crate) mod direct;
 mod guard;
 mod locate;
+mod policy;
 pub(crate) mod steps;
 mod trail;
 
@@ -211,10 +213,12 @@ async fn session(engine: &Path, target: Option<Target>) -> Result<Value, String>
 }
 
 #[tauri::command]
-pub(crate) async fn computer_permissions() -> Result<Value, String> {
-    tokio::task::spawn_blocking(|| {
+pub(crate) async fn computer_permissions(window: tauri::WebviewWindow) -> Result<Value, String> {
+    let near = window.hwnd().ok().map(|h| h.0 as isize);
+    tokio::task::spawn_blocking(move || {
         let (supported, uia) = capture::capabilities().unwrap_or_default();
-        json!({"supported":supported,"automation":uia,"notepad":capture::notepad()})
+        let screen = capture::screen(near.map(|h| windows::Win32::Foundation::HWND(h as _)));
+        json!({"supported":supported,"automation":uia,"notepad":capture::notepad(),"screen":screen})
     })
     .await
     .map_err(|_| FAILED.into())

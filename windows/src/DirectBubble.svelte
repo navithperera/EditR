@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { colors } from "./lib/delegation";
-  import { stopControls } from "./lib/computer";
+  import { approvalText, stopControls, type Approval } from "./lib/computer";
 
   interface Status {
     driver: string;
@@ -11,11 +11,13 @@
     step: string;
     pointer: boolean;
     style: string;
-    approval?: { id: string; image: string; full: boolean; confirm: boolean; grant: boolean; point?: [number, number] };
+    acting?: string;
+    approval?: Approval;
   }
   let status = $state<Status>();
   const controls = $derived(stopControls(status?.style ?? "both"));
   const approval = $derived(status?.approval);
+  const words = $derived(approval && approvalText(approval));
   let image = $state<HTMLImageElement>();
   let scale = $state(0);
   let sent = $state("");
@@ -47,7 +49,7 @@
 <main>
   <header>
     <div>
-      <strong>{#if status?.pointer}<span aria-hidden="true">➤ </span>{/if}{status?.driver ?? "Direct"}{status?.driver === "Stop test" ? "" : " · Notepad"}</strong>
+      <strong>{#if status?.pointer}<span aria-hidden="true">➤ </span>{/if}{status?.driver ?? "Direct"}{status?.driver === "Stop test" ? "" : " · " + (status?.acting ?? "Notepad")}</strong>
       <div class="step">{status?.held ? "Paused by phone" : status?.step ?? "Starting…"}</div>
     </div>
     {#if controls.clickable}
@@ -57,18 +59,18 @@
     {/if}
     {#if controls.button}<button class="stop" onclick={stop}>Stop</button>{/if}
   </header>
-  {#if approval}
-    <div class="approval" role="dialog" aria-label="Allow input in Notepad?">
-      <strong>{approval.confirm ? "Review this edit or action" : "Allow input in Notepad?"}</strong>
+  {#if approval && words}
+    <div class="approval" role="dialog" aria-label={words.title}>
+      <strong>{words.title}</strong>
       <p dir="auto">{status?.step}</p>
-      <div class="preview">
-        <img bind:this={image} alt="Approved Notepad window" src={"data:image/jpeg;base64," + approval.image}
+      {#if approval.image}<div class="preview">
+        <img bind:this={image} alt={"Screenshot for " + (approval.app ?? "Notepad")} src={"data:image/jpeg;base64," + approval.image}
           onload={() => (scale = image ? image.clientWidth / image.naturalWidth : 0)} />
         {#if status?.pointer && approval.point && image && scale}
           <span class="marker" style:background={colors[status.worker ?? 0]} style:left={approval.point[0] * scale + "px"} style:top={approval.point[1] * scale + "px"}>◉ {status.driver}</span>
         {/if}
-      </div>
-      <div>{approval.full ? "Keyboard and pointer" : "Pointer only"} · Edits always ask again.</div>
+      </div>{/if}
+      <div>{words.detail}</div>
       <footer>
         <button onclick={() => answer("deny")}>Deny and Stop</button>
         <button onclick={() => answer("once")}>Allow Once</button>

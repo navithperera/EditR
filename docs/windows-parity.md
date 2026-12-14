@@ -304,6 +304,15 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Per-phone Off, Follow and stop, and Control. Control needs chat posting. Reducing chat access clears Control. Windows checks the paired session, answer key, action and one-use request ID. PC identity remains in discovery, pairing, QR and hello.
 - [~] **≠** Follow shows generic progress only. Control may select a planner for the next Settings refresh. Starting input still needs review on the PC. Pause takes effect between actions. Typed or spoken instructions post to the current live group and stop the turn for fresh review. Android handles biometrics, speech and notifications. Simulated phone coverage only.
 
+### Computer Use · W1 (whole screen)
+
+- [x] Whole-screen target: the monitor EditR is on, captured with Windows Graphics Capture and scaled to a 1280-pixel longest side, as the Mac's `look()`. EditR's bubble is excluded from capture, and visible windows of never-allowed apps are blanked before the image leaves the capture code. An opt-in test captured this PC's screen.
+- [x] App policy ported from `UsRGuard`: never-allowed, look-only and committing words, per-chat grants by executable at click or full level, password fields refused for typing, and **Allow Computer Use without asking** (`usrAllowWithoutAsking`). Rust unit tests cover grants, protected apps, passwords and committing buttons.
+- [~] **≠** Windows additions to the policy: Task Manager, Registry Editor, MMC, Start search and Windows Security are never allowed; File Explorer is click-only because its address bar runs typed commands; Settings is look-only because Windows gives no per-page window title. The Windows key and paste (Ctrl+V, Shift+Insert) are refused, Ctrl+Alt combinations stay reserved, and Alt+F4 asks every time. Elevated apps are refused.
+- [~] Every screen action is checked twice: before the approval and again before SendInput, which requires the same app, the same controls under the pointer or focus, the same window in front and no owner input since. A screenshot older than 90 seconds, or taken with another window in front, must be retaken. Store apps are judged by the app inside ApplicationFrameHost.
+- [~] `open_app` brings a running app forward, launches a Start menu shortcut or built-in app, or opens a web address in the default browser, after the policy and the owner allow that app. `list_apps` names open apps, front first. Live end-to-end use with a real driver, multi-monitor input and Store app launching remain unverified.
+- [~] **≠** Background work stays Notepad-only. On the screen, `usr_look` and local steps find text with Windows OCR (and the optional vision finder) instead of Notepad's control walk.
+
 ## 19. Permission requests
 
 - [~] Settings › Connected AIs › Permission requests: Claude Code, Codex (ChatGPT), Antigravity toggles with their explanations; **Wait for my answer** (30 s, 1, 2, 5 min); **Explain requests with** (the on-device model / your AI apps / the AI in the chat); **Explain every request automatically**. *Done; EditR's AI on this PC explains with Phi-4-mini once downloaded, and the AI apps explain until then.*
