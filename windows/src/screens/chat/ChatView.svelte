@@ -431,6 +431,7 @@
     padding-inline: max(18px, (100% - 760px) / 2);
     border-top: 1px solid var(--hairline);
     background: var(--surface);
+    container-type: inline-size;
   }
   :global([data-style="native"]) .composer {
     background: transparent;
@@ -442,6 +443,25 @@
   }
   .line > :global(*) {
     min-height: var(--composer-row);
+  }
+  .line > :global(*:not(.message)) {
+    flex: none;
+  }
+  /* In a narrow chat the message box takes the whole row and its buttons sit under it, on the
+     right, so nothing runs past the chat into the AIs beside it. */
+  @container (max-width: 480px) {
+    .line:not(.effort-line) {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      row-gap: 8px;
+    }
+    .line .message {
+      flex-basis: 100%;
+    }
+    .line > :global(*:not(.message)) {
+      flex-shrink: 1;
+      min-width: 0;
+    }
   }
   .live-button {
     display: inline-flex;

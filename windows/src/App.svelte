@@ -498,11 +498,20 @@
   .chat-area {
     display: flex;
     height: 100%;
+    container-type: inline-size;
   }
   .inspector {
     flex: none;
     width: 290px;
+    min-width: 0;
+    overflow-y: auto;
     border-left: 1px solid var(--hairline);
+  }
+  /* A narrow window, such as one snapped to half the screen, leaves the chat room to write. */
+  @container (max-width: 760px) {
+    .inspector {
+      width: 232px;
+    }
   }
   .first-run {
     display: flex;

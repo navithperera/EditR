@@ -2,7 +2,7 @@
 //! and Reorganize's instruction. It listens only while switched on, and recognises on this PC with
 //! Whisper (whisper.cpp and the base model, downloaded once in Settings › On-Device AI), so what
 //! you say never leaves it. Windows converts the microphone to Whisper's 16 kHz mono; what has been
-//! heard is read again every second and a half, so the text fills in as you speak, as on the Mac.
+//! heard is read again every second, so the text fills in as you speak, as on the Mac.
 //! The window hears `dictation` with `{target, text, listening, issue, talking}`, and
 //! `dictation-level` with `{target, level}` about ten times a second while listening, for the
 //! dictation meter and the Live button's bars.
@@ -16,8 +16,8 @@ use tauri::{AppHandle, Emitter, State};
 const RATE: usize = 16_000;
 /// Whisper hears at most 30 seconds at once; longer dictation is read in parts this long.
 const PART: usize = 25 * RATE;
-/// How often what has been heard is read again.
-const EVERY: Duration = Duration::from_millis(1500);
+/// How often what has been heard is read again, while the owner speaks.
+const EVERY: Duration = Duration::from_millis(1000);
 /// Dictation stops by itself after this long, as a guard against a forgotten microphone.
 const LONGEST: Duration = Duration::from_secs(5 * 60);
 
@@ -147,7 +147,7 @@ fn listen(
     meter: &dyn Fn(f32),
 ) -> Result<String, (String, String)> {
     let failed = |e: String| (String::new(), e);
-    let reader = Reader::load(model).map_err(failed)?;
+    let reader = Reader::shared(model).map_err(failed)?;
     let audio = Arc::new(Mutex::new(Vec::<f32>::new()));
     let microphone = {
         let (audio, stop) = (audio.clone(), stop.clone());
@@ -241,12 +241,13 @@ fn listen(
         let samples = audio.lock().unwrap().clone();
         // Finish each full part, then read the one being spoken.
         while samples.len() >= text.start + PART {
-            let part = reader.read(&samples[text.start..text.start + PART]);
+            let part = reader.read(&samples[text.start..text.start + PART], false);
             text.finish(&part.map_err(|e| (text.current(), e))?, PART);
         }
         let now = &samples[text.start.min(samples.len())..];
         if now.len() >= RATE / 2 {
-            let part = reader.read(now).map_err(|e| (text.current(), e))?;
+            // While the owner speaks, a quick read; the last one, in full.
+            let part = reader.read(now, !ended).map_err(|e| (text.current(), e))?;
             text.live = part;
         }
         heard(&text.current());
@@ -282,7 +283,9 @@ fn key_down(_: u16) -> bool {
 }
 
 /// How loud, and for how long, a voice must be to count as the owner speaking: the Mac's
-/// `VoiceActivity.Gate`, on its 0 to 1 level scale.
+/// `VoiceActivity.Gate`, on its 0 to 1 level scale. The levels are about 4 dB lower than the
+/// Mac's: Windows gives the microphone without the Mac's automatic gain, so a voice at a laptop
+/// arrives quieter.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Gate {
     /// Above the room's level.
@@ -298,16 +301,16 @@ struct Gate {
 impl Gate {
     /// Any clear voice.
     const USUAL: Gate = Gate {
-        margin: 0.18,
-        least: 0.32,
+        margin: 0.16,
+        least: 0.26,
         start: 0.12,
         body: 0.,
     };
     /// Only a voice clearly louder than the room, held a moment: the owner at the PC, not
     /// people talking nearby.
     const NEAR: Gate = Gate {
-        margin: 0.26,
-        least: 0.42,
+        margin: 0.22,
+        least: 0.34,
         start: 0.28,
         body: 0.45,
     };
@@ -495,7 +498,7 @@ mod gate_tests {
         assert!(keen.start < deaf.start && keen.body >= 0.15);
         assert_eq!(Gate::USUAL.adjusted(1.).body, 0.);
         // A quieter voice starts Live only when the microphone is more sensitive.
-        let quiet = [(0., 2.), (0.38, 1.), (0., 1.2)];
+        let quiet = [(0., 2.), (0.32, 1.), (0., 1.2)];
         assert!(
             events(
                 &Listen {
@@ -573,6 +576,21 @@ struct Reader {
 }
 
 impl Reader {
+    /// The reader, loaded once and kept: Live listens again after every reply, and loading the
+    /// model each time made the start of each turn slow.
+    fn shared(model: &std::path::Path) -> Result<Arc<Reader>, String> {
+        static KEPT: Mutex<Option<(std::path::PathBuf, Arc<Reader>)>> = Mutex::new(None);
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((path, reader)) = kept.as_ref()
+            && path == model
+        {
+            return Ok(reader.clone());
+        }
+        let reader = Arc::new(Reader::load(model)?);
+        *kept = Some((model.to_path_buf(), reader.clone()));
+        Ok(reader)
+    }
+
     fn load(model: &std::path::Path) -> Result<Reader, String> {
         static QUIET: std::sync::Once = std::sync::Once::new();
         // Keep whisper.cpp's progress notes off the console.
@@ -586,7 +604,10 @@ impl Reader {
         Ok(Reader { context, language })
     }
 
-    fn read(&self, samples: &[f32]) -> Result<String, String> {
+    /// Read `samples`. A `quick` read, for the text that fills in while the owner speaks, has
+    /// Whisper look at only as much audio as there is, not its full 30 seconds, and skips its
+    /// retries: several times faster, a little less exact.
+    fn read(&self, samples: &[f32], quick: bool) -> Result<String, String> {
         let mut state = self.context.create_state().map_err(|e| e.to_string())?;
         let mut params =
             whisper_rs::FullParams::new(whisper_rs::SamplingStrategy::Greedy { best_of: 1 });
@@ -597,6 +618,12 @@ impl Reader {
                 .unwrap_or(4),
         );
         params.set_no_context(true);
+        if quick {
+            // Whisper's encoder covers 30 seconds in 1,500 steps; two seconds to spare.
+            let seconds = samples.len() / RATE + 2;
+            params.set_audio_ctx((seconds * 50).clamp(256, 1500) as i32);
+            params.set_temperature_inc(0.0);
+        }
         params.set_no_timestamps(true);
         params.set_suppress_blank(true);
         params.set_suppress_nst(true);
@@ -745,7 +772,7 @@ mod tests {
             .join("ggml-base.bin");
         let reader = Reader::load(&model).unwrap();
         let started = Instant::now();
-        let text = reader.read(&samples).unwrap();
+        let text = reader.read(&samples, false).unwrap();
         eprintln!(
             "{:.1} s of speech read in {:?}: {text}",
             samples.len() as f32 / RATE as f32,

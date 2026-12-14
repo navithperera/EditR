@@ -214,7 +214,7 @@ async fn failures_and_timeouts_are_explained_and_stop_everything() {
         .unwrap_err();
     assert_eq!(
         error,
-        "claude.exe stopped with an error: Error: not signed in. Is it signed in?"
+        "claude.exe isn't signed in (Error: not signed in). Sign in to it again in a terminal, then try again."
     );
     let slow = Ask {
         seconds: 3,

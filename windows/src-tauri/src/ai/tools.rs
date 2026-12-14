@@ -855,21 +855,59 @@ async fn launch(
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
-    let errors = String::from_utf8_lossy(&output.stderr);
-    let detail: String = errors
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("")
+    Err(failure(
+        &label,
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    ))
+}
+
+/// What to tell the owner when an AI app stops with an error: its own words, which Claude Code
+/// writes as a JSON result on its output and the others as the last line of their errors. Only
+/// an error about signing in says to sign in again.
+fn failure(label: &str, output: &str, errors: &str) -> String {
+    let result = output.lines().rev().find_map(|line| {
+        let value: Value = serde_json::from_str(line.trim()).ok()?;
+        (value["is_error"] == true)
+            .then(|| value["result"].as_str().map(str::to_owned))
+            .flatten()
+    });
+    let last = || {
+        errors
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let detail: String = result
+        .or_else(last)
+        .unwrap_or_default()
         .trim()
+        .trim_end_matches('.')
         .chars()
         .take(200)
         .collect();
-    Err(if detail.is_empty() {
-        format!("{label} stopped with an error. Is it signed in?")
-    } else {
-        format!("{label} stopped with an error: {detail}. Is it signed in?")
-    })
+    let lower = detail.to_lowercase();
+    let signed_out = [
+        "auth",
+        "login",
+        "log in",
+        "sign in",
+        "signed in",
+        "oauth",
+        "credential",
+        "api key",
+        "401",
+    ]
+    .iter()
+    .any(|word| lower.contains(word));
+    match (detail.is_empty(), signed_out) {
+        (true, _) => format!("{label} stopped with an error. Is it signed in?"),
+        (false, true) => format!(
+            "{label} isn't signed in ({detail}). Sign in to it again in a terminal, then try again."
+        ),
+        (false, false) => format!("{label} stopped with an error: {detail}."),
+    }
 }
 
 /// Removes a file or folder when dropped.
@@ -887,6 +925,27 @@ impl Drop for Remove {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_say_what_the_app_said() {
+        let claude = r#"{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}"#;
+        assert_eq!(
+            failure("claude.exe", claude, ""),
+            "claude.exe isn't signed in (Failed to authenticate: OAuth session expired and could not be refreshed). Sign in to it again in a terminal, then try again."
+        );
+        assert_eq!(
+            failure(
+                "codex.cmd",
+                "",
+                "warning\nerror: the model is overloaded.\n"
+            ),
+            "codex.cmd stopped with an error: error: the model is overloaded."
+        );
+        assert_eq!(
+            failure("agy.exe", "", ""),
+            "agy.exe stopped with an error. Is it signed in?"
+        );
+    }
 
     #[test]
     fn shims_are_read_without_cmd() {
