@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SoloChip from "../../components/chat/SoloChip.svelte";
   import LiveChat from "../../components/chat/LiveChat.svelte";
   import PixelActivity from "../../components/PixelActivity.svelte";
   import { prefs } from "../../lib/prefs.svelte";
@@ -73,13 +74,16 @@
   const people = $derived(view.members.people);
   const tooLong = $derived(bytes(draft) > view.messageLimit);
   const title = $derived(view.chat.live && view.posts.length ? view.chat.title : "Chat");
+  // Solo, Group or Council: Solo when the room says so, as on the Mac.
+  const mode = $derived(view.mode ?? (council.on ? "council" : "group"));
+  const solo = $derived(mode === "solo");
   const status = $derived.by(() => {
     if (council.running) {
       const round = council.live.at(-1)?.round ?? 0;
       const lead = [...council.live].reverse().find((e) => e.role === "leader")?.speaker ?? people.find((p) => p.member)?.name ?? "";
       return `The council is working · round ${Math.max(round, 1)} · ${lead} leads`;
     }
-    const mode = council.on ? "Council" : "Group";
+    const mode = solo ? "Solo" + (view.solo?.member ? " · " + view.solo.member : "") : council.on ? "Council" : "Group";
     if (!view.chat.live) return mode;
     const saved = view.autosave
       ? view.chatId
@@ -155,15 +159,16 @@
         <span class="status-text">{status}</span>
       </div>
       <div class="controls">
-        <span title="Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).">
+        <span title="Solo: one AI answers, and the effort slider picks which model. Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).">
           <Segmented
             label="Mode"
-            value={council.on}
+            value={mode}
             disabled={council.running}
-            onchange={(on) => void chats.act("mode", { council: on })}
+            onchange={(next) => void chats.act("mode", { mode: next })}
             options={[
-              { value: false, label: "Group" },
-              { value: true, label: "Council" },
+              { value: "solo", label: "Solo" },
+              { value: "group", label: "Group" },
+              { value: "council", label: "Council" },
             ]}
           />
         </span>
@@ -238,7 +243,7 @@
       <textarea
         class="field message"
         rows="1"
-        placeholder={council.on ? "Ask the council…" : "Message the chat · @Name to address an AI"}
+        placeholder={council.on ? "Ask the council…" : solo ? "Message " + (view.solo?.stops[view.solo.level ?? view.solo.start]?.name ?? "the AI") : "Message the chat · @Name to address an AI"}
         aria-label="Message"
         bind:this={field}
         bind:value={draft}
@@ -269,6 +274,9 @@
     </div>
     {#if dictation.issueFor("chat")}
       <span class="t-caption issue row tight"><Icon name="warning" size={12} />{dictation.issueFor("chat")}</span>
+    {/if}
+    {#if solo && view.solo}
+      <div class="line solo-line"><SoloChip solo={view.solo} disabled={view.chat.busy} /></div>
     {/if}
     {#if council.on && chats.setup}
       <div class="line effort-line">

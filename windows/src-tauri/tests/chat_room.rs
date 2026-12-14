@@ -501,3 +501,48 @@ async fn the_model_picker_adds_and_removes_seats_of_one_model() {
     assert_eq!(room.count("claude"), 1);
     room.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn solo_swaps_one_ai_and_a_group_comes_back() {
+    let (_dir, tools) = stand_ins();
+    let (shared, _, _) = shared(tools);
+    let room = Room::new(shared);
+    room.start(false);
+    let names = |room: &Room| {
+        room.members()
+            .iter()
+            .map(|m| m.name.clone())
+            .collect::<Vec<_>>()
+    };
+    // A new Solo chat starts nothing until the first message, then the slider's stop answers.
+    room.set_mode("solo");
+    assert_eq!(room.mode(), "solo");
+    assert!(room.members().is_empty());
+    assert_eq!(room.snapshot()["solo"]["level"], 1);
+    assert_eq!(room.snapshot()["solo"]["stops"][2]["word"], "Max");
+    assert!(room.say("Hello"));
+    assert_eq!(names(&room), ["Claude Sonnet 5.5"]);
+    // The slider swaps the AI.
+    room.set_solo_level(2).unwrap();
+    assert_eq!(names(&room), ["Claude Opus 5.5"]);
+    assert_eq!(room.snapshot()["solo"]["member"], "Claude Opus 5.5");
+    // A second AI turns Solo into a Group.
+    room.add_seat(command(Kind::Codex));
+    assert_eq!(room.mode(), "group");
+    assert!(room.set_solo_level(0).is_err());
+    // A Group that goes Solo keeps its AIs aside and gets them back when it leaves.
+    room.set_mode("solo");
+    assert_eq!(names(&room), ["Claude Sonnet 5.5"]);
+    room.set_mode("group");
+    let back = names(&room);
+    assert!(
+        back.contains(&"Claude Opus 5.5".to_owned()) && back.contains(&"Codex".to_owned()),
+        "{back:?}"
+    );
+    // Council leaves Solo.
+    room.set_mode("solo");
+    room.set_mode("council");
+    assert_eq!(room.mode(), "council");
+    assert!(room.members().len() >= 2);
+    room.end().await;
+}

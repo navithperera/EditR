@@ -287,6 +287,11 @@ impl Chats {
             "open" => {
                 let room = hub.open();
                 chats.ensure_live(&room);
+                // New chats start in the mode from Settings › Chats, Solo unless changed.
+                if room.is_unused() && room.mode() == "group" {
+                    let settings = crate::settings::load(&crate::settings::support_dir());
+                    room.set_mode(super::levels::default_mode(&settings));
+                }
                 return Ok(json!(room.id));
             }
             "resume" => {
@@ -326,7 +331,17 @@ impl Chats {
                     return Err("Couldn't post that message. It may be too long.".into());
                 }
             }
-            "mode" => room.set_council(params["council"].as_bool().unwrap_or(false)),
+            // "mode" is solo, group or council; phones from before Solo send "council" alone.
+            "mode" => match params["mode"].as_str() {
+                Some(mode) => room.set_mode(mode),
+                None => room.set_council(params["council"].as_bool().unwrap_or(false)),
+            },
+            "level" => {
+                let level = params["level"]
+                    .as_u64()
+                    .ok_or("Choose a stop on the slider.")? as usize;
+                room.set_solo_level(level)?;
+            }
             "stop" => room.stop_council(),
             "count" => {
                 let kind = text(&params, "kind");

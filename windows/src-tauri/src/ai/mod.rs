@@ -9,6 +9,7 @@ pub mod council;
 pub mod dreamr;
 pub mod hub;
 mod job;
+pub mod levels;
 pub mod lmstudio;
 pub mod permissions;
 pub mod phone;

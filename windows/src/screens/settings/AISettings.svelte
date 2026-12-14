@@ -11,6 +11,7 @@
   import { prefs } from "../../lib/prefs.svelte";
   import Button from "../../components/Button.svelte";
   import Switch from "../../components/Switch.svelte";
+  import ChatStops from "./ChatStops.svelte";
   import Labeled from "./Labeled.svelte";
   import Section from "./Section.svelte";
 
@@ -132,6 +133,8 @@
     onchange={(value) => prefs.set("chatsStartOnAir", value)}
   />
 </Section>
+
+<ChatStops />
 
 <Section
   header="Permission requests"

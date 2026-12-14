@@ -61,6 +61,12 @@ export const defaults = {
   otherMacSharesWithAIs: true,
   companionEnabled: false,
   chatsStartOnAir: false,
+  /** Solo, Group or Council: the mode new chats start in, as on the Mac. */
+  chatDefaultMode: "solo" as "solo" | "group" | "council",
+  /** Solo's effort slider, lowest first, at most five; empty follows the AIs on this PC. */
+  chatLevels: [] as { kind: string; model: string; effort: string }[],
+  /** The stop new Solo chats start on. */
+  chatLevelStart: 1,
   aiWebSearchDefault: true,
   chatShowsAIs: true,
   /** Explain every AI permission request as it arrives. */

@@ -30,6 +30,18 @@ export interface ChatSummary {
   members: string[];
   typing: string[];
   latest: number;
+  /** Solo: one AI answers, chosen with the effort slider. */
+  solo?: boolean;
+  /** The saved chat this one continues or saves as. */
+  chatId?: string | null;
+}
+/** Solo's effort slider: each stop a model with its effort, lowest first. */
+export interface SoloView {
+  on: boolean;
+  level: number | null;
+  start: number;
+  stops: { name: string; effort: string; word: string }[];
+  member: string | null;
 }
 export interface ModelChoice {
   slug: string;
@@ -91,6 +103,9 @@ export interface ChatView {
   messageLimit: number;
   maxSeats: number;
   council: { on: boolean; running: boolean; live: CouncilEvent[]; seconds: number | null; outcomes: Record<string, Outcome> };
+  /** Solo, Group or Council. */
+  mode?: "solo" | "group" | "council";
+  solo?: SoloView;
   members: Members;
 }
 export interface RosterMember {
@@ -276,6 +291,17 @@ class Chats {
     } catch (error) {
       this.error = message(error);
     }
+  }
+  /** Delete saved chats, to the Recycle Bin, as Settings › History's Delete History does. */
+  async deleteSaved(ids: string[]) {
+    try {
+      for (const id of ids) await engine(["chats", "delete", "--id", id, ...brain.guardArgs]);
+      // Open chats among them close, as on the Mac.
+      for (const open of this.list.filter((c) => c.chatId && ids.includes(c.chatId))) await this.close(open.id);
+    } catch (error) {
+      this.error = message(error);
+    }
+    await this.reloadSaved();
   }
   /** Go on air with a saved chat's messages. */
   async continueSaved(id: string) {

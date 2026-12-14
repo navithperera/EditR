@@ -233,6 +233,14 @@ struct State {
     council: CouncilState,
     /// Changes when the room stops, so work started before ends quietly.
     generation: u64,
+    /// Solo: one AI answers as the owner's assistant, and Solo's effort slider picks its model.
+    solo: bool,
+    /// The slider's stop in Solo, or none when the AI answering isn't one of the stops.
+    solo_level: Option<usize>,
+    /// The AIs a Group chat had before it went Solo, brought back when it leaves Solo.
+    group_members: Vec<Member>,
+    /// Set while Solo swaps its AI, so the swap doesn't read as adding a second AI.
+    swapping: bool,
 }
 
 pub struct Room {
@@ -962,6 +970,12 @@ impl Room {
             let id = member.id();
             let name = member.name.clone();
             s.members.push(member);
+            // Adding a second AI turns a Solo chat into a Group, as on the Mac.
+            if s.solo && !s.swapping && s.members.len() > 1 {
+                s.solo = false;
+                s.solo_level = None;
+                s.group_members.clear();
+            }
             Self::seen(&mut s, Some(&name), true, on_device);
             if let Some(p) = s.participants.iter_mut().find(|p| p.id() == id) {
                 p.hosted = !on_device;
@@ -1039,6 +1053,7 @@ impl Room {
                 return false;
             }
         }
+        self.settle_solo();
         self.append(OWNER, message, PostKind::Owner, false, spoken);
         true
     }
@@ -1520,8 +1535,180 @@ impl Room {
     // MARK: Council mode
 
     pub fn set_council(&self, on: bool) {
+        // Council needs every AI: leaving Solo brings back a Group chat's AIs.
+        if on {
+            self.set_solo(false);
+        }
         self.state.lock().unwrap().council.on = on;
         self.changed();
+    }
+
+    /// Solo, Group or Council, from the switch at the top of the chat. Changing it keeps the
+    /// chat and its messages.
+    pub fn set_mode(&self, mode: &str) {
+        match mode {
+            "solo" => {
+                self.state.lock().unwrap().council.on = false;
+                self.set_solo(true);
+            }
+            "council" => self.set_council(true),
+            _ => {
+                self.set_solo(false);
+                self.set_council(false);
+            }
+        }
+        self.changed();
+    }
+    pub fn mode(&self) -> &'static str {
+        let s = self.state.lock().unwrap();
+        if s.solo {
+            "solo"
+        } else if s.council.on {
+            "council"
+        } else {
+            "group"
+        }
+    }
+
+    /// Solo's stops, where new Solo chats start, and whether new AIs search the web.
+    fn solo_stops(&self) -> (Vec<super::levels::Stop>, usize, bool) {
+        let settings = crate::settings::load(&crate::settings::support_dir());
+        let setup = self.shared.setup.read().unwrap();
+        let kinds: Vec<Kind> = setup.tools.iter().map(|t| t.kind).collect();
+        let codex = setup
+            .roster
+            .iter()
+            .find(|m| m.engine == super::setup::Engine::Codex)
+            .map(|m| setup.codex_model(&m.model))
+            .unwrap_or_default();
+        let stops = super::levels::stops(&settings, &kinds, &codex);
+        let start = super::levels::start(&settings, stops.len());
+        (stops, start, self.shared.search_by_default())
+    }
+
+    /// Go Solo, or back to every AI taking part. Going Solo keeps a chat's only AI; with none,
+    /// the slider's stop joins with the first message; with several, they step aside for the
+    /// slider's stop and come back when the chat leaves Solo.
+    pub fn set_solo(&self, on: bool) {
+        let (stops, start, _) = self.solo_stops();
+        let swap = {
+            let mut s = self.state.lock().unwrap();
+            if on == s.solo {
+                return;
+            }
+            s.solo = on;
+            if on {
+                match s.members.len() {
+                    0 => {
+                        s.solo_level = (!stops.is_empty()).then_some(start);
+                        None
+                    }
+                    1 => {
+                        let engine = &s.members[0].engine;
+                        s.solo_level = stops.iter().position(|stop| stop.runs(engine));
+                        None
+                    }
+                    _ => {
+                        s.group_members = s.members.clone();
+                        Some(start)
+                    }
+                }
+            } else {
+                s.solo_level = None;
+                let back = std::mem::take(&mut s.group_members);
+                s.swapping = true;
+                drop(s);
+                for member in back {
+                    if !self.members().iter().any(|m| m.engine == member.engine) {
+                        self.add_seat(member.engine);
+                    }
+                }
+                self.state.lock().unwrap().swapping = false;
+                None
+            }
+        };
+        if let Some(level) = swap {
+            self.swap_solo(level);
+        }
+        self.changed();
+    }
+
+    /// Move Solo's slider: the stop's model answers from the next message, picking up the
+    /// conversation so far. The window sends this once the slider settles.
+    pub fn set_solo_level(&self, level: usize) -> Result<(), String> {
+        if !self.state.lock().unwrap().solo {
+            return Err("The effort slider is for Solo chats.".into());
+        }
+        self.swap_solo(level);
+        self.changed();
+        Ok(())
+    }
+
+    /// Before a message goes out: a new Solo chat, or one whose AI left, gets the slider's stop.
+    fn settle_solo(&self) {
+        let level = {
+            let s = self.state.lock().unwrap();
+            if !s.solo || !s.members.is_empty() {
+                return;
+            }
+            s.solo_level
+        };
+        let (_, start, _) = self.solo_stops();
+        self.swap_solo(level.unwrap_or(start));
+    }
+
+    /// The AI that answers in Solo: the stop's model, in place of whoever answered before.
+    fn swap_solo(&self, level: usize) {
+        let (stops, _, search) = self.solo_stops();
+        let Some(stop) = stops.get(level.min(stops.len().saturating_sub(1))) else {
+            return;
+        };
+        let Some(engine) = stop.engine(search) else {
+            return;
+        };
+        let leaving: Vec<String> = {
+            let mut s = self.state.lock().unwrap();
+            if !s.live || !s.solo {
+                return;
+            }
+            s.solo_level = Some(level.min(stops.len() - 1));
+            if s.members.len() == 1 && stop.runs(&s.members[0].engine) {
+                return;
+            }
+            s.swapping = true;
+            s.members.iter().map(|m| m.name.clone()).collect()
+        };
+        for name in leaving {
+            self.remove(&name);
+        }
+        self.add_seat(engine);
+        self.state.lock().unwrap().swapping = false;
+    }
+
+    /// Solo's slider as the window shows it: the stops with their names, efforts and words, the
+    /// one the chat is on and the AI answering.
+    fn solo_view(&self) -> Value {
+        let (stops, start, _) = self.solo_stops();
+        let count = stops.len();
+        // The setup is let go before the room is locked: `people` takes them the other way round.
+        let setup = self.shared.setup.read().unwrap();
+        let list: Vec<Value> = stops
+            .iter()
+            .enumerate()
+            .map(|(i, stop)| {
+                let name = stop
+                    .engine(false)
+                    .map(|e| setup.catalog.base_name(&e.as_member()))
+                    .unwrap_or_else(|| stop.kind.clone());
+                json!({"name": name, "effort": stop.effort, "word": super::levels::word(i, count)})
+            })
+            .collect();
+        drop(setup);
+        let s = self.state.lock().unwrap();
+        json!({
+            "on": s.solo, "level": s.solo_level, "start": start, "stops": list,
+            "member": if s.solo { s.members.first().map(|m| m.name.clone()) } else { None },
+        })
     }
     pub fn council_on(&self) -> bool {
         self.state.lock().unwrap().council.on
@@ -1724,7 +1911,7 @@ impl Room {
         let unused = self.is_unused();
         let s = self.state.lock().unwrap();
         json!({
-            "id": self.id, "title": title, "council": s.council.on,
+            "id": self.id, "title": title, "council": s.council.on, "solo": s.solo, "chatId": s.chat_id,
             "live": s.live || s.council.running, "onAir": s.on_air, "busy": busy,
             "unused": unused, "running": s.council.running, "autosave": s.autosave,
             "members": s.participants.iter().map(|p| &p.name).collect::<Vec<_>>(),
@@ -1771,6 +1958,7 @@ impl Room {
     pub fn snapshot(&self) -> Value {
         let summary = self.summary();
         let people = self.people();
+        let solo = self.solo_view();
         let s = self.state.lock().unwrap();
         json!({
             "chat": summary,
@@ -1788,6 +1976,8 @@ impl Room {
             "removed": s.removed,
             "messageLimit": MESSAGE_LIMIT,
             "maxSeats": MAX_SEATS,
+            "mode": if s.solo { "solo" } else if s.council.on { "council" } else { "group" },
+            "solo": solo,
             "council": {
                 "on": s.council.on,
                 "running": s.council.running,

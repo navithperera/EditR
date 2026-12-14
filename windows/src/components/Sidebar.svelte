@@ -5,7 +5,8 @@
   import { areaKind, areaNames, brain, placeOf } from "../lib/brain.svelte";
   import { clock, when } from "../lib/format";
   import { kindColour } from "../lib/theme";
-  import { chats, type ChatSummary, type SavedChat } from "../lib/chats.svelte";
+  import { chats, type ChatSummary } from "../lib/chats.svelte";
+  import { chatList, type Row as ChatRow } from "../lib/chatList";
   import { savedChatItems, savedPrompts } from "../lib/savedChats.svelte";
   import { savedWhen } from "../screens/chat/SavedChatView.svelte";
   import Button from "./Button.svelte";
@@ -67,28 +68,41 @@
   }
   const heading = $derived(brain.area === "home" ? "Recently updated" : brain.area === "atlas" ? "" : areaNames[brain.area]);
 
-  // The Chat tab's list, as the Mac's ChatList: the open chats, then saved chats by project.
+  // The Chat tab's list, as the Mac's 0.6.7 ChatList and Claude Code's: New and Search, one
+  // Recents list (open chats first, then saved chats newest first), then projects. Go Live
+  // sessions are in Settings › History.
   const shownChat = $derived(chats.opened ? null : chats.shown);
-  const showsNewChat = $derived(chats.opened !== null || !chats.list.find((c) => c.id === chats.shown)?.unused);
-  const groups = $derived.by(() => {
-    const by = new Map<string, SavedChat[]>();
-    for (const chat of chats.saved) by.set(chat.project, [...(by.get(chat.project) ?? []), chat]);
-    return [...by.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
-  });
+  const onNewChat = $derived(chats.opened === null && !!chats.list.find((c) => c.id === chats.shown)?.unused);
+  let searching = $state(false);
+  let query = $state("");
+  const chatRows = $derived(chatList(chats.list, chats.saved, searching ? query : ""));
   let chatMenu = $state<{ x: number; y: number; items: MenuItem[]; label: string } | null>(null);
   function chatStatus(chat: ChatSummary): string {
     if (chat.running) return "Council working…";
     if (chat.unused) return "New";
     return `${chat.members.length + 1} in the chat` + (chat.onAir ? " · on air" : "") + (chat.autosave ? " · saving" : "");
   }
-  function savedMenu(event: MouseEvent, chat: SavedChat) {
+  /** The row's ⋯ menu, as on the Mac: Close, Rename, Move to Project, Show, Delete. */
+  function rowMenu(event: MouseEvent, row: ChatRow) {
     event.preventDefault();
-    chatMenu = {
-      x: event.clientX,
-      y: event.clientY,
-      label: chat.title,
-      items: [{ label: "Continue This Chat", icon: "onAir", action: () => void chats.continueSaved(chat.id) }, "separator", ...savedChatItems(chat)],
-    };
+    event.stopPropagation();
+    const saved = row.saved;
+    const items: MenuItem[] = [];
+    if (row.kind === "open") items.push({ label: "Close", icon: "dismiss", action: () => void chats.close(row.id) });
+    else items.push({ label: "Continue This Chat", icon: "onAir", action: () => void chats.continueSaved(row.id) });
+    if (saved) items.push("separator", ...savedChatItems(saved));
+    const at = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    chatMenu = { x: event.type === "contextmenu" ? event.clientX : at.left, y: event.type === "contextmenu" ? event.clientY : at.bottom, label: row.title, items };
+  }
+  function openRow(row: ChatRow) {
+    if (row.kind === "open") void chats.select(row.id);
+    else void chats.openSaved(row.id);
+  }
+  /** × on a row: close an open chat; delete a saved one after asking, to the Recycle Bin. */
+  function dismiss(event: MouseEvent, row: ChatRow) {
+    event.stopPropagation();
+    if (row.kind === "open") void chats.close(row.id);
+    else savedPrompts.current = { kind: "delete", chat: row.saved };
   }
   function projectMenu(event: MouseEvent, project: string) {
     event.preventDefault();
@@ -157,63 +171,62 @@
     </div>
   {:else if brain.area === "chat"}
     <div class="list scroll" aria-label="Chats">
-      <div class="eyebrow section">Open chats</div>
-      {#each chats.list as chat (chat.id)}
+      <button type="button" class="row-item action-row" class:selected={onNewChat} title="Start a chat. Several can run at once, each with its own AIs." onclick={() => void chats.open()}>
+        <Icon name="add" /><span class="title">New Chat</span>
+      </button>
+      {#if searching}
+        <div class="search-row">
+          <Icon name="search" />
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="field" type="search" placeholder="Search chats" aria-label="Search chats" autofocus bind:value={query}
+            onkeydown={(e) => e.key === "Escape" && ((searching = false), (query = ""))} />
+          <button type="button" class="close" aria-label="Stop searching" onclick={() => ((searching = false), (query = ""))}><Icon name="dismissCircle" /></button>
+        </div>
+      {:else}
+        <button type="button" class="row-item action-row" title="Search your chats by title or project" onclick={() => (searching = true)}>
+          <Icon name="search" /><span class="title">Search</span>
+        </button>
+      {/if}
+      {#snippet chatRow(row: ChatRow)}
         <div
           class="row-item chat-row"
-          class:selected={chat.id === shownChat}
+          class:selected={row.kind === "open" ? row.id === shownChat : chats.opened?.id === row.id}
           role="button"
           tabindex="0"
-          onclick={() => void chats.select(chat.id)}
-          onkeydown={(e) => e.key === "Enter" && void chats.select(chat.id)}
+          title={row.kind === "open" ? "Show this chat" : "Open this chat"}
+          onclick={() => openRow(row)}
+          onkeydown={(e) => e.key === "Enter" && openRow(row)}
+          oncontextmenu={(e) => rowMenu(e, row)}
         >
-          <span class="mode" class:on-air={chat.onAir} class:busy={chat.busy} title={chat.council ? "Council mode" : "Group mode"}>
-            <Icon name={chat.council ? "council" : "chat"} />
-          </span>
-          <span class="text">
-            <span class="title">{chat.title}</span>
-            <span class="t-caption secondary">{chatStatus(chat)}</span>
-          </span>
-          <button
-            type="button"
-            class="close"
-            aria-label="Close {chat.title}"
-            title={chat.autosave ? "Close this chat. Its history is saved." : "Close this chat"}
-            onclick={(e) => {
-              e.stopPropagation();
-              void chats.close(chat.id);
-            }}><Icon name="dismissCircle" /></button
-          >
-        </div>
-      {/each}
-      {#if showsNewChat}
-        <Button kind="subtle" icon="add" title="Open another chat. Several can run at once, each with its own AIs." onclick={() => void chats.open()}
-          >New Chat</Button
-        >
-      {/if}
-      {#if !chats.saved.length}
-        <div class="eyebrow section">Saved chats</div>
-        <p class="t-caption secondary hint">New chats, and chats you save, appear here.</p>
-      {/if}
-      {#each groups as [project, list] (project)}
-        <div class="eyebrow section" role="heading" aria-level="3" oncontextmenu={(e) => projectMenu(e, project)}>{project || "Saved chats"}</div>
-        {#each list as chat (chat.id)}
-          <div
-            class="row-item"
-            class:selected={chats.opened?.id === chat.id}
-            role="button"
-            tabindex="0"
-            title="Open this chat"
-            onclick={() => void chats.openSaved(chat.id)}
-            onkeydown={(e) => e.key === "Enter" && void chats.openSaved(chat.id)}
-            oncontextmenu={(e) => savedMenu(e, chat)}
-          >
-            <span class="text">
-              <span class="title saved-title">{chat.title}</span>
-              <span class="t-caption secondary title">{[chat.participants.join(", "), savedWhen(chat.updated)].filter(Boolean).join(" · ")}</span>
+          {#if row.kind === "open"}
+            <span class="mode" class:on-air={row.chat.onAir} class:busy={row.chat.busy} title={row.chat.solo ? "Solo" : row.chat.council ? "Council mode" : "Group mode"}>
+              <Icon name={row.chat.council ? "council" : "chat"} />
             </span>
-          </div>
-        {/each}
+          {/if}
+          <span class="text">
+            <span class="title">{row.title}</span>
+            <span class="t-caption secondary title">{row.kind === "open" ? chatStatus(row.chat) : [row.saved.participants.join(", "), savedWhen(row.saved.updated)].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span class="row-tools">
+            <button type="button" class="close" aria-label="More for {row.title}" title="Close, rename, move or delete" onclick={(e) => rowMenu(e, row)}><Icon name="more" /></button>
+            <button
+              type="button"
+              class="close"
+              aria-label={row.kind === "open" ? `Close ${row.title}` : `Delete ${row.title}`}
+              title={row.kind === "open" ? (row.chat.autosave ? "Close this chat. Its history is saved." : "Close this chat") : "Delete this chat"}
+              onclick={(e) => dismiss(e, row)}><Icon name="dismissCircle" /></button
+            >
+          </span>
+        </div>
+      {/snippet}
+      <div class="eyebrow section">Recents</div>
+      {#each chatRows.recents as row (row.kind + row.id)}{@render chatRow(row)}{/each}
+      {#if !chatRows.recents.length && !chatRows.projects.length}
+        <p class="t-caption secondary hint">{searching && query.trim() ? "No chats match." : "Chats you start or save appear here."}</p>
+      {/if}
+      {#each chatRows.projects as project (project.name)}
+        <div class="eyebrow section" role="heading" aria-level="3" oncontextmenu={(e) => projectMenu(e, project.name)}>{project.name}</div>
+        {#each project.rows as row (row.kind + row.id)}{@render chatRow(row)}{/each}
       {/each}
     </div>
   {:else}
@@ -393,13 +406,40 @@
   }
   .chat-row .text {
     flex: 1;
+    min-width: 0;
   }
-  .saved-title {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+  .row-tools {
+    display: inline-flex;
+    margin-left: auto;
+    opacity: 0;
+  }
+  .chat-row:hover .row-tools,
+  .chat-row:focus-within .row-tools,
+  .chat-row.selected .row-tools {
+    opacity: 1;
+  }
+  .row-tools .close {
+    margin-left: 0;
+  }
+  .action-row {
+    width: 100%;
+    gap: 8px;
+    align-items: center;
+    border: none;
+    background: none;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+  }
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+  }
+  .search-row input {
+    flex: 1;
+    min-width: 0;
   }
   .hint {
     margin: 0;

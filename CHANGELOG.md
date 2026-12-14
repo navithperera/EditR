@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Solo on Windows.** Chats switch between Solo, Group and Council at the top, and new chats start in Solo unless Settings says otherwise. In Solo one AI answers as your assistant: the chip under the message box names its model and effort and opens the effort slider, whose stops (Min · Low · Med · High · Max) are each a model with its own effort, set in Settings › Connected AIs › Chats. The next message goes to the stop you pick, picking up the conversation so far. Adding a second AI makes it a Group; a Group that goes Solo gets its AIs back when it leaves.
+- **The chat list works like Claude Code's on Windows.** New Chat and Search sit at the top, then one Recents list (open chats first, then saved chats, newest first), then projects. An untouched new chat isn't listed. Each row has a ⋯ menu (Close, Rename, Move to Project, Show in File Explorer, Delete) and a × that closes an open chat or deletes a saved one after asking.
+- **Settings › History on Windows.** Saved chats and Go Live sessions in separate lists, with search, Open and Delete, and Delete History for the past hour, 24 hours, 7 days, 4 weeks or all time. Go Live sessions leave the chat list for here. Deleted chats go to the Recycle Bin.
+
 - **Claude models show their version on Windows**, such as Opus 5.5 and Haiku 5.5, in chats, Go Live and Computer Use. EditR reads it from Claude Code's replies, so names follow Claude Code to newer models; crew workers read “Claude Haiku 5.5 #2”.
 - **More Models on Windows.** Model menus list the newest models first and older ones under More Models. Claude's come from Claude Code's own list, with its notes such as “Requires usage credits” and each model's effort levels; Codex's list the newest of each line first.
 - **Driver and Executor on Windows.** Settings › Computer Use asks the Mac's two questions: the driver plans and decides, and the executor looks and clicks, either the driver itself, this PC (Windows controls and text, or Holo Fast or Medium), Claude Haiku, Sonnet, Codex or Gemini, or a crew. Go Live has its own executor too.

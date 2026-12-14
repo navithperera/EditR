@@ -334,7 +334,14 @@ The Mac uses Apple's Speech framework, on device where the language allows. **De
 - [x] Model menus (seat controls, Add AI, Reorganize) put older models under More Models after a divider and show Claude Code's notes. Seat names carry versions, and mentions and copy numbers work with them (“@Claude Haiku 5.5 #2”).
 - [x] Settings › Computer Use asks Driver and Executor over the existing modes (`executorOf`, `fromExecutor`); Go Live adds `handsFreeWorker` for its cloud executor. Find targets names Holo Fast and Holo Medium.
 - [~] Show AI Pointer: a click-through, non-activating, capture-excluded window placed 2 px past the target on screen actions, named after the driver in its worker colour, removed at the end of the turn. **≠** Not shown for Notepad-only targets or local steps, and it jumps rather than travels. Not yet seen on a real screen or a second monitor.
-- [~] **≠** No per-chat Computer Use menu (Use This PC, Driver, Executor) yet; the choice is in Settings. Settings › Usage, Connect AI apps and the Solo effort slider are later phases.
+- [~] **≠** No per-chat Computer Use menu (Use This PC, Driver, Executor) yet; the choice is in Settings. Settings › Usage and Connect AI apps are a later phase.
+
+### Chats · C10 (Solo, the 0.6.7 chat list, History)
+
+- [x] Solo, Group and Council in the chat's switch; `chat_action` `mode` takes `{mode}` (old phones' `{council}` still works) and `level` moves Solo's slider. `ai/levels.rs` ports `ChatLevels`: `chatLevels` (at most 5 stops, kind+model+effort), `chatLevelStart` (default 1), `chatDefaultMode` (default Solo), and the Mac's defaults (Claude Haiku, Sonnet/medium, Opus/high, else Codex low/medium/high, else Gemini). Room keeps `solo`, `solo_level`, `group_members` and a `swapping` flag as `WavR` does: a new Solo chat's AI joins with the first message (`settle_solo` in `say_as`), a single AI keeps its seat, several step aside and come back on leaving Solo, and a second AI turns Solo into Group.
+- [x] Solo chip under the message box with the effort slider and its words; the window sends the stop 450 ms after the slider settles. Settings › Connected AIs › Chats: mode for new chats, stops with AI, model (More Models), effort, Start, Move Up/Down, Remove, Add Stop, Use the Usual Stops. **≠** Move Up/Down buttons instead of dragging rows.
+- [x] Chat list: New Chat, Search, Recents (open then saved, newest first), projects; untouched new chats hidden; ⋯ menu and × per row; Go Live (`Go Live` project) left out (`lib/chatList.ts`).
+- [x] Settings › History: Chats / Go Live lists with search, Open, Delete; Delete History by span and kind, to the Recycle Bin, closing open copies.
 
 ## 19. Permission requests
 
