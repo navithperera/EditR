@@ -22,6 +22,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ("editr-verify-" + [Guid]::NewGuid(
 New-Item -ItemType Directory -Path $work | Out-Null
 $env:EDITR_SUPPORT_DIR = Join-Path $work 'support'
 $env:EDITR_HOOKS_HOME = Join-Path $work 'home'
+# Downloaded models too, so no test reads or fills the owner's %LOCALAPPDATA%\EditR\Models.
+$env:EDITR_MODELS_DIR = Join-Path $work 'models'
 try {
     Push-Location (Join-Path $root 'rust')
     try {

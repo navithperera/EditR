@@ -4,7 +4,7 @@
   // A port of PhoneSettings in macos/EditR/Views/Phones.swift and OtherMacsSection in OtherMac.swift.
   import { ask } from "@tauri-apps/plugin-dialog";
   import { brain } from "../../lib/brain.svelte";
-  import { companion, type DeviceRow, type LinkedComputer } from "../../lib/bridge";
+  import { companion, message, openOtherComputer, type DeviceRow, type LinkedComputer } from "../../lib/bridge";
   import { devices } from "../../lib/devices.svelte";
   import { ago } from "../../lib/format";
   import Button from "../../components/Button.svelte";
@@ -85,8 +85,7 @@
   }
 
   function open(link: LinkedComputer) {
-    brain.settingsOpen = false;
-    brain.otherComputer = link.id;
+    void openOtherComputer(link.id, link.name).catch((error) => (brain.error = message(error)));
   }
 
   const linkedOn = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

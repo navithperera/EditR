@@ -46,13 +46,13 @@ Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline 
 - [x] `editr-engine/src/lib.rs`: support folder is `%APPDATA%\EditR` on Windows; `EDITR_SUPPORT_DIR` still wins.
 - [x] `editr-core/src/storage.rs`: `std::os::unix` imports behind `cfg(unix)`; file modes become the read-only attribute on Windows; modification time and size from `std::fs::Metadata` (100 ns precision) for the change check.
 - [~] Vault paths stay `/`-separated in everything the engine writes or returns (index, `INDEX.md`, proposals, provenance, history titles, JSON replies), so one vault and one phone protocol work on both. A test checks that no reply contains `\`. *The index stores `/` paths on Windows (`paths::slash_path`); the reply test is still to add.*
-- [ ] Case-insensitive file names on NTFS: renames that change only case, and two notes differing only in case, are handled and tested.
+- [x] Case-insensitive file names on NTFS: renames that change only case, and two notes differing only in case, are handled and tested. *`notes rename` allows a change of capitals alone and refuses a name another note holds in other capitals, on every system (`renames_that_change_only_capitals`).*
 - [x] Shadow Git (`storage.rs` `git`, `commit_paths`): Windows Git location and null device; command-line length groups sized for Windows' 32,767-character limit.
 - [x] `storage.rs` `cloud()`: matches Windows paths (`\OneDrive\`, `\Dropbox\`, `\Google Drive\`, `\iCloudDrive\`, `My Drive`), case-insensitively, with either separator.
 - [~] `storage.rs` `to_trash`: Recycle Bin. *Uses the Recycle Bin through the `trash` crate, and the app's Move to Recycle Bin… goes through it; not yet exercised by a Windows test.*
 - [x] `paths.rs` tests: symlink test uses `std::os::windows::fs::symlink_dir` when allowed (Developer Mode), else skips with a message; junctions are refused like symlinks.
 - [x] `editr-core/tests/vault.rs`: Unix permission checks behind `cfg(unix)`, Windows read-only attribute checks added.
-- [ ] `embed.rs`: Windows embedding back end (section 9), behind the same `vectors()` function.
+- [x] `embed.rs`: Windows embedding back end (section 9), behind the same `vectors()` function.
 - [x] `editr-engine/src/wavr.rs`: named-pipe `send` and `send_open` for Windows, with clear errors ("No live WavR room has that code…"); a test that runs a pipe server and checks request, reply, size limits and a refused other-user client.
 - [x] `linked.rs`: the CFMessagePort test gets a named-pipe twin.
 - [x] `permission_hook.rs`: works unchanged over the pipe. *Uses the same `send` as WavR; the app's tests run the real hook against its request centre end to end (`EDITR_PERMISSIONS_PORT` moves the pipe for tests).*
@@ -78,7 +78,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline 
 - [~] Single instance: opening EditR again brings the window back. *Built in (`tauri-plugin-single-instance`); not yet tried with a second launch.*
 - [x] Mica behind the sidebar and title bar in Native; Folio, Bloom and Retro draw their own opaque surfaces as on the Mac.
 - [~] **≠** Title bar: Windows has minimize, maximize and close at the right instead of traffic lights at the left; EditR draws its own title bar (Tauri `decorations: false` with the Windows caption buttons and snap layouts kept via the Windows 11 caption API) so the switch can sit in it. *EditR's own title bar with Windows-style caption buttons (Segoe Fluent Icons), drag and double-click to maximize. Windows 11's snap layouts flyout on the maximize button isn't shown yet; Win+Z works.*
-- [ ] Another computer's window ("Other Mac" window on the Mac): its own window, default 900 × 600, one per linked computer.
+- [x] Another computer's window ("Other Mac" window on the Mac): its own window, default 900 × 600, one per linked computer. *Settings › Devices › Open opens it (`open_other_computer`, labelled `other-<id>`), or brings it forward when it is open; closing it stops letting AIs see those memories.*
 
 ## 4. Look
 
@@ -115,7 +115,7 @@ Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline 
 - [~] "Open Folder in Google Drive" button on the first-run screen: opens the folder picker at the Google Drive for desktop folder (`G:\My Drive` or `%USERPROFILE%\My Drive`) when present. **≠** Windows has no single `CloudStorage` folder. *Button there; not yet tried with Google Drive for desktop installed.*
 - [~] Private files and folders (`.editrignore`) editor with **Save Private List**. *Editor there; not yet tried on Windows.*
 - [~] Watcher notices changes made outside EditR while the window is open; **Check Now** and **Sync Now** (Memory menu). *Watches with `notify` while the window is open; Sync Now in the ⋯ menu. Not yet tried with an outside edit.*
-- [ ] One vault works on both Mac and Windows: line endings preserved as found (LF written for new files), UTF-8 without BOM, `/` paths, file names valid on both (the engine refuses `<>:"|?*`, trailing dots and spaces, and reserved names such as `CON`, so a note made on either side opens on the other).
+- [x] One vault works on both Mac and Windows: line endings preserved as found (LF written for new files), UTF-8 without BOM, `/` paths, file names valid on both (the engine refuses `<>:"|?*`, trailing dots and spaces, and reserved names such as `CON`, so a note made on either side opens on the other). *Saving keeps a note's CRLF or LF, never writes a byte-order mark and reads past one, and a new note or rename with a name either system can't store is refused on both (`notes_stay_readable_on_windows_and_the_mac`).*
 
 ## 6. Home
 
@@ -427,7 +427,7 @@ One window with a sidebar (190 px), 780 × 560, explanations under every option,
 - [~] `scripts\computer-link-e2e.ps1`: the twin of `mac-link-e2e.sh`, two app instances with separate support folders linking and an AI reading both. *Covered by the same Rust test: a second companion with its own support folder links, reads, and answers a search through the `linked` pipe.*
 - [~] Named-pipe tests (wrong user refused, size limits), CNG key tests (key not exportable, signature verifies), pairing number test vectors shared with the Mac and Android tests. *Named-pipe tests done in `editr-channel` (user-only DACL and owner check, size limits, timeouts, one server per port, concurrent clients). CNG key tests (made, reopened, signs, verifies, deleted) and the pairing number are tested in `companion::identity`; vectors shared with the Mac and Android tests are still to add.*
 - [x] CI `windows-latest` job.
-- [ ] Never run against real memories: every script sets `EDITR_SUPPORT_DIR` to a temporary folder.
+- [x] Never run against real memories: every script sets `EDITR_SUPPORT_DIR` to a temporary folder. *`verify-windows.ps1` sets `EDITR_SUPPORT_DIR`, `EDITR_HOOKS_HOME` and `EDITR_MODELS_DIR` to a fresh temporary folder and checks the engine used it; `windows-ocr-fixture.ps1` only draws test images and runs neither the engine nor the app.*
 
 ## 25. Icons: SF Symbols to Fluent UI System Icons
 

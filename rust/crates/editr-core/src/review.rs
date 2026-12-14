@@ -53,7 +53,8 @@ impl Store {
         match content {
             Some(s) => {
                 parse(s)?;
-                atomic(&p, s.as_bytes(), self.mode(path))?
+                let text = vault_text(&p, path, s)?;
+                atomic(&p, text.as_bytes(), self.mode(path))?
             }
             None => to_trash(&p)?,
         }
@@ -423,5 +424,34 @@ impl Store {
             .collect::<String>();
         atomic(&p, text.as_bytes(), 0o644)?;
         self.sync("user: resolve conflict")
+    }
+}
+
+/// A note as written to a vault that opens on both Windows and the Mac: UTF-8 without a
+/// byte-order mark, in the line endings the note already uses (LF for a new note), and, for a new
+/// note, a name both systems can store.
+fn vault_text<'a>(
+    file: &std::path::Path,
+    path: &str,
+    text: &'a str,
+) -> Result<std::borrow::Cow<'a, str>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    match fs::read(file) {
+        Ok(old) => {
+            let crlf = old.windows(2).any(|w| w == b"\r\n");
+            Ok(if crlf && !text.contains('\r') {
+                text.replace('\n', "\r\n").into()
+            } else {
+                text.into()
+            })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            ensure!(
+                path.split('/').all(crate::paths::portable_name),
+                "Names can't contain < > : \" | ? * or end in a dot or space, and can't be a device name such as CON, so the note opens on Windows and the Mac"
+            );
+            Ok(text.into())
+        }
+        Err(e) => Err(e.into()),
     }
 }

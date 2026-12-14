@@ -1177,3 +1177,80 @@ fn tidy_up_refiles_dates_into_categories() {
             .is_empty()
     );
 }
+
+/// Renaming a note to change only its capitals works on Windows and the Mac, whose file systems
+/// ignore case, and a name that differs from another note only in capitals is refused.
+#[test]
+fn renames_that_change_only_capitals() {
+    let v = Vault::open("", "direct");
+    call(
+        "notes write",
+        json!({"path": "knowledge/rust tips.md", "content": "---\ntitle: Rust tips\n---\n# Rust tips\n"}),
+    );
+    call(
+        "notes write",
+        json!({"path": "knowledge/other.md", "content": "---\ntitle: Other\n---\n# Other\n"}),
+    );
+    call(
+        "notes rename",
+        json!({"from": "knowledge/rust tips.md", "to": "knowledge/Rust Tips.md"}),
+    );
+    let names: Vec<String> = std::fs::read_dir(v.root.join("knowledge"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.contains(&"Rust Tips.md".to_owned()), "{names:?}");
+    assert!(!names.contains(&"rust tips.md".to_owned()), "{names:?}");
+    assert!(v.read("knowledge/Rust Tips.md").contains("# Rust tips"));
+    let refused = fails(
+        "notes rename",
+        json!({"from": "knowledge/other.md", "to": "knowledge/RUST TIPS.md"}),
+    );
+    assert!(refused.contains("already exists"), "{refused}");
+    assert!(v.read("knowledge/other.md").contains("# Other"));
+}
+
+/// One vault opens on Windows and the Mac: a note keeps the line endings it has, a byte-order mark
+/// is read past and never written, and names one of the two systems can't store are refused.
+#[test]
+fn notes_stay_readable_on_windows_and_the_mac() {
+    let v = Vault::open("", "direct");
+    v.write(
+        "knowledge/windows.md",
+        "---\r\ntitle: Windows\r\n---\r\n# Windows\r\n",
+    );
+    call(
+        "notes write",
+        json!({"path": "knowledge/windows.md", "content": "---\ntitle: Windows\n---\n# Windows\n\nMore.\n"}),
+    );
+    assert_eq!(
+        v.read("knowledge/windows.md"),
+        "---\r\ntitle: Windows\r\n---\r\n# Windows\r\n\r\nMore.\r\n"
+    );
+
+    call(
+        "notes write",
+        json!({"path": "knowledge/new.md", "content": "\u{feff}---\ntitle: New\n---\n# New\n"}),
+    );
+    assert_eq!(v.read("knowledge/new.md"), "---\ntitle: New\n---\n# New\n");
+    v.write(
+        "knowledge/notepad.md",
+        "\u{feff}---\ntitle: From Notepad\n---\n# From Notepad\n",
+    );
+    let (meta, _) = editr_core::storage::parse(&v.read("knowledge/notepad.md")).unwrap();
+    assert_eq!(meta["title"], "From Notepad");
+
+    for bad in [
+        "knowledge/a:b.md",
+        "knowledge/what?.md",
+        "knowledge/CON.md",
+        "knowledge/trailing. .md ",
+    ] {
+        fails("notes write", json!({"path": bad, "content": "# Bad\n"}));
+    }
+    fails(
+        "notes rename",
+        json!({"from": "knowledge/new.md", "to": "knowledge/new|old.md"}),
+    );
+    assert!(v.read("knowledge/new.md").contains("# New"));
+}

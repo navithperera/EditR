@@ -162,8 +162,6 @@ export class Brain {
   changingVault = $state(false);
   /** Settings, shown in the window over the current place. */
   settingsOpen = $state(false);
-  /** The linked computer whose memories are open in the window, by id. */
-  otherComputer = $state<string | null>(null);
   /** Open Share with Other AIs on its "Bring in memories" tab. */
   bridgeImport = false;
   /** Notes with edits not yet saved, by document. */

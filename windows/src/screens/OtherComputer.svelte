@@ -1,9 +1,8 @@
 <script lang="ts">
   // Another computer's memories, read live into memory and never written here, with Add and
-  // Replace: a port of OtherMacView in macos/EditR/Views/OtherMac.swift. The Mac opens it in a
-  // window of its own; on Windows it fills the main window until you go back.
+  // Replace: a port of OtherMacView in macos/EditR/Views/OtherMac.swift, shown in a window of its
+  // own (OtherWindow) as on the Mac.
   import { remoteRows } from "../lib/remoteRows";
-  import { brain } from "../lib/brain.svelte";
   import { companion, message } from "../lib/bridge";
   import { devices } from "../lib/devices.svelte";
   import { prefs } from "../lib/prefs.svelte";
@@ -133,15 +132,10 @@
     void companion.linkShare(on ? id : null, on ? null : id);
   }
 
-  function back() {
-    brain.otherComputer = null;
-    brain.openSettings("phones");
-  }
 </script>
 
 <div class="other">
   <header>
-    <Button kind="subtle" icon="back" title="Back to Settings › Devices" onclick={back}>Devices</Button>
     <div class="stack tight grow">
       <h1 class="t-title3">{link ? `${link.name}'s memories` : "Other computer"}</h1>
       <span class="t-caption secondary">{subtitle}</span>

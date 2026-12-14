@@ -23,6 +23,7 @@ export const windowStyle = (native: boolean, dark: boolean | null) => invoke<voi
 export const watch = (path: string | null) => invoke<void>("watch", { path });
 export const tray = (shown: boolean, tooltip: string) => invoke<void>("tray", { shown, tooltip });
 export const openMain = () => invoke<void>("open_main");
+export const openOtherComputer = (id: string, name: string) => invoke<void>("open_other_computer", { id, name });
 export const panelFit = (height: number) => invoke<void>("panel_fit", { height });
 export const quitCancel = () => invoke<void>("quit_cancel");
 export const quit = () => invoke<void>("quit");

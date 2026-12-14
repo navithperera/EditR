@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Another computer's memories open in their own window on Windows**, 900 × 600 and one per linked computer, as on the Mac.
+- **One memory folder works on Windows and the Mac.** Renaming a note to change only its capitals works; notes keep their line endings; a byte-order mark is read past and never written; names Windows can't store are refused on the Mac too.
+- **The title bar stays solid** in Folio, Bloom and Retro, and drags the window across its whole width.
 - **Windows no longer says "Mac".** Messages about linking to another computer, bringing memories over and reading another computer's notes say "this PC" and "the other computer" on Windows. The Mac keeps its wording.
 - **The message box lines up on Windows.** The message box, microphone, Live button, Solo's model chip and Send stand one height, and the chip sits in the row beside Send. The message box is a little shorter.
 - **Thinking marks for every style on Windows.** While an AI thinks, Folio rules a fine rust line with a slim nib, then lets the ink fade and rules the next; Bloom turns and morphs a scalloped shape in a tonal circle. Native keeps its dots and Retro its pixel crest. Work with no measure of progress in Folio and Bloom shows the same marks.

@@ -325,6 +325,52 @@ fn window_style(
     .map_err(|e| e.to_string())
 }
 
+/// Open another computer's memories in a window of its own, as the Mac's Other Mac window: 900 ×
+/// 600 at first, one per linked computer, brought to the front when it is already open.
+#[tauri::command]
+fn open_other_computer(handle: AppHandle, id: String, name: String) -> Result<(), String> {
+    let label = other_window_label(&id);
+    if let Some(window) = handle.get_webview_window(&label) {
+        let _ = window.unminimize();
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let id_query: String = id
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b == b'-' {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    WebviewWindowBuilder::new(
+        &handle,
+        label,
+        WebviewUrl::App(format!("index.html?other={id_query}").into()),
+    )
+    .title(format!("{name}'s memories"))
+    .inner_size(900.0, 600.0)
+    .min_inner_size(600.0, 400.0)
+    .decorations(false)
+    .transparent(true)
+    .shadow(true)
+    .center()
+    .build()
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// A window label for a linked computer: letters, digits and dashes from its id.
+fn other_window_label(id: &str) -> String {
+    let safe: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    format!("other-{safe}")
+}
+
 /// Watch the memory folder while the window is open; `None` stops watching. Changes arrive as a
 /// `vault-changed` event, which the window debounces before refreshing.
 #[tauri::command]
@@ -613,6 +659,7 @@ pub fn run() {
             google_drive,
             system,
             window_style,
+            open_other_computer,
             watch,
             tray,
             open_main,

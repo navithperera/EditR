@@ -81,6 +81,8 @@ pub fn heading_line<'a>(line: &'a str, fence: &mut Option<(char, usize)>) -> Opt
     (fence.is_none() && (1..=6).contains(&n) && text[n..].starts_with(' ')).then_some(text)
 }
 pub fn parse(text: &str) -> Result<(Mapping, &str)> {
+    // Notepad and other Windows editors may start a file with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
         return Ok((Mapping::new(), text));
