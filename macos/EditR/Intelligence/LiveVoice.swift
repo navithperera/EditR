@@ -1,3 +1,4 @@
+import AppKit
 @preconcurrency import AVFoundation
 @preconcurrency import Speech
 
@@ -25,6 +26,51 @@ enum LiveReplies: String, CaseIterable, Sendable {
   }
 }
 
+/// How Live knows when the owner speaks, from Settings: hands-free, or only while a key is held.
+enum LiveTalkKey: String, CaseIterable, Sendable {
+  case handsFree
+  case rightOption
+  case rightCommand
+  case function
+
+  static let key = "liveTalkKey"
+  static var saved: LiveTalkKey { UserDefaults.standard.string(forKey: key).flatMap(LiveTalkKey.init) ?? .handsFree }
+  var title: String {
+    switch self {
+    case .handsFree: "Hands-free"
+    case .rightOption: "Hold Right Option"
+    case .rightCommand: "Hold Right Command"
+    case .function: "Hold Fn"
+    }
+  }
+  /// The key's name in a sentence, such as "Right Option".
+  var name: String {
+    switch self {
+    case .handsFree: ""
+    case .rightOption: "Right Option"
+    case .rightCommand: "Right Command"
+    case .function: "Fn"
+    }
+  }
+  /// The key code macOS reports for it in a modifier-flags event.
+  var keyCode: UInt16? {
+    switch self {
+    case .handsFree: nil
+    case .rightOption: 61
+    case .rightCommand: 54
+    case .function: 63
+    }
+  }
+  var flag: NSEvent.ModifierFlags {
+    switch self {
+    case .handsFree: []
+    case .rightOption: .option
+    case .rightCommand: .command
+    case .function: .function
+    }
+  }
+}
+
 /// Live voice for a chat: EditR listens until the owner ends it, sends each thing they say
 /// when they pause, and reads replies aloud or shows them in the bubble at the top of the screen. While Computer Use
 /// runs, what they say reaches the working AI mid-task (see `UsRSession.hear`), and "stop",
@@ -47,24 +93,36 @@ enum LiveReplies: String, CaseIterable, Sendable {
   /// Listening paused by the owner; Live stays on.
   @Published var muted = false {
     didSet {
-      activity?.listening = !muted
+      activity?.listening = listens
       if engineInUse == .apple {
         if muted { restartRequest(listen: false) } else if on { restartRequest(listen: true) }
       }
       if muted { heard = "" }
     }
   }
+  /// Push to talk: the key Live listens only while held, or hands-free.
+  @Published private(set) var talkKey = LiveTalkKey.handsFree
+  /// The talk key is held down.
+  @Published private(set) var talking = false
+  /// Live hears the microphone now: on, not muted, and hands-free or the talk key held.
+  var listens: Bool { on && !muted && (talkKey == .handsFree || talking) }
   @Published var issue = ""
   /// The chat Live sends to and speaks for.
   private(set) weak var room: WavRRoom?
 
-  /// Seconds of quiet that end what the owner is saying.
-  static let pause: Double = 1.1
+  static let pauseKey = "livePause"
+  /// Settings: seconds of quiet that end what the owner is saying and send it.
+  static var pause: Double { min(3, max(0.5, UserDefaults.standard.object(forKey: pauseKey) as? Double ?? 1.1)) }
   /// Settings: replies are read aloud.
   static var readsReplies: Bool { LiveReplies.saved != .bubble }
   /// Settings: talking over a reply stops it, and stops the AI writing.
   static var interrupts: Bool { UserDefaults.standard.object(forKey: "liveInterrupts") as? Bool ?? true }
   static let voiceProcessingKey = "liveVoiceProcessing"
+  static let nearVoiceKey = "liveNearVoiceOnly"
+  /// Settings: hands-free, only a voice clearly louder than the room starts listening, and a
+  /// short burst of words that isn't a command is dropped, so people nearby don't set Live off.
+  /// On unless turned off.
+  static var nearVoiceOnly: Bool { UserDefaults.standard.object(forKey: nearVoiceKey) as? Bool ?? true }
   /// Settings: Apple's voice processing on the microphone, which cancels the echo of EditR's own
   /// voice and suppresses background noise. On unless turned off.
   static var processesVoice: Bool { UserDefaults.standard.object(forKey: voiceProcessingKey) as? Bool ?? true }
@@ -94,6 +152,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
   private var appleHeard = HeardText()
   /// The transcript of what the owner is saying, piece by piece.
   private let pieces = SpeechPieces()
+  /// Apple's recogniser: the voice detector heard the owner since this request began.
+  private var ownerSpoke = false
+  private var keyMonitors: [Any] = []
+  private var settingsWatch: NSObjectProtocol?
 
   /// The recognition request, shared with the audio thread.
   private final class Feed: @unchecked Sendable {
@@ -165,6 +227,9 @@ enum LiveReplies: String, CaseIterable, Sendable {
     let activity = VoiceActivity(pause: Self.pause) { event in
       Task { @MainActor in LiveVoice.shared.voiceEvent(event) }
     }
+    let key = LiveTalkKey.saved
+    activity.gate = Self.gate(for: key)
+    activity.listening = key == .handsFree
     let feed = feed
     feed.set(activity: activity)
     // Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
@@ -194,8 +259,17 @@ enum LiveReplies: String, CaseIterable, Sendable {
     engineInUse = chosen
     model = SpeechEngine.pieces
     lastReply = nil
+    talkKey = key
+    talking = false
     on = true
     muted = false
+    watchTalkKey()
+    // The sensitivity slider takes effect at once, so it can be tuned while talking.
+    settingsWatch = NotificationCenter.default.addObserver(
+      forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+    ) { _ in
+      Task { @MainActor in LiveVoice.shared.settingsChanged() }
+    }
     UsRSession.shared.onUnheard = { [weak room] words in room?.say(words, spoken: true) }
     if chosen == .apple { restartRequest(listen: true) }
     if let model { load(model) }
@@ -233,6 +307,10 @@ enum LiveReplies: String, CaseIterable, Sendable {
     guard on else { return }
     defer { HandsFree.shared.liveEnded() }
     quiet?.cancel()
+    unwatchTalkKey()
+    if let settingsWatch { NotificationCenter.default.removeObserver(settingsWatch) }
+    settingsWatch = nil
+    talking = false
     restartRequest(listen: false)
     engine?.stop()
     engine?.inputNode.removeTap(onBus: 0)
@@ -271,9 +349,12 @@ enum LiveReplies: String, CaseIterable, Sendable {
     switch event {
     case .level(let heardLevel):
       level = muted || (speaking && !Self.interrupts) ? 0 : heardLevel
+    case .dropped:
+      heard = ""
     case .started:
       utterance += 1
       ignoring = false
+      ownerSpoke = true
       pieces.reset()
       guard speaking else { return }
       // The owner is talking over EditR.
@@ -315,8 +396,9 @@ enum LiveReplies: String, CaseIterable, Sendable {
     task = nil
     request = nil
     appleHeard = HeardText()
+    ownerSpoke = false
     if engineInUse == .apple { heard = "" }
-    guard listen, on, !muted, !speaking, let recognizer else { return }
+    guard listen, listens, !speaking, let recognizer else { return }
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
     if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
@@ -349,9 +431,83 @@ enum LiveReplies: String, CaseIterable, Sendable {
 
   private func finish() {
     let said = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Apple's recogniser hears everything; hands-free, only what the voice detector took for
+    // the owner counts.
+    let theirs = ownerSpoke || talkKey != .handsFree || !Self.nearVoiceOnly
     restartRequest(listen: true)
-    guard !said.isEmpty else { return }
+    guard !said.isEmpty, theirs else { return }
     route(said)
+  }
+
+  /// The voice gate for how Live listens, with the sensitivity from Settings.
+  private static func gate(for key: LiveTalkKey) -> VoiceActivity.Gate {
+    (key == .handsFree && nearVoiceOnly ? VoiceActivity.Gate.near : .usual).adjusted()
+  }
+
+  private func settingsChanged() {
+    guard on, let activity else { return }
+    let gate = Self.gate(for: talkKey)
+    if activity.gate != gate { activity.gate = gate }
+  }
+
+  // MARK: Push to talk
+
+  /// Listens for the talk key, in EditR and, with Accessibility allowed, in other apps.
+  private func watchTalkKey() {
+    unwatchTalkKey()
+    guard let code = talkKey.keyCode else { return }
+    let flag = talkKey.flag
+    let handle: @Sendable (UInt16, Bool) -> Void = { keyCode, down in
+      guard keyCode == code else { return }
+      Task { @MainActor in LiveVoice.shared.talkKeyChanged(down) }
+    }
+    if let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in
+      handle(event.keyCode, event.modifierFlags.contains(flag))
+      return event
+    }) { keyMonitors.append(local) }
+    if let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: { event in
+      handle(event.keyCode, event.modifierFlags.contains(flag))
+    }) { keyMonitors.append(global) }
+    if !AXIsProcessTrusted() {
+      issue = "Hold \(talkKey.name) to talk while EditR is in front. To use it in other apps too, allow EditR in System Settings › Privacy & Security › Accessibility."
+    }
+  }
+
+  private func unwatchTalkKey() {
+    for monitor in keyMonitors { NSEvent.removeMonitor(monitor) }
+    keyMonitors = []
+  }
+
+  private func talkKeyChanged(_ down: Bool) {
+    guard on, talkKey != .handsFree, down != talking else { return }
+    talking = down
+    if down {
+      guard !muted else { return }
+      // Pressing to talk is plain: it stops a reply being read.
+      interruptSpeaking()
+      quiet?.cancel()
+      activity?.begin()
+      if engineInUse == .apple { restartRequest(listen: true) }
+    } else {
+      activity?.flush()
+      activity?.listening = false
+      if engineInUse == .apple {
+        // A moment for the recogniser to catch the last word.
+        quiet?.cancel()
+        quiet = Task {
+          try? await Task.sleep(for: .milliseconds(400))
+          guard !Task.isCancelled else { return }
+          finishHeld()
+        }
+      }
+    }
+  }
+
+  /// Apple's recogniser after the talk key is let go: sends what it heard and waits for the next press.
+  private func finishHeld() {
+    let said = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    restartRequest(listen: false)
+    if !said.isEmpty { route(said) }
   }
 
   // MARK: What the owner said
@@ -384,7 +540,16 @@ enum LiveReplies: String, CaseIterable, Sendable {
     }
   }
 
+  /// Hands-free, a word or two on its own is usually someone nearby or a stray sound, unless
+  /// it's a command or an answer to an approval.
+  static func tooShort(_ said: String) -> Bool {
+    let words = said.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+    guard words.count < 2 else { return false }
+    return command(said, busy: true, paused: true) == nil && approvalAnswer(said, canAllowForChat: true) == nil
+  }
+
   private func route(_ said: String) {
+    if talkKey == .handsFree, Self.nearVoiceOnly, Self.tooShort(said) { return }
     let usr = UsRSession.shared
     // An approval is waiting: "allow" or "deny" answers it, hands-free.
     if let pending = usr.pending {

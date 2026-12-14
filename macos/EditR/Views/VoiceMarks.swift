@@ -81,6 +81,12 @@ struct ThinkingMark: View {
   }
 }
 
+/// The composer's one row height: the message field, the attach, dictation, Live and send
+/// buttons and the model chip all stand this tall, so they line up in every style.
+enum ComposerRow {
+  static let height: CGFloat = 30
+}
+
 /// The Live button's face in the window's style, with a red dot that pulses while on air.
 /// Native keeps the waveform symbol. Retro is a camera's tally light: a pixel record dot and LIVE
 /// in mono; live, the dot pulses at its eight ticks a second and throws a ring of pixels that
@@ -106,7 +112,7 @@ struct LiveMark: View {
       Image(systemName: "waveform.circle.fill").font(.system(size: 26))
         .foregroundStyle(on ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: on && !reduced)
-        .frame(width: 30, height: 30)
+        .frame(width: ComposerRow.height, height: ComposerRow.height)
     }
   }
 
@@ -146,7 +152,7 @@ struct LiveMark: View {
       Text("LIVE").font(theme.eyebrow).tracking(theme.eyebrowTracking)
         .foregroundStyle(on ? theme.text : theme.secondaryText).fixedSize()
     }
-    .padding(.leading, 3).padding(.trailing, 7).frame(height: 24)
+    .padding(.leading, 5).padding(.trailing, 9).frame(height: ComposerRow.height)
     .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(on ? Self.red : theme.hairline, lineWidth: 1))
   }
 
@@ -174,9 +180,9 @@ struct LiveMark: View {
       Text("Live").editrFont(.caption2, weight: .semibold).textCase(.uppercase).tracking(1.2)
         .foregroundStyle(on ? theme.onPrimary : theme.secondaryText).fixedSize()
     }
-    .padding(.horizontal, 8).frame(height: 24)
+    .padding(.horizontal, 10).frame(height: ComposerRow.height)
     .background {
-      let pill = RoundedRectangle(cornerRadius: 12, style: .continuous)
+      let pill = RoundedRectangle(cornerRadius: ComposerRow.height / 2, style: .continuous)
       if on { pill.fill(theme.primary) } else { pill.inset(by: 0.5).stroke(theme.hairline, lineWidth: 1) }
     }
     .fixedSize()
@@ -199,7 +205,7 @@ struct LiveMark: View {
         Image(systemName: "waveform").editrFont(.callout).foregroundStyle(theme.text)
       }
     }
-    .padding(.horizontal, on ? 10 : 0).frame(minWidth: 30).frame(height: 30)
+    .padding(.horizontal, on ? 10 : 0).frame(minWidth: ComposerRow.height).frame(height: ComposerRow.height)
     .background(on ? theme.primary : theme.secondaryContainer, in: Capsule())
     // A soft glow that swells with your voice.
     .background {
@@ -256,7 +262,7 @@ struct DictationMark: View {
             }
           }
         }
-        .frame(width: 40, height: 26)
+        .frame(width: 40, height: ComposerRow.height)
         .background(theme.primary.opacity(0.14),
           in: RoundedRectangle(cornerRadius: theme.style == .retro ? 3 : 13, style: .continuous))
         .animation(.easeOut(duration: 0.1), value: heard)
@@ -264,7 +270,7 @@ struct DictationMark: View {
         Image(systemName: listening ? "mic.fill" : "mic")
           .editrFont(.title3)
           .foregroundStyle(listening ? AnyShapeStyle(theme.primary) : AnyShapeStyle(.secondary))
-          .frame(width: 30, height: 30)
+          .frame(width: ComposerRow.height, height: ComposerRow.height)
       }
     }
     .onChange(of: level) { heard = Array((heard + [level]).suffix(5)) }

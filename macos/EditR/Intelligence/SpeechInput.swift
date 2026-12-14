@@ -109,6 +109,44 @@ final class VoiceActivity: @unchecked Sendable {
     case segment([Float])
     /// What was said (since the last piece), once the owner pauses.
     case ended([Float])
+    /// What started as speech had too little of a near voice in it, such as people talking
+    /// across the room, and is dropped.
+    case dropped
+  }
+
+  /// How loud, and for how long, a voice must be to count as the owner speaking.
+  struct Gate: Sendable, Equatable {
+    /// Above the room's level, on the 0 to 1 scale of `level`.
+    var margin: Float
+    /// The least level that counts, whatever the room.
+    var least: Float
+    /// Seconds of that before an utterance starts.
+    var start: Double
+    /// Seconds of it an utterance needs in all, or it's dropped.
+    var body: Double
+
+    /// Any clear voice: dictation, where the owner chose to speak.
+    static let usual = Gate(margin: 0.18, least: 0.32, start: 0.12, body: 0)
+    /// Only a voice clearly louder than the room, held a moment: the owner at the Mac, not
+    /// people talking nearby. About 4 dB more than `usual`, for over twice as long.
+    static let near = Gate(margin: 0.26, least: 0.42, start: 0.28, body: 0.45)
+
+    /// Settings: how readily the microphone hears speech, from 0 (only clear, close speech) to
+    /// 1 (quiet speech too). 0.5, the middle, leaves a gate as it is.
+    static let sensitivityKey = "micSensitivity"
+    static var sensitivity: Double {
+      min(1, max(0, UserDefaults.standard.object(forKey: sensitivityKey) as? Double ?? 0.5))
+    }
+
+    /// This gate made more or less sensitive: about ±5 dB and ±0.1 s from end to end.
+    func adjusted(_ sensitivity: Double = Gate.sensitivity) -> Gate {
+      let more = Float(sensitivity - 0.5)
+      return Gate(
+        margin: min(0.4, max(0.08, margin - more * 0.16)),
+        least: min(0.6, max(0.2, least - more * 0.24)),
+        start: max(0.08, start - Double(more) * 0.2),
+        body: body > 0 ? max(0.15, body - Double(more) * 0.5) : 0)
+    }
   }
 
   /// Seconds of quiet that end what the owner is saying.
@@ -126,6 +164,23 @@ final class VoiceActivity: @unchecked Sendable {
   private var sincePartial = 0
   private var holdingSince: Date?
   private var listensNow = true
+  private var gateNow = Gate.usual
+  /// Seconds of near voice in what's being said now, for `Gate.body`.
+  private var loudSamples = 0
+  /// Held open by the owner (push to talk): no gate to start, and no pause ends it.
+  private var heldOpen = false
+  var gate: Gate {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return gateNow
+    }
+    set {
+      lock.lock()
+      gateNow = newValue
+      lock.unlock()
+    }
+  }
   /// Off while muted: nothing is heard.
   var listening: Bool {
     get {
@@ -164,31 +219,29 @@ final class VoiceActivity: @unchecked Sendable {
     guard listensNow else {
       speaking = false
       heard = []
+      // A moment kept from before listening starts, so pressing to talk doesn't clip the first word.
+      keepBefore(samples)
       return
     }
     let holding = holdingSince != nil
     let settling = holdingSince.map { Date().timeIntervalSince($0) < 0.6 } ?? false
-    let margin: Float = holding ? 0.3 : 0.18
+    let margin: Float = gateNow.margin + (holding ? 0.12 : 0)
+    let near = level > max(floor + margin, gateNow.least)
     if !speaking {
       // The room's level follows quiet stretches; while EditR speaks it follows its voice.
       floor += (level - floor) * (settling ? 0.25 : holding ? 0.05 : 0.03)
-      before.append(contentsOf: samples)
-      if before.count > Int(Parakeet.sampleRate * 0.35) { before.removeFirst(before.count - Int(Parakeet.sampleRate * 0.35)) }
-      loudRun = level > max(floor + margin, 0.32) && !settling ? loudRun + 1 : 0
-      // About 120 ms of speech starts an utterance.
-      if loudRun * samples.count >= Int(Parakeet.sampleRate * 0.12) {
-        speaking = true
-        heard = before
-        before = []
-        quietSamples = 0
-        sincePartial = 0
-        send(.started)
+      keepBefore(samples)
+      loudRun = near && !settling ? loudRun + 1 : 0
+      if loudRun * samples.count >= Int(Parakeet.sampleRate * gateNow.start) {
+        startSpeaking()
+        loudSamples = loudRun * samples.count
       }
       return
     }
     heard.append(contentsOf: samples)
     sincePartial += samples.count
-    quietSamples = level < floor + margin * 0.6 ? quietSamples + samples.count : 0
+    if near { loudSamples += samples.count }
+    quietSamples = !heldOpen && level < floor + margin * 0.6 ? quietSamples + samples.count : 0
     if sincePartial >= Int(Parakeet.sampleRate) {
       sincePartial = 0
       send(.partial(heard))
@@ -203,14 +256,23 @@ final class VoiceActivity: @unchecked Sendable {
       send(.segment(piece))
       return
     }
-    // A pause ends it.
+    // A pause ends it. Too little near voice in it, and it was someone else: dropped.
     if quietSamples >= Int(Parakeet.sampleRate * pause) {
       speaking = false
       let said = heard
       heard = []
       loudRun = 0
-      send(.ended(said))
+      send(loudSamples >= Int(Parakeet.sampleRate * gateNow.body) ? .ended(said) : .dropped)
     }
+  }
+
+  /// The owner holds the talk key: what follows is theirs, whatever its level, until `flush`.
+  func begin() {
+    lock.lock()
+    heldOpen = true
+    listensNow = true
+    if !speaking { startSpeaking() }
+    lock.unlock()
   }
 
   /// Ends what the owner is saying now, if anything, as if they had paused.
@@ -220,8 +282,26 @@ final class VoiceActivity: @unchecked Sendable {
     speaking = false
     heard = []
     loudRun = 0
+    heldOpen = false
     lock.unlock()
     if !said.isEmpty { send(.ended(said)) }
+  }
+
+  /// Called with the lock held.
+  private func startSpeaking() {
+    speaking = true
+    heard = before
+    before = []
+    quietSamples = 0
+    sincePartial = 0
+    loudSamples = 0
+    send(.started)
+  }
+
+  private func keepBefore(_ samples: [Float]) {
+    before.append(contentsOf: samples)
+    let most = Int(Parakeet.sampleRate * 0.35)
+    if before.count > most { before.removeFirst(before.count - most) }
   }
 
   private func convert(_ buffer: AVAudioPCMBuffer) -> [Float]? {

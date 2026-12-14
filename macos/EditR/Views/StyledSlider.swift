@@ -12,9 +12,9 @@ import SwiftUI
 /// Native keeps the system slider for every purpose. Folio draws a ruler: fine rules, ticks
 /// and a slim marker, with rust only where the value is a choice of strength or tempo. Bloom
 /// draws Material's thick tonal track with a pill handle; rate fills from the centre. Retro
-/// draws DJ hardware on the pixel grid: a recessed tray of cells lit in the spectrum for effort
-/// (a small landmark, as RETRO.md allows) or in ink for amounts, under a dark fader cap, and a
-/// pitch scale for rates. All of them snap to whole cells and move in steps. `marks` names the
+/// draws every slider alike, as the chat's effort slider: DJ hardware on the pixel grid, a
+/// recessed tray of cells lit in the spectrum (a meter graphic, as RETRO.md allows) under a dark
+/// fader cap, filling from the low end whatever the purpose. All of them snap to whole cells and move in steps. `marks` names the
 /// stops under the track, such as MIN · LOW · MED · HIGH · MAX. Keyboard, VoiceOver and
 /// snapping are the same in every style; only the drawing changes.
 struct StyledSlider: View {
@@ -177,12 +177,12 @@ struct StyledSlider: View {
   private var height: CGFloat {
     switch theme.style {
     case .bloom: 28
-    case .retro: purpose == .rate ? 22 : 26
+    case .retro: 26
     default: 20
     }
   }
   /// Retro's cap stops at the ends of its tray, so its centre runs half a cap in from each end.
-  private var inset: CGFloat { theme.style == .retro && purpose != .rate ? 7 : 0 }
+  private var inset: CGFloat { theme.style == .retro ? 7 : 0 }
   private func fraction(of v: Double) -> Double {
     let span = range.upperBound - range.lowerBound
     return span > 0 ? min(max((v - range.lowerBound) / span, 0), 1) : 0
@@ -304,13 +304,13 @@ struct StyledSlider: View {
 
   // MARK: Retro
 
-  @ViewBuilder private func retro(_ width: CGFloat, tick: Int?) -> some View {
-    if purpose == .rate { retroRate(width, tick: tick) } else { retroMeter(width, tick: tick) }
+  private func retro(_ width: CGFloat, tick: Int?) -> some View {
+    retroMeter(width, tick: tick)
   }
 
   /// A recessed tray of square-cornered cells under a dark fader cap, compact enough for a
-  /// popover. Effort lights the cells in the spectrum, yellow to red, the one place it is
-  /// allowed here; amounts light them in ink. Cells and cap sit on whole points. While work
+  /// popover. The cells light in the spectrum, yellow to red, for every purpose, so each of
+  /// Retro's sliders looks like the chat's. Cells and cap sit on whole points. While work
   /// runs, a dim cell travels through the lit ones at eight ticks a second.
   private func retroMeter(_ width: CGFloat, tick: Int?) -> some View {
     let pad: CGFloat = 3
@@ -348,7 +348,7 @@ struct StyledSlider: View {
       // The fader cap: a dark block with a lit groove, standing proud of the tray.
       ZStack(alignment: .top) {
         RoundedRectangle(cornerRadius: 2).fill(theme.text)
-        Rectangle().fill(purpose == .level ? PixelSpectrum.colors[3] : theme.canvas)
+        Rectangle().fill(PixelSpectrum.colors[3])
           .frame(width: 2, height: 9).offset(y: 4)
       }
       .frame(width: 14, height: 26)
@@ -357,41 +357,7 @@ struct StyledSlider: View {
     }
   }
 
-  /// A pitch scale of thin lines lit in the action colour from the usual setting, with a square
-  /// cap that lands on whole cells.
-  private func retroRate(_ width: CGFloat, tick: Int?) -> some View {
-    let cell: CGFloat = 2
-    let gap: CGFloat = 4
-    let pitch = cell + gap
-    let count = max(Int((width + gap) / pitch), 2)
-    let lo = min(fraction, start)
-    let hi = max(fraction, start)
-    let usual = Int((start * Double(count - 1)).rounded())
-    let x = width * fraction
-    let phase = tick ?? 0
-    return ZStack(alignment: .leading) {
-      HStack(spacing: gap) {
-        ForEach(0..<count, id: \.self) { i in
-          let centre = (Double(i) + 0.5) / Double(count)
-          let lit = i == usual || (centre >= lo && centre <= hi)
-          let height: CGFloat = i == usual ? 16 : (abs(i - usual - (lit ? phase : 0)) % 4 == 0 ? 10 : 5)
-          Rectangle()
-            .fill(lit ? theme.primary : theme.hairline)
-            .frame(width: cell, height: height)
-        }
-      }
-      .frame(height: 22, alignment: .center)
-      ZStack {
-        Rectangle().fill(theme.surface)
-        Rectangle().strokeBorder(theme.text, lineWidth: 1)
-        Rectangle().fill(theme.primary).frame(width: 2, height: 10)
-      }
-      .frame(width: 12, height: 20)
-      .overlay(ring(0))
-      .offset(x: min(max(((x - 6) / pitch).rounded() * pitch, 0), width - 12))
-    }
-  }
   private func retroColour(_ i: Int, of count: Int) -> Color {
-    purpose == .level ? PixelSpectrum.colors[min(5, i * 6 / count)] : theme.text
+    PixelSpectrum.colors[min(5, i * 6 / count)]
   }
 }

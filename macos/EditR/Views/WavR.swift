@@ -1540,7 +1540,8 @@ struct ChatView: View {
         Button {
           choosingFiles = true
         } label: {
-          Image(systemName: "paperclip").editrFont(.title3).foregroundStyle(.secondary).frame(width: 30, height: 30)
+          Image(systemName: "paperclip").editrFont(.title3).foregroundStyle(.secondary)
+            .frame(width: ComposerRow.height, height: ComposerRow.height)
         }
         .buttonStyle(.plain)
         .help("Add files or pictures. You can also drop them on the chat, or paste a picture.")
@@ -1552,7 +1553,8 @@ struct ChatView: View {
           mode == .council ? "Ask the council…" : mode == .solo ? "Message \(soloName)…" : "Message or @mention",
           text: $room.draft, axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...20)
-          .padding(.horizontal, 12).padding(.vertical, 8)
+          .padding(.horizontal, 12).padding(.vertical, 6)
+          .frame(minHeight: ComposerRow.height)
           .editrField()
           .focused($composing)
           .onSubmit(send)
@@ -1576,22 +1578,24 @@ struct ChatView: View {
         }.buttonStyle(.plain)
           .help(liveVoice.on ? "End Live" : "Live: talk with the chat out loud. Each thing you say is sent when you pause, and replies are read aloud. While Computer Use runs, you can steer it as it works.")
           .accessibilityLabel(liveVoice.on ? "End Live voice" : "Start Live voice")
+        if mode == .solo {
+          SoloEffortSlider(room: room)
+            .transition(reduced ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+        }
         if council.running {
           Button("Stop", systemImage: "stop.circle.fill") { council.stop() }
             .editrButton(.primary).tint(.red).help("Stop the council")
+            .frame(height: ComposerRow.height)
         } else {
           Button(action: send) {
             Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
+              .frame(width: ComposerRow.height, height: ComposerRow.height)
           }.buttonStyle(.plain).foregroundStyle(.tint)
             .disabled(room.draft.utf8.count > WavRRoom.messageLimit
               || (room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && room.pendingFiles.isEmpty))
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityLabel("Send message").help("Send (⌘↩)")
         }
-      }
-      if mode == .solo {
-        SoloEffortSlider(room: room)
-          .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
       }
       if council.on {
         HStack(alignment: .center, spacing: 14) {
@@ -1609,7 +1613,7 @@ struct ChatView: View {
       }
     }
     .padding(.horizontal, 18).padding(.vertical, 12)
-    .frame(maxWidth: 760).frame(maxWidth: .infinity)
+    .frame(maxWidth: .infinity)
     .onAppear {
       // ⌘V with copied files or a picture attaches them; text pastes as usual.
       pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -1675,28 +1679,27 @@ struct SoloEffortSlider: View {
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
   @State private var open = false
   var body: some View {
-    HStack {
-      Spacer(minLength: 0)
-      Button { open.toggle() } label: {
+    Button { open.toggle() } label: {
         // As wide as the widest stop, so the chip, and the popover anchored to it, stay put
         // when the slider changes the model.
-        ZStack(alignment: .trailing) {
+        ZStack {
           ForEach(0..<levels.stops.count, id: \.self) { stop in
             chipText(model: levels.name(at: stop), effort: effortWord(stop)).hidden()
           }
           chipText(model: model, effort: room.soloLevel.map(effortWord) ?? "")
         }
         .editrFont(.callout).lineLimit(1)
-        .padding(.horizontal, 12).padding(.vertical, 5)
+        .padding(.horizontal, 12).frame(height: ComposerRow.height)
         .background(theme.isNative ? Color.primary.opacity(0.07) : theme.secondaryContainer,
-          in: RoundedRectangle(cornerRadius: theme.style == .retro ? theme.controlRadius : 13, style: .continuous))
+          in: RoundedRectangle(cornerRadius: theme.style == .retro ? theme.controlRadius : ComposerRow.height / 2,
+            style: .continuous))
         .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Model and effort: \(model), \(room.soloLevel.map(effortWord) ?? "")")
-      .help("Change the effort: each stop is a model and effort you choose in Settings › Chats")
-      .popover(isPresented: $open, arrowEdge: .top) { panel }
     }
+    .buttonStyle(.plain)
+    .fixedSize()
+    .accessibilityLabel("Model and effort: \(model), \(room.soloLevel.map(effortWord) ?? "")")
+    .help("Change the effort: each stop is a model and effort you choose in Settings › Chats")
+    .popover(isPresented: $open, arrowEdge: .top) { panel }
     .onChange(of: room.soloLevel) {
       NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
@@ -2216,7 +2219,7 @@ struct LiveBar: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      LiveMeter(level: voice.level, active: !voice.muted && !voice.speaking, reduced: reduced)
+      LiveMeter(level: voice.level, active: voice.listens && !voice.speaking, reduced: reduced)
       VStack(alignment: .leading, spacing: 1) {
         Text(title).bold()
         Text(detail).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
@@ -2244,11 +2247,15 @@ struct LiveBar: View {
     if voice.loading { return "Loading \(voice.engineInUse.name)…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
+    if voice.talkKey != .handsFree, !voice.talking, voice.heard.isEmpty { return "Live: hold \(voice.talkKey.name) to talk" }
     if usr.paused { return "Computer Use is paused" }
     return voice.heard.isEmpty ? "Live: listening" : "Hearing you…"
   }
   private var detail: String {
     if !voice.heard.isEmpty, !voice.speaking { return voice.heard }
+    if voice.talkKey != .handsFree, !voice.talking {
+      return "Live hears you only while you hold the key, and sends what you said when you let go."
+    }
     if usr.paused { return "Say “continue” to go on, or “stop”." }
     if usr.isBusy {
       let to = UsRListener.saved == .driver ? "the driver" : "the model clicking"

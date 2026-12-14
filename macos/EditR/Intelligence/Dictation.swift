@@ -155,6 +155,7 @@ enum SpeechPermission {
     let activity = VoiceActivity(pause: 0.8) { [weak self] event in
       Task { @MainActor in self?.heard(event, model: model) }
     }
+    activity.gate = VoiceActivity.Gate.usual.adjusted()
     guard startMicrophone({ buffer in activity.process(buffer) }) else { return }
     self.activity = activity
     pieces.reset()
@@ -184,7 +185,7 @@ enum SpeechPermission {
         text = await all.value
         if let failure = pieces.failure { issue = "\(SpeechEngine.saved.name) couldn't transcribe: \(failure)" }
       }
-    case .level: break
+    case .level, .dropped: break
     }
   }
 

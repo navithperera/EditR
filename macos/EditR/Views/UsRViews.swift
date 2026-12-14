@@ -384,6 +384,7 @@ private struct UsRBannerView: View {
     if voice.loading { return "Loading \(voice.engineInUse.name)…" }
     if voice.speaking { return "Speaking…" }
     if voice.muted { return "Live is muted" }
+    if voice.talkKey != .handsFree, !voice.talking { return "Hold \(voice.talkKey.name) to talk" }
     return handsFree.on ? "Live with Computer Use" : "Live"
   }
   private var status: String {

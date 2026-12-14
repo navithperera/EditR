@@ -673,6 +673,10 @@ private struct VoiceSettings: View {
   @AppStorage(LiveReplies.key) private var replies = LiveReplies.saved.rawValue
   @AppStorage(LiveBubble.key) private var showsBubble = true
   @AppStorage("liveInterrupts") private var interrupts = true
+  @AppStorage(LiveVoice.nearVoiceKey) private var nearVoiceOnly = true
+  @AppStorage(LiveTalkKey.key) private var talkKey = LiveTalkKey.handsFree.rawValue
+  @AppStorage(VoiceActivity.Gate.sensitivityKey) private var sensitivity = 0.5
+  @AppStorage(LiveVoice.pauseKey) private var pause = 1.1
   @AppStorage(LiveVoice.voiceProcessingKey) private var processesVoice = true
   @AppStorage(UsRListener.key) private var listener = UsRListener.driver.rawValue
   @State private var problem = ""
@@ -720,6 +724,33 @@ private struct VoiceSettings: View {
         Toggle(isOn: $processesVoice) {
           titled("Echo cancellation and noise suppression", "Apple's voice processing on the microphone: EditR doesn't hear its own replies, and background noise is turned down. Applies the next time Live starts.")
         }
+        Picker(selection: $talkKey) {
+          ForEach(LiveTalkKey.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("Listen", "Hands-free, Live listens all the time and sends what you say when you pause. Holding a key, Live hears you only while it's down and sends what you said when you let go, so nobody else sets it off. Outside EditR, the key needs EditR allowed in Accessibility. Applies the next time Live starts.")
+        }
+        Toggle(isOn: $nearVoiceOnly) {
+          titled("Listen only to the voice nearest the Mac", "Hands-free, only speech clearly louder than the room starts Live, and a word or two on its own is dropped unless it's a command such as “stop” or “allow”. This keeps people talking nearby from setting Live off; speak at a normal level. Applies the next time Live starts.")
+        }
+        .disabled(talkKey != LiveTalkKey.handsFree.rawValue)
+        // Each slider on its own line under its title, full width, so the tracks line up.
+        VStack(alignment: .leading, spacing: 8) {
+          titled("Microphone sensitivity", "More hears quieter speech; less needs a clearer, closer voice and ignores more of the room. Changes Live at once, and dictation the next time it starts.")
+          sliderRow(sensitivityWord) {
+            StyledSlider(
+              value: $sensitivity, range: 0...1, step: 0.1, purpose: .rate, origin: 0.5, label: "Microphone sensitivity",
+              valueLabel: sensitivityWord, low: .init(title: "Less"), high: .init(title: "More"))
+          }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+          titled("Pause before sending", "Hands-free, how long you stay quiet before Live sends what you said. Longer gives you time to think mid-sentence. Applies the next time Live starts.")
+          sliderRow(pauseWord) {
+            StyledSlider(
+              value: $pause, range: 0.5...3, step: 0.1, purpose: .amount, label: "Pause before sending",
+              valueLabel: pauseWord, low: .init(title: "Less"), high: .init(title: "More"))
+          }
+        }
+        .disabled(talkKey != LiveTalkKey.handsFree.rawValue)
         Toggle(isOn: $interrupts) {
           titled("Talking over a reply stops it", "Start speaking while EditR reads a reply and it stops, along with any AI still writing, and listens to you. Off, EditR ignores what it hears while it speaks.")
         }
@@ -735,6 +766,18 @@ private struct VoiceSettings: View {
       }
     }
   }
+
+  private var sensitivityWord: String {
+    sensitivity == 0.5 ? "Usual" : (sensitivity > 0.5 ? "+" : "−") + "\(Int((abs(sensitivity - 0.5) * 10).rounded()))"
+  }
+  /// A slider with its value at the right, in a fixed width so tracks line up.
+  private func sliderRow(_ value: String, @ViewBuilder slider: () -> some View) -> some View {
+    HStack(spacing: 10) {
+      slider()
+      Text(value).monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+    }
+  }
+  private var pauseWord: String { pause.formatted(.number.precision(.fractionLength(1))) + " s" }
 
   private func choose() {
     let panel = NSOpenPanel()
