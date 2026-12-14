@@ -6,7 +6,7 @@
   import { brain } from "../../lib/brain.svelte";
   import { chats, type ChatView } from "../../lib/chats.svelte";
   import { prefs } from "../../lib/prefs.svelte";
-  import { currentTurn, excerpt, liveCommand, readAloud } from "../../lib/voice";
+  import { currentTurn, excerpt, listenOptions, liveCommand, readAloud, tooShort, withoutAINotes } from "../../lib/voice";
   import Button from "../Button.svelte";
 
   let { view, close }: { view: ChatView; close: () => void } = $props();
@@ -24,6 +24,8 @@
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let subscribed = "";
   const paused = $derived(!listening && !speaking && !waiting);
+  const pushToTalk = $derived(prefs.values.liveTalkKey !== "");
+  const keyName = $derived(prefs.values.liveTalkKey === "rightAlt" ? "Right Alt" : "Right Ctrl");
 
   function mute() {
     const target = active;
@@ -34,8 +36,8 @@
     listening = waiting = speaking = false;
   }
   function end() { mute(); close(); }
-  async function start() {
-    if (!ready || !paused || document.hidden || room !== chats.shown || !audience || view.council.on) return;
+  async function start(overReply = false) {
+    if (!ready || !(paused || (overReply && pushToTalk && speaking && !listening)) || document.hidden || room !== chats.shown || !audience || view.council.on) return;
     subscribed = audience;
     issue = transcript = "";
     const target = "live-" + crypto.randomUUID();
@@ -43,20 +45,28 @@
     listening = true;
     timeout = setTimeout(() => { if (active === target && (waiting || listening)) { mute(); issue = "Live timed out."; } }, 120000);
     try {
-      await invoke("dictation_start", { target });
+      await invoke("dictation_start", { target, listen: listenOptions(prefs.values) });
       if (target !== active) void invoke("dictation_stop", { target });
     } catch (error) {
       if (target === active) { mute(); issue = message(error); }
     }
   }
-  type Heard = { target: string; listening: boolean; text: string; issue: string };
+  type Heard = { target: string; listening: boolean; text: string; issue: string; talking?: boolean };
   async function heard(event: Heard) {
     if (!currentTurn(active, event.target, room, chats.shown) || !listening) return;
     if (document.hidden || audience !== subscribed || view.council.on) { mute(); return; }
+    // The talk key went down: stop reading the reply.
+    if (event.talking) { if (speaking) window.speechSynthesis?.cancel(); return; }
     transcript = event.text;
     if (event.listening) return;
     listening = false;
     if (event.issue) { mute(); issue = event.issue; return; }
+    // Hands-free, a stray word on its own is most likely someone nearby: listen again.
+    if (!pushToTalk && prefs.values.liveNearVoiceOnly && tooShort(event.text)) {
+      transcript = "";
+      if (!speaking && !waiting) void start();
+      return;
+    }
     const command = liveCommand(event.text);
     if (command === "end") { end(); return; }
     if (command !== "say") { mute(); return; }
@@ -77,10 +87,12 @@
     if (!last || last.kind === "owner" || last.id <= through) return;
     waiting = false;
     clearTimeout(timeout);
-    reply = excerpt(last.message);
-    const target = active;
+    reply = withoutAINotes(last.message);
     speaking = true;
-    readAloud(reply, prefs.values.liveVoice, prefs.values.liveSpeed, () => {
+    // Push to talk listens through the reply; `start` switches `active` before its first await.
+    if (pushToTalk) void start(true);
+    const target = active;
+    readAloud(excerpt(last.message), prefs.values.liveVoice, prefs.values.liveSpeed, () => {
       if (active !== target) return;
       timeout = setTimeout(() => {
         if (active !== target) return;
@@ -108,13 +120,13 @@
 
 <div class="card live">
   <strong>Live voice · {listening ? "Listening" : waiting ? "Waiting for a reply" : speaking ? "Playing reply" : "Muted"}</strong>
-  <p class="secondary">{audience ? "After a pause, speech is posted to this chat with " + audience + ". Listening pauses during replies." : "Add an AI to the chat to start."}</p>
+  <p class="secondary">{!audience ? "Add an AI to the chat to start." : pushToTalk ? "Hold " + keyName + " while you speak; when you let go, it's posted to this chat with " + audience + ". Pressing it stops a reply." : "After a pause, speech is posted to this chat with " + audience + ". Listening pauses during replies."}</p>
   {#if transcript}<p class="selectable"><em>“{transcript}”</em></p>{/if}
   {#if reply}<p class="selectable">{reply}</p>{/if}
   {#if issue}<p role="alert">{issue}</p>{/if}
   <div class="row">
     {#if paused}
-      <Button icon="mic" disabled={!ready || !audience || view.council.on || view.chat.busy} onclick={start}>Start Listening</Button>
+      <Button icon="mic" disabled={!ready || !audience || view.council.on || view.chat.busy} onclick={() => start()}>Start Listening</Button>
       <Button onclick={() => brain.openSettings("voice")}>Voice</Button>
     {:else}
       <Button onclick={mute}>{speaking ? "Stop Speaking" : "Mute"}</Button>

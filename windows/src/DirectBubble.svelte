@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { colors } from "./lib/delegation";
   import { approvalText, stopControls, type Approval } from "./lib/computer";
-  import { excerpt, goLiveCommand, readAloud } from "./lib/voice";
+  import { excerpt, goLiveCommand, listenOptions, readAloud, tooShort } from "./lib/voice";
   import { prefs } from "./lib/prefs.svelte";
   import { message } from "./lib/bridge";
 
@@ -51,12 +51,14 @@
   let issue = $state("");
   let lastReply = -1;
 
+  // Push to talk listens through a reply, so pressing the key can stop it.
+  const pushToTalk = $derived(prefs.values.liveTalkKey !== "");
   function listenNow() {
-    if (!live || muted || speaking || target) return;
+    if (!live || muted || (speaking && !pushToTalk) || target) return;
     const id = "live-" + crypto.randomUUID();
     target = id;
     partial = "";
-    invoke("dictation_start", { target: id }).catch((error) => {
+    invoke("dictation_start", { target: id, listen: listenOptions(prefs.values) }).catch((error) => {
       if (target !== id) return;
       target = "";
       muted = true;
@@ -91,7 +93,10 @@
   }
   async function heard(text: string) {
     const approving = !!approval && sent !== approval.id;
-    const c = goLiveCommand(text, live?.options ?? [], approving);
+    const options = live?.options ?? [];
+    // Hands-free, a stray word on its own is dropped unless it's a command or an option.
+    if (!pushToTalk && prefs.values.liveNearVoiceOnly && tooShort(text) && goLiveCommand(text, options).kind !== "option") return;
+    const c = goLiveCommand(text, options, approving, !!status?.held);
     switch (c.kind) {
       case "allow": return voiceAnswer("once");
       case "always": return voiceAnswer(approval?.grant && !approval.confirm ? "chat" : "once");
@@ -116,8 +121,8 @@
     if (lastReply < 0) { lastReply = live.replyId; return; }
     if (live.replyId === lastReply) return;
     lastReply = live.replyId;
-    if (!live.speak || !live.reply) return;
-    quiet();
+    if (!live.speak || !excerpt(live.reply)) return;
+    if (!pushToTalk) quiet();
     speaking = true;
     readAloud(excerpt(live.reply), prefs.values.liveVoice, prefs.values.liveSpeed, () => {
       speaking = false;
@@ -125,16 +130,18 @@
     });
   });
   $effect(() => {
-    if (live && !muted && !speaking && !target) listenNow();
+    if (live && !muted && (!speaking || pushToTalk) && !target) listenNow();
   });
 
   onMount(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     void prefs.load().catch(() => {});
-    type Heard = { target: string; listening: boolean; text: string; issue: string };
+    type Heard = { target: string; listening: boolean; text: string; issue: string; talking?: boolean };
     const off = listen<Heard>("dictation", (e) => {
       if (e.payload.target !== target) return;
+      // The talk key went down: stop reading the reply.
+      if (e.payload.talking) { window.speechSynthesis?.cancel(); return; }
       partial = e.payload.text;
       if (e.payload.listening) return;
       target = "";
@@ -186,7 +193,7 @@
       <div class="bar">
         <span class="dot" class:on={!!target && !muted} aria-hidden="true">●</span>
         <span class="state" role="status">
-          {#if muted}Muted{:else if speaking}Reading the reply{:else if partial}“{partial}”{:else if target}Listening{:else}…{/if}
+          {#if muted}Muted{:else if partial}“{partial}”{:else if speaking}Reading the reply{:else if target}{pushToTalk ? "Hold " + (prefs.values.liveTalkKey === "rightAlt" ? "Right Alt" : "Right Ctrl") + " to talk" : "Listening"}{:else}…{/if}
         </span>
         <button onclick={toggleMute}>{muted ? "Unmute" : "Mute"}</button>
         <button class="stop" onclick={() => void invoke("golive_stop")}>End</button>

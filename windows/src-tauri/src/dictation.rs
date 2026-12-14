@@ -3,7 +3,7 @@
 //! Whisper (whisper.cpp and the base model, downloaded once in Settings › On-Device AI), so what
 //! you say never leaves it. Windows converts the microphone to Whisper's 16 kHz mono; what has been
 //! heard is read again every second and a half, so the text fills in as you speak, as on the Mac.
-//! The window hears `dictation` with `{target, text, listening, issue}`.
+//! The window hears `dictation` with `{target, text, listening, issue, talking}`.
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,13 +25,55 @@ pub struct Dictation {
     session: Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
+/// How Live listens, from Settings › Voice, as the Mac's `LiveVoice`.
+#[derive(serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Listen {
+    /// Hands-free, only a voice clearly louder than the room starts listening.
+    #[serde(default = "yes")]
+    near: bool,
+    /// How readily the microphone hears speech, from 0 (only clear, close speech) to 1.
+    #[serde(default = "middle")]
+    sensitivity: f64,
+    /// Seconds of quiet that end what the owner is saying.
+    #[serde(default = "usual_pause")]
+    pause: f64,
+    /// Push to talk: "rightCtrl" or "rightAlt" is held while the owner speaks; empty is hands-free.
+    #[serde(default)]
+    key: String,
+}
+fn yes() -> bool {
+    true
+}
+fn middle() -> f64 {
+    0.5
+}
+fn usual_pause() -> f64 {
+    1.1
+}
+impl Default for Listen {
+    fn default() -> Self {
+        Listen {
+            near: true,
+            sensitivity: 0.5,
+            pause: 1.1,
+            key: String::new(),
+        }
+    }
+}
+
 /// Start listening for `target` ("chat" or "reorganize"); a session for another target stops.
+/// Live targets ("live-…") end when the owner pauses, or lets go of the talk key, as `listen` says.
 #[tauri::command]
 pub fn dictation_start(
     handle: AppHandle,
     dictation: State<'_, Dictation>,
     target: String,
+    listen: Option<Listen>,
 ) -> Result<(), String> {
+    let live = target
+        .starts_with("live-")
+        .then(|| listen.unwrap_or_default());
     let model = crate::local::download::Asset::Whisper.dir(&crate::local::models_dir());
     if !crate::local::download::Asset::Whisper.installed(&crate::local::models_dir()) {
         return Err(
@@ -48,18 +90,19 @@ pub fn dictation_start(
         old.store(true, Ordering::SeqCst);
     }
     std::thread::spawn(move || {
-        let say = |text: &str, listening: bool, issue: &str| {
+        let say = |text: &str, listening: bool, issue: &str, talking: bool| {
             let _ = handle.emit(
                 "dictation",
-                json!({"target": target, "text": text, "listening": listening, "issue": issue}),
+                json!({"target": target, "text": text, "listening": listening, "issue": issue, "talking": talking}),
             );
         };
-        say("", true, "");
-        let (text, issue) = match listen(
+        say("", true, "", false);
+        let (text, issue) = match self::listen(
             &model.join("ggml-base.bin"),
             &stop,
-            target.starts_with("live-"),
-            &|text| say(text, true, ""),
+            live,
+            &|text| say(text, true, "", false),
+            &|| say("", true, "", true),
         ) {
             Ok(text) => (text, String::new()),
             Err((text, issue)) => (text, issue),
@@ -72,7 +115,7 @@ pub fn dictation_start(
                 *session = None;
             }
         }
-        say(&text, false, &issue);
+        say(&text, false, &issue, false);
     });
     Ok(())
 }
@@ -87,12 +130,15 @@ pub fn dictation_stop(dictation: State<'_, Dictation>, target: Option<String>) {
 }
 
 /// Listen until `stop`, reporting the text so far; returns the final text, or it and the reason
-/// listening ended early.
+/// listening ended early. Live listens for one utterance: it starts when the voice gate (or the
+/// talk key) says the owner speaks, and ends at their pause (or when the key is let go); only
+/// that stretch is read. `talking` is told when the talk key goes down.
 fn listen(
     model: &std::path::Path,
     stop: &Arc<AtomicBool>,
-    live_turn: bool,
+    live: Option<Listen>,
     heard: &dyn Fn(&str),
+    talking: &dyn Fn(),
 ) -> Result<String, (String, String)> {
     let failed = |e: String| (String::new(), e);
     let reader = Reader::load(model).map_err(failed)?;
@@ -103,8 +149,12 @@ fn listen(
     };
     let started = Instant::now();
     let mut text = Transcript::default();
-    let mut read = 0;
-    let mut voice = VoiceGate::default();
+    let mut last_read = Instant::now();
+    let key = live.as_ref().and_then(|l| talk_key(&l.key));
+    let mut voice = live.as_ref().map(VoiceActivity::new);
+    // Dictation reads everything; Live only once the owner speaks.
+    let mut speaking = live.is_none();
+    let mut held = false;
     struct StopOnDrop(Arc<AtomicBool>);
     impl Drop for StopOnDrop {
         fn drop(&mut self) {
@@ -115,33 +165,72 @@ fn listen(
     loop {
         let ended = stop.load(Ordering::SeqCst) || microphone.is_finished();
         if !ended {
-            std::thread::sleep(Duration::from_millis(100));
-            if live_turn && voice.finished(&audio.lock().unwrap()) {
+            std::thread::sleep(Duration::from_millis(50));
+            if started.elapsed() >= LONGEST {
                 stop.store(true, Ordering::SeqCst);
                 continue;
             }
-            if live_turn && started.elapsed() >= Duration::from_secs(60) {
-                stop.store(true, Ordering::SeqCst);
-                let _ = microphone.join();
-                return Err((text.current(), "Live listening timed out.".into()));
+            if let Some(key) = key {
+                let down = key_down(key);
+                if down && !held {
+                    held = true;
+                    speaking = true;
+                    let len = audio.lock().unwrap().len();
+                    text = Transcript {
+                        start: len.saturating_sub(PREROLL),
+                        ..Default::default()
+                    };
+                    last_read = Instant::now();
+                    talking();
+                } else if !down && held {
+                    stop.store(true, Ordering::SeqCst);
+                    continue;
+                }
+            } else if let Some(voice) = voice.as_mut() {
+                let event = voice.process(&audio.lock().unwrap());
+                match event {
+                    Some(Voice::Started(at)) => {
+                        speaking = true;
+                        text = Transcript {
+                            start: at.saturating_sub(PREROLL),
+                            ..Default::default()
+                        };
+                        last_read = Instant::now();
+                    }
+                    Some(Voice::Ended) => {
+                        stop.store(true, Ordering::SeqCst);
+                        continue;
+                    }
+                    // Someone across the room, or a stray sound: forget it and listen on.
+                    Some(Voice::Dropped) => {
+                        speaking = false;
+                        heard("");
+                    }
+                    None => {}
+                }
             }
-            if started.elapsed() >= LONGEST {
-                stop.store(true, Ordering::SeqCst);
-            }
-            if started.elapsed().as_millis() < (read as u128 + 1) * EVERY.as_millis() {
+            if !speaking || last_read.elapsed() < EVERY {
                 continue;
             }
         }
-        read += 1;
+        if !speaking {
+            // Live ended before the owner said anything.
+            stop.store(true, Ordering::SeqCst);
+            return match microphone.join() {
+                Ok(Err(issue)) => Err((String::new(), issue)),
+                _ => Ok(String::new()),
+            };
+        }
+        last_read = Instant::now();
         let samples = audio.lock().unwrap().clone();
         // Finish each full part, then read the one being spoken.
         while samples.len() >= text.start + PART {
             let part = reader.read(&samples[text.start..text.start + PART]);
             text.finish(&part.map_err(|e| (text.current(), e))?, PART);
         }
-        let live = &samples[text.start.min(samples.len())..];
-        if live.len() >= RATE / 2 {
-            let part = reader.read(live).map_err(|e| (text.current(), e))?;
+        let now = &samples[text.start.min(samples.len())..];
+        if now.len() >= RATE / 2 {
+            let part = reader.read(now).map_err(|e| (text.current(), e))?;
             text.live = part;
         }
         heard(&text.current());
@@ -155,42 +244,267 @@ fn listen(
     }
 }
 
-// Live only. Require sustained speech before 1.1 seconds of quiet. Process
-// each 20 ms frame once, even if transcription blocked for several seconds.
-#[derive(Default)]
-struct VoiceGate {
-    through: usize,
-    voiced: usize,
-    quiet: usize,
-}
-impl VoiceGate {
-    fn finished(&mut self, samples: &[f32]) -> bool {
-        const N: usize = RATE / 50;
-        for block in samples[self.through..].as_chunks::<N>().0 {
-            self.through += N;
-            if block.iter().map(|s| s * s).sum::<f32>() > N as f32 * 0.0001 {
-                self.voiced += 1;
-                self.quiet = 0;
-            } else {
-                self.quiet += 1;
-                if self.quiet >= 55 && self.voiced < 10 {
-                    self.voiced = 0
-                }
-            }
-        }
-        self.voiced >= 10 && self.quiet >= 55
+/// A moment kept from before speech starts, so the first word isn't clipped.
+const PREROLL: usize = RATE * 3 / 10;
+
+/// The talk key's virtual-key code.
+fn talk_key(name: &str) -> Option<u16> {
+    match name {
+        "rightCtrl" => Some(0xA3),
+        "rightAlt" => Some(0xA5),
+        _ => None,
     }
 }
-#[test]
-fn live_ignores_silence_until_speech() {
-    let mut gate = VoiceGate::default();
-    let mut samples = vec![0.; RATE * 2];
-    assert!(!gate.finished(&samples));
-    samples.extend(vec![0.2; RATE]);
-    samples.extend(vec![0.; RATE]);
-    assert!(!gate.finished(&samples));
-    samples.extend(vec![0.; RATE / 10]);
-    assert!(gate.finished(&samples));
+
+#[cfg(windows)]
+fn key_down(key: u16) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key.into()) < 0 }
+}
+#[cfg(not(windows))]
+fn key_down(_: u16) -> bool {
+    false
+}
+
+/// How loud, and for how long, a voice must be to count as the owner speaking: the Mac's
+/// `VoiceActivity.Gate`, on its 0 to 1 level scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Gate {
+    /// Above the room's level.
+    margin: f32,
+    /// The least level that counts, whatever the room.
+    least: f32,
+    /// Seconds of that before an utterance starts.
+    start: f64,
+    /// Seconds of it an utterance needs in all, or it's dropped.
+    body: f64,
+}
+
+impl Gate {
+    /// Any clear voice.
+    const USUAL: Gate = Gate {
+        margin: 0.18,
+        least: 0.32,
+        start: 0.12,
+        body: 0.,
+    };
+    /// Only a voice clearly louder than the room, held a moment: the owner at the PC, not
+    /// people talking nearby.
+    const NEAR: Gate = Gate {
+        margin: 0.26,
+        least: 0.42,
+        start: 0.28,
+        body: 0.45,
+    };
+
+    /// This gate made more or less sensitive: about ±5 dB and ±0.1 s from end to end.
+    fn adjusted(self, sensitivity: f64) -> Gate {
+        let more = (sensitivity.clamp(0., 1.) - 0.5) as f32;
+        Gate {
+            margin: (self.margin - more * 0.16).clamp(0.08, 0.4),
+            least: (self.least - more * 0.24).clamp(0.2, 0.6),
+            start: (self.start - more as f64 * 0.2).max(0.08),
+            body: if self.body > 0. {
+                (self.body - more as f64 * 0.5).max(0.15)
+            } else {
+                0.
+            },
+        }
+    }
+}
+
+/// A frame's level, from 0 (−50 dB or quieter) to 1 (−10 dB or louder), as on the Mac.
+fn level(frame: &[f32]) -> f32 {
+    if frame.is_empty() {
+        return 0.;
+    }
+    let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+    ((20. * rms.max(1e-6).log10() + 50.) / 40.).clamp(0., 1.)
+}
+
+enum Voice {
+    /// The owner started speaking at this sample, the start of the loud stretch.
+    Started(usize),
+    /// They paused: what they said is done.
+    Ended,
+    /// What started as speech had too little near voice in it, and is forgotten.
+    Dropped,
+}
+
+/// Live's voice activity: follows the room's level while quiet, and starts on a voice above it.
+/// Each 50 ms frame is processed once, even if reading blocked for a while.
+struct VoiceActivity {
+    gate: Gate,
+    pause: usize,
+    floor: f32,
+    through: usize,
+    loud: usize,
+    quiet: usize,
+    loud_samples: usize,
+    speaking: bool,
+}
+
+impl VoiceActivity {
+    const FRAME: usize = RATE / 20;
+
+    fn new(listen: &Listen) -> Self {
+        let gate = if listen.near { Gate::NEAR } else { Gate::USUAL };
+        VoiceActivity {
+            gate: gate.adjusted(listen.sensitivity),
+            pause: (listen.pause.clamp(0.5, 3.) * RATE as f64) as usize,
+            floor: 0.15,
+            through: 0,
+            loud: 0,
+            quiet: 0,
+            loud_samples: 0,
+            speaking: false,
+        }
+    }
+
+    fn process(&mut self, samples: &[f32]) -> Option<Voice> {
+        let g = self.gate;
+        while self.through + Self::FRAME <= samples.len() {
+            let frame = &samples[self.through..self.through + Self::FRAME];
+            self.through += Self::FRAME;
+            let level = level(frame);
+            let near = level > (self.floor + g.margin).max(g.least);
+            if !self.speaking {
+                self.floor += (level - self.floor) * 0.03;
+                self.loud = if near { self.loud + 1 } else { 0 };
+                if (self.loud * Self::FRAME) as f64 >= RATE as f64 * g.start {
+                    self.speaking = true;
+                    self.quiet = 0;
+                    self.loud_samples = self.loud * Self::FRAME;
+                    return Some(Voice::Started(self.through - self.loud * Self::FRAME));
+                }
+                continue;
+            }
+            if near {
+                self.loud_samples += Self::FRAME;
+            }
+            self.quiet = if level < self.floor + g.margin * 0.6 {
+                self.quiet + Self::FRAME
+            } else {
+                0
+            };
+            if self.quiet >= self.pause {
+                self.speaking = false;
+                self.loud = 0;
+                return Some(if self.loud_samples as f64 >= RATE as f64 * g.body {
+                    Voice::Ended
+                } else {
+                    Voice::Dropped
+                });
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    /// Samples at a level on the 0 to 1 scale, for this many seconds.
+    fn sound(level: f32, seconds: f64) -> Vec<f32> {
+        let rms = 10f32.powf((level * 40. - 50.) / 20.);
+        vec![rms; (seconds * RATE as f64) as usize]
+    }
+    fn events(listen: &Listen, parts: &[(f32, f64)]) -> Vec<&'static str> {
+        let mut voice = VoiceActivity::new(listen);
+        let mut samples = vec![];
+        let mut out = vec![];
+        for &(level, seconds) in parts {
+            samples.extend(sound(level, seconds));
+            while let Some(event) = voice.process(&samples) {
+                out.push(match event {
+                    Voice::Started(_) => "started",
+                    Voice::Ended => "ended",
+                    Voice::Dropped => "dropped",
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn silence_and_the_room_do_not_start_live() {
+        let near = Listen::default();
+        assert!(events(&near, &[(0., 3.)]).is_empty());
+        // A steady room, then someone talking across it: not much louder than the room.
+        assert!(events(&near, &[(0.35, 3.), (0.45, 2.), (0.35, 2.)]).is_empty());
+        // Hands-free without the near-voice rule, the same voice counts.
+        let usual = Listen {
+            near: false,
+            ..Listen::default()
+        };
+        assert_eq!(
+            events(&usual, &[(0., 3.), (0.45, 1.), (0., 1.2)]),
+            ["started", "ended"]
+        );
+    }
+
+    #[test]
+    fn a_close_voice_starts_and_a_pause_ends_it() {
+        let near = Listen::default();
+        assert_eq!(
+            events(&near, &[(0.35, 3.), (0.9, 1.), (0.35, 1.)]),
+            ["started"]
+        );
+        assert_eq!(
+            events(&near, &[(0.35, 3.), (0.9, 1.), (0.35, 1.2)]),
+            ["started", "ended"]
+        );
+        // A longer pause setting waits longer.
+        let slow = Listen {
+            pause: 2.5,
+            ..Listen::default()
+        };
+        assert_eq!(events(&slow, &[(0., 1.), (0.9, 1.), (0., 2.)]), ["started"]);
+        // A short burst is dropped, and listening goes on.
+        assert_eq!(
+            events(
+                &near,
+                &[(0., 1.), (0.9, 0.35), (0., 1.2), (0.9, 1.), (0., 1.2)]
+            ),
+            ["started", "dropped", "started", "ended"]
+        );
+    }
+
+    #[test]
+    fn sensitivity_moves_the_gate_within_bounds() {
+        assert_eq!(Gate::NEAR.adjusted(0.5), Gate::NEAR);
+        let keen = Gate::NEAR.adjusted(1.);
+        let deaf = Gate::NEAR.adjusted(0.);
+        assert!(keen.least < Gate::NEAR.least && deaf.least > Gate::NEAR.least);
+        assert!(keen.start < deaf.start && keen.body >= 0.15);
+        assert_eq!(Gate::USUAL.adjusted(1.).body, 0.);
+        // A quieter voice starts Live only when the microphone is more sensitive.
+        let quiet = [(0., 2.), (0.38, 1.), (0., 1.2)];
+        assert!(
+            events(
+                &Listen {
+                    near: false,
+                    sensitivity: 0.,
+                    ..Listen::default()
+                },
+                &quiet
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            events(
+                &Listen {
+                    near: false,
+                    sensitivity: 1.,
+                    ..Listen::default()
+                },
+                &quiet
+            ),
+            ["started", "ended"]
+        );
+        assert_eq!(talk_key("rightCtrl"), Some(0xA3));
+        assert_eq!(talk_key(""), None);
+    }
 }
 
 /// What has been heard: finished parts, and the part being spoken.

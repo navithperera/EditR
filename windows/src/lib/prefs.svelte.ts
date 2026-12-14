@@ -29,6 +29,14 @@ export const defaults = {
   handsFreeMode: "direct" as "direct" | "hybrid" | "tandem",
   liveVoice: "",
   liveSpeed: 1,
+  /** Settings › Voice, as on the Mac: hands-free (""), or hold Right Ctrl or Right Alt to talk. */
+  liveTalkKey: "" as "" | "rightCtrl" | "rightAlt",
+  /** Hands-free, only a voice clearly louder than the room starts Live. */
+  liveNearVoiceOnly: true,
+  /** How readily the microphone hears speech, 0 to 1. */
+  micSensitivity: 0.5,
+  /** Seconds of quiet before Live sends, 0.5 to 3. */
+  livePause: 1.1,
   ...migrate({}),
   studioStartup: "",
   studioSetup: false,
