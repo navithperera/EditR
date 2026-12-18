@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -82,6 +83,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.editr.android.data.Post
 import com.editr.android.net.Link
 import kotlinx.coroutines.launch
@@ -315,6 +318,8 @@ fun RoomScreen(id: String) {
     /** Photos chosen for the next message, made small enough to send: (name, JPEG bytes). */
     var photos by remember(id) { mutableStateOf<List<Pair<String, ByteArray>>>(emptyList()) }
     var showMembers by rememberSaveable(id) { mutableStateOf(false) }
+    /** The issue the owner closed on the phone; a different one shows again. */
+    var dismissed by rememberSaveable(id) { mutableStateOf("") }
     if (showMembers) ChatMembersSheet(id) { showMembers = false }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -331,6 +336,7 @@ fun RoomScreen(id: String) {
     }
     DisposableEffect(id) { onDispose { live.stop() } }
     val liveOn by live.on.collectAsState()
+    val liveLevel by live.level.collectAsState()
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PHOTOS_PER_MESSAGE)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         model.launch {
@@ -410,14 +416,16 @@ fun RoomScreen(id: String) {
                 item(key = "computer") { ComputerPanel(chat) }
             }
             items(posts, key = { it.id }) { p -> Bubble(p, posts, chat = id) }
+            // What went wrong on the computer, such as an AI app's own error, as the Mac shows it under the chat.
+            if (chat != null && chat.issue.isNotBlank() && chat.issue != dismissed) {
+                item(key = "issue") { IssueBanner(chat.issue) { dismissed = chat.issue } }
+            }
             if (chat != null && (chat.typing.isNotEmpty() || chat.busy)) {
                 item {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        // Retro's travelling crest accompanies writing.
-                        if (theme.style == Style.Retro) {
-                            PixelActivity(writing = chat.typing.isNotEmpty())
-                            Spacer(Modifier.width(8.dp))
-                        }
+                        // The style's thinking mark, as on the Mac: Retro's crest, Folio's nib, Bloom's shape, Native's dots.
+                        ThinkingMark(writing = chat.typing.isNotEmpty())
+                        Spacer(Modifier.width(8.dp))
                         T(if (chat.typing.isNotEmpty()) "${chat.typing.joinToString()} writing…" else "Working…", TextKind.Footnote, color = theme.primary)
                     }
                 }
@@ -436,7 +444,7 @@ fun RoomScreen(id: String) {
             Composer(
                 draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council,
                 placeholder = if (chat.isSolo) "Message ${chat.levels.getOrNull(chat.level ?: -1)?.name ?: chat.solo.ifBlank { "the AI" }}…" else null,
-                live = liveOn, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
+                live = liveOn, liveLevel = liveLevel, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
                 hasPhotos = photos.isNotEmpty(),
                 // The council reads words only; Computer Use steering is words too.
                 onPhotos = if (chat.council || steers) null else ({
@@ -553,6 +561,23 @@ private fun SoloSlider(chat: ChatSummary, enabled: Boolean, choose: (Int) -> Uni
     }
 }
 
+/** A problem in the chat on the computer, in orange as the Mac shows it, which the owner can close here. */
+@Composable
+private fun IssueBanner(text: String, close: () -> Unit) {
+    val theme = LocalTheme.current
+    val orange = androidx.compose.ui.graphics.Color(0xFFE8890C)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(if (theme.ruled) theme.cardRadius else 14.dp))
+            .background(orange.copy(alpha = 0.12f)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.WarningAmber, null, tint = orange, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        SelectionContainer(Modifier.weight(1f)) { T(text, TextKind.Footnote, color = theme.text) }
+        IconButton(Icons.Rounded.Close, "Close", theme.secondaryText) { close() }
+    }
+}
+
 /** Live voice above the message box: what the phone hears, reading replies aloud, and ending Live. */
 @Composable
 private fun LiveStrip(live: PhoneLive) {
@@ -592,6 +617,7 @@ private fun Composer(
     enabled: Boolean,
     council: Boolean,
     live: Boolean = false,
+    liveLevel: Float = 0f,
     onLive: (() -> Unit)? = null,
     steers: Boolean = false,
     placeholder: String? = null,
@@ -629,12 +655,12 @@ private fun Composer(
         )
         Spacer(Modifier.width(6.dp))
         if (onLive != null && enabled && text.isBlank() && !hasPhotos) {
+            // The Live button in the style, with a red dot that pulses while on air, as on the Mac.
             Box(
-                Modifier.size(46.dp).clip(CircleShape).background(if (live) theme.primary else theme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconButton(Icons.Rounded.GraphicEq, if (live) "End Live" else "Live voice", if (live) theme.onPrimary else theme.text) { onLive() }
-            }
+                Modifier.clip(if (theme.style == Style.Retro) RoundedCornerShape(3.dp) else CircleShape)
+                    .clickable(onClickLabel = if (live) "End Live" else "Live voice") { onLive() }
+                    .semantics { contentDescription = if (live) "End Live" else "Live voice" },
+            ) { LiveMark(live, liveLevel) }
             Spacer(Modifier.width(6.dp))
         }
         Box(

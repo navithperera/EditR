@@ -122,6 +122,8 @@ data class ChatSummary(
     val savedId: String = "",
     /** A new chat nobody has written in yet. The Mac keeps it out of Recents, and so does the phone. */
     val untouched: Boolean = false,
+    /** What went wrong in the chat on the computer, such as an AI app's own error. Empty when nothing did. */
+    val issue: String = "",
 ) {
     val isSolo get() = mode == "solo"
 
@@ -140,6 +142,7 @@ data class ChatSummary(
                 saved = o.optBoolean("saved"),
                 savedId = o.strOrNull("savedId") ?: "",
                 untouched = o.optBoolean("untouched"),
+                issue = o.strOrNull("issue") ?: "",
             )
         }
     }

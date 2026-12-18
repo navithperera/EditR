@@ -1,6 +1,13 @@
 package com.editr.android
 
-/** Shown in Settings. Matches the EditR desktop release this build was made for. */
+import android.content.Context
+
+/**
+ * Shown in Settings: the versionName in app/build.gradle.kts, which scripts/bump-version.sh sets
+ * to the EditR desktop release this build was made for. Read from the installed package, so it
+ * can't fall behind as a copy here did.
+ */
 object BuildConfigVersion {
-    const val NAME = "0.5.6"
+    fun name(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 }

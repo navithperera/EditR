@@ -876,6 +876,8 @@ import Security
       "savedId": .string(item.room.chatID ?? ""),
       // Nothing said and not saved: the Mac's chat list leaves it out, and so does the phone's.
       "untouched": JSON(item.room.transcript.isEmpty && item.room.chatID == nil),
+      // What the chat shows in orange under its posts, such as an AI app's own error.
+      "issue": .string(item.room.issue),
     ]
   }
   private static func post(_ p: WavRRoom.Post) -> JSON {

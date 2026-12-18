@@ -131,10 +131,16 @@ fun PixelActivity(writing: Boolean = false) {
     }
 }
 
-/** Work in progress with no measured amount: Retro's square chase, else the system spinner. */
+/**
+ * Work in progress with no measured amount: Retro's square chase, Folio's nib and Bloom's shape
+ * as on the Mac, else the system spinner.
+ */
 @Composable
 fun Busy(size: Dp = 32.dp, stroke: Dp = 3.dp) {
     val theme = LocalTheme.current
-    if (theme.style == Style.Retro) PixelActivity()
-    else CircularProgressIndicator(Modifier.size(size), color = theme.primary, strokeWidth = stroke)
+    when (theme.style) {
+        Style.Retro -> PixelActivity()
+        Style.Folio, Style.Bloom -> ThinkingMark(writing = false, compact = size < 24.dp)
+        Style.Native -> CircularProgressIndicator(Modifier.size(size), color = theme.primary, strokeWidth = stroke)
+    }
 }

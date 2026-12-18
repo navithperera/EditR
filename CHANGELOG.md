@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Android shows what went wrong in a chat.** When an AI app stops with an error in a chat on the Mac, the phone shows the same message in orange under the chat, with a button to close it.
+- **Android's thinking marks and Live button match the Mac's in every style.** While an AI thinks, Folio rules a line with a slim nib, Bloom turns a scalloped shape and Native shows three dots; Retro keeps its crest. The Live button is Retro's tally light, Folio's pill that fills with rust or Bloom's pill with bars that follow your voice, each with a red dot that pulses while on air. They hold still when Android's animations are off.
+- **Android's Settings shows its own version** instead of 0.5.6.
+
 ## 0.7.0
 
 - **Check Up** in Settings looks over EditR in one place: the memory folder, search, history, free space, the MCP helper, each AI app and LM Studio, with a button to fix what it can. Copy Diagnostics copies a report without your memory folder's name or any memories.

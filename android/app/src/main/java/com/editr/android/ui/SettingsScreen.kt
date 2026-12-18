@@ -192,7 +192,7 @@ fun SettingsScreen() {
         AddressSection()
         EButton("Forget This ${Computer.title}…", { forgetting = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, Icons.Rounded.LinkOff)
         T(
-            "EditR for Android ${com.editr.android.BuildConfigVersion.NAME} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
+            "EditR for Android ${com.editr.android.BuildConfigVersion.name(androidx.compose.ui.platform.LocalContext.current)} · Newsreader, Plus Jakarta Sans and JetBrains Mono are under the SIL Open Font License.",
             TextKind.Caption, color = theme.secondaryText,
         )
     }

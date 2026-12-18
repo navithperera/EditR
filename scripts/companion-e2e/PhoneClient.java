@@ -223,6 +223,7 @@ public class PhoneClient {
     Matcher chatId = Pattern.compile("\"id\":\"([0-9A-F-]{36})\"").matcher(opened);
     check(chatId.find(), "chat.new opens a chat on the Mac");
     check(opened.contains("\"untouched\":true"), "a new chat says it's untouched, so the phone leaves it out of Recents");
+    check(opened.contains("\"issue\":\"\""), "a chat says what went wrong on the Mac, nothing yet, so the phone can show AI apps' errors");
     if (chatId.find(0)) {
       // Group first, so posting below doesn't start a Solo AI's reply.
       String group = c.call("chat.mode", "{\"chat\":" + quote(chatId.group(1)) + ",\"mode\":\"group\"}");
