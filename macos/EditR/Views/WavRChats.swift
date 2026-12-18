@@ -108,6 +108,8 @@ struct SavedChatContent: Decodable, Sendable {
       }
     }
     await reload()
+    // Their files' copies go once nothing else uses them.
+    await ChatFiles.cleanUp(brain)
   }
   func change(_ args: [String]) async {
     do {

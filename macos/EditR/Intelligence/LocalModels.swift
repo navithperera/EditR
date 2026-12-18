@@ -32,6 +32,18 @@ import Foundation
     let name: String
     let source: String
     let size: String
+    var bytes: Int64 { DiskSpace.bytes(size) }
+  }
+
+  /// Where LM Studio stands, for saying what to do when its models aren't listed.
+  enum Status: Equatable {
+    /// LM Studio's lms command isn't on this Mac.
+    case notInstalled
+    /// Installed, but neither the app nor its server is running.
+    case closed
+    /// The app is open but its local server is off: its models silently vanish otherwise.
+    case serverOff
+    case running
   }
 
   @Published private(set) var models: [Model] = []
@@ -43,6 +55,9 @@ import Foundation
   /// Downloads in progress: source → fraction done, from 0 to 1.
   @Published private(set) var downloads: [String: Double] = [:]
   @Published var issue = ""
+  /// Whether EditR is starting LM Studio's server.
+  @Published private(set) var starting = false
+  @Published private(set) var status = Status.closed
 
   static let api = URL(string: "http://127.0.0.1:1234/api/v1/")!
   static let startupKey = "modelsAtStartup"
@@ -187,15 +202,59 @@ import Foundation
     guard let (data, _) = try? await URLSession.shared.data(for: request), let list = try? JSONDecoder().decode(List.self, from: data) else {
       running = false
       models = []
+      status = Self.status(running: false, installed: FileManager.default.isExecutableFile(atPath: Self.command.path), appOpen: Self.appOpen)
       return
     }
     running = true
+    status = .running
     let paths = await Self.paths()
     models = list.models.filter { $0.type != "embedding" }.map {
       Model(
         key: $0.key, name: $0.display_name ?? $0.key, publisher: $0.publisher ?? "", format: ($0.format ?? "").uppercased(),
         bytes: $0.size_bytes ?? 0, vision: $0.capabilities?.vision ?? false, loaded: ($0.loaded_instances ?? []).map(\.id), path: paths[$0.key])
     }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  /// LM Studio's state from what EditR can see: whether its server answered, its command is
+  /// installed and the app is open.
+  nonisolated static func status(running: Bool, installed: Bool, appOpen: Bool) -> Status {
+    if running { return .running }
+    if appOpen { return .serverOff }
+    return installed ? .closed : .notInstalled
+  }
+  static var appOpen: Bool {
+    NSWorkspace.shared.runningApplications.contains {
+      $0.bundleIdentifier == "ai.elementlabs.lmstudio" || $0.localizedName == "LM Studio"
+    }
+  }
+  /// What to tell the owner when LM Studio's models can't be listed.
+  static func explanation(_ status: Status) -> String {
+    switch status {
+    case .notInstalled: "LM Studio isn't installed. Install it from lmstudio.ai to use models on this Mac."
+    case .closed: "LM Studio isn't running. Start its server to use its models."
+    case .serverOff: "LM Studio is open but its server is off, so its models can't be used."
+    case .running: ""
+    }
+  }
+
+  /// Turns on LM Studio's local server with `lms server start`, which starts LM Studio's
+  /// service if it isn't running.
+  func startServer() async {
+    guard !starting else { return }
+    guard FileManager.default.isExecutableFile(atPath: Self.command.path) else {
+      issue = "Open LM Studio once, so its lms command is installed, then try again."
+      return
+    }
+    starting = true
+    defer { starting = false }
+    _ = try? await Self.run(["server", "start"])
+    // The server takes a moment to answer after the command returns.
+    for _ in 0..<10 {
+      await refresh()
+      if running { issue = ""; return }
+      try? await Task.sleep(for: .milliseconds(500))
+    }
+    issue = "LM Studio's server didn't start. Open LM Studio and turn it on in its Developer tab."
   }
 
   /// Each model's file or folder, from `lms ls --json`.
@@ -294,10 +353,14 @@ import Foundation
   // MARK: Downloading
 
   /// Downloads a model with LM Studio, from its Hugging Face address.
-  func download(_ source: String) async {
+  func download(_ source: String, name: String = "This model", bytes: Int64 = 0) async {
     guard downloads[source] == nil else { return }
     guard FileManager.default.isExecutableFile(atPath: Self.command.path) else {
       issue = "Open LM Studio once, so its lms command is installed, then try again."
+      return
+    }
+    if let shortfall = DiskSpace.shortfall(name, bytes: bytes, at: Self.folder) {
+      issue = shortfall
       return
     }
     downloads[source] = 0

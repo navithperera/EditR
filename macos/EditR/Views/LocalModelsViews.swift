@@ -22,8 +22,7 @@ struct ModelsSettings: View {
       }
       Section {
         if !models.running {
-          Label("LM Studio isn't running. Open it and turn on its local server.", systemImage: "exclamationmark.triangle")
-            .foregroundStyle(.orange)
+          LMStudioStatus()
         } else if models.models.isEmpty {
           Text("No models are downloaded in LM Studio.").foregroundStyle(.secondary)
         }
@@ -167,7 +166,7 @@ struct DownloadButton: View {
       }
     } else {
       Button("Download \(recommended.name) (\(recommended.size))", systemImage: "arrow.down.circle") {
-        Task { await models.download(recommended.source) }
+        Task { await models.download(recommended.source, name: recommended.name, bytes: recommended.bytes) }
       }
       .disabled(!models.running)
     }
@@ -189,9 +188,7 @@ struct ModelSetup: View {
       Text("Choose a local model in LM Studio for Computer Use. You can also set this up later in Settings › Models.")
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if !models.running {
-        Label("LM Studio isn't running. Install and open it, turn on its local server, then check again.", systemImage: "exclamationmark.triangle")
-          .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-        Button("Check Again", systemImage: "arrow.clockwise") { Task { await models.refresh() } }
+        LMStudioStatus()
       } else {
         ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
           setupRow(local)
@@ -243,5 +240,31 @@ struct ModelSetup: View {
   private func finish() {
     UserDefaults.standard.set(true, forKey: Self.seenKey)
     dismiss()
+  }
+}
+
+/// Why LM Studio's models aren't listed, with what fixes it: Start for its server, a link to
+/// install it, and Check Again.
+struct LMStudioStatus: View {
+  @ObservedObject private var models = LocalModels.shared
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label(LocalModels.explanation(models.status), systemImage: "exclamationmark.triangle")
+        .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        switch models.status {
+        case .notInstalled:
+          Link("Get LM Studio", destination: URL(string: "https://lmstudio.ai")!)
+        case .closed, .serverOff:
+          Button(models.starting ? "Starting…" : "Start Server", systemImage: "play.fill") {
+            Task { await models.startServer() }
+          }
+          .disabled(models.starting)
+        case .running:
+          EmptyView()
+        }
+        Button("Check Again", systemImage: "arrow.clockwise") { Task { await models.refresh() } }
+      }
+    }
   }
 }

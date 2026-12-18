@@ -1,8 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- **History mends itself after a crash on Windows.** When a blue screen or power cut wipes the file that marks history's newest entry, EditR puts it back on the newest entry still there when it next starts, instead of stopping with "your current branch appears to be broken". The damaged file is kept beside the history.
+- **Check Up** in Settings looks over EditR in one place: the memory folder, search, history, free space, the MCP helper, each AI app and LM Studio, with a button to fix what it can. Copy Diagnostics copies a report without your memory folder's name or any memories.
+- **Snapshots of your memories.** Settings › Memory Folder › Snapshots makes a dated archive of the folder and its history in a folder you choose, such as an external drive, by hand or once a day, keeping the newest 14. Restore Snapshot unpacks one into a new, empty folder, so nothing is overwritten.
+- **Passwords and keys stay out of your memories.** Lines that look like an API key, private key, card number or password are left out of imports before any AI reads them, and AIs can't save them through MCP. EditR says how many lines it left out.
+- **File imports with a connected AI.** Settings › AI Changes › File imports with lets Claude Code, Codex, Antigravity or an LM Studio model read imports instead of Apple Intelligence. It gets the same instructions and no tools; if it fails, Apple Intelligence takes over, and without either the import waits in the Inbox.
+- **Solo moves on when an AI hits its limit.** When the AI answering in Solo is at its plan's limit, the nearest stop on the slider that uses another AI answers instead, and the chat says so. Settings › Chats can turn this off.
+- **Photos from your phone in chats.** The phone can add up to four photos to a message in Solo and Group, and pictures in chats show as thumbnails on the phone. Phones can send pictures only, and only with permission to post.
+- **AI apps' own errors are shown.** When Claude Code, Codex or Antigravity stops with an error, EditR shows what it said, in chats and in the council, and asks you to sign in again only when that's the problem.
+- **EditR shows where it looked for AI apps,** in Settings › Connected AIs, and Locate… points it to one installed somewhere else.
+- **LM Studio's state is clear.** EditR tells apart LM Studio not installed, closed, and open with its server off, and Start Server turns the server on.
+- **Enough space before downloads.** EditR checks for the model's size plus 2 GB free before downloading one, and says how much to free.
+- **Newer Holo versions work for Computer Use.** Any Holo version is accepted for Fast and Medium by its size, newest first.
+- **Dragging Orbit** in Settings › Search & Atlas can follow your finger or move the other way.
+- **Unused chat files are cleaned up.** Copies of files from deleted chats are removed a day later.
+- **History mends itself after a crash, on the Mac too.** When a kernel panic, blue screen or power cut wipes the file that marks history's newest entry, EditR puts it back on the newest entry still there when it next starts, instead of stopping with "your current branch appears to be broken". The damaged file is kept beside the history.
+- **A nearly full disk can't damage history.** With less than 500 MB free where history is kept, EditR still saves your memories and keeps search up to date, but holds back new history entries until there's room, then adds them on its own.
 
 ## 0.6.8 for Windows
 

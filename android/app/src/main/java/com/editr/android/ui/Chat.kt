@@ -1,6 +1,13 @@
 package com.editr.android.ui
 
 import com.editr.android.data.Computer
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -305,6 +312,8 @@ fun RoomScreen(id: String) {
     val chat = chats.firstOrNull { it.id == id }
     val posts = all[id] ?: emptyList()
     var draft by rememberSaveable(id) { mutableStateOf("") }
+    /** Photos chosen for the next message, made small enough to send: (name, JPEG bytes). */
+    var photos by remember(id) { mutableStateOf<List<Pair<String, ByteArray>>>(emptyList()) }
     var showMembers by rememberSaveable(id) { mutableStateOf(false) }
     if (showMembers) ChatMembersSheet(id) { showMembers = false }
     val list = rememberLazyListState()
@@ -322,6 +331,14 @@ fun RoomScreen(id: String) {
     }
     DisposableEffect(id) { onDispose { live.stop() } }
     val liveOn by live.on.collectAsState()
+    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PHOTOS_PER_MESSAGE)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        model.launch {
+            val made = withContext(Dispatchers.IO) { uris.take(PHOTOS_PER_MESSAGE).mapNotNull { shrinkPhoto(context, it) } }
+            if (made.size < uris.size) model.notice("Some photos couldn't be read.")
+            photos = (photos + made).take(PHOTOS_PER_MESSAGE)
+        }
+    }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) live.start() else model.notice("Allow the microphone for EditR to use Live.")
     }
@@ -392,7 +409,7 @@ fun RoomScreen(id: String) {
             if (chat != null && device.canWatchComputer && (device.canControlComputer || chat.computerUse != "off")) {
                 item(key = "computer") { ComputerPanel(chat) }
             }
-            items(posts, key = { it.id }) { p -> Bubble(p, posts) }
+            items(posts, key = { it.id }) { p -> Bubble(p, posts, chat = id) }
             if (chat != null && (chat.typing.isNotEmpty() || chat.busy)) {
                 item {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -415,16 +432,25 @@ fun RoomScreen(id: String) {
                     }
                 }
             }
+            if (photos.isNotEmpty()) PendingPhotos(photos) { photos = photos - it }
             Composer(
                 draft, { draft = it }, enabled = link == Link.Online && !(chat.council && chat.busy), council = chat.council,
                 placeholder = if (chat.isSolo) "Message ${chat.levels.getOrNull(chat.level ?: -1)?.name ?: chat.solo.ifBlank { "the AI" }}…" else null,
                 live = liveOn, onLive = if (chat.council) null else ({ toggleLive() }), steers = steers,
+                hasPhotos = photos.isNotEmpty(),
+                // The council reads words only; Computer Use steering is words too.
+                onPhotos = if (chat.council || steers) null else ({
+                    pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }),
             ) {
                 val text = draft
+                val sending = photos
                 draft = ""
+                photos = emptyList()
                 scope.launch {
-                    runCatching { if (steers) model.steer(id, text) else model.say(id, text) }.onFailure {
+                    runCatching { if (steers) model.steer(id, text) else model.say(id, text, photos = sending) }.onFailure {
                         draft = text
+                        photos = sending
                         model.notice(it.message ?: "Couldn't send.")
                     }
                 }
@@ -569,10 +595,13 @@ private fun Composer(
     onLive: (() -> Unit)? = null,
     steers: Boolean = false,
     placeholder: String? = null,
+    hasPhotos: Boolean = false,
+    onPhotos: (() -> Unit)? = null,
     send: () -> Unit,
 ) {
     val theme = LocalTheme.current
     val haze = LocalHaze.current
+    val ready = enabled && (text.isNotBlank() || hasPhotos)
     Row(
         Modifier.fillMaxWidth()
             .then(if (theme.isNative) Modifier.glass(haze, theme, RoundedCornerShape(0.dp)) else Modifier.background(theme.canvas))
@@ -580,6 +609,14 @@ private fun Composer(
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        if (onPhotos != null) {
+            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                IconButton(Icons.Rounded.AddPhotoAlternate, "Add photos", if (enabled) theme.text else theme.secondaryText) {
+                    if (enabled) onPhotos()
+                }
+            }
+            Spacer(Modifier.width(2.dp))
+        }
         EField(
             text, change,
             when {
@@ -591,7 +628,7 @@ private fun Composer(
             Modifier.weight(1f), singleLine = false,
         )
         Spacer(Modifier.width(6.dp))
-        if (onLive != null && enabled && text.isBlank()) {
+        if (onLive != null && enabled && text.isBlank() && !hasPhotos) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (live) theme.primary else theme.secondaryContainer),
                 contentAlignment = Alignment.Center,
@@ -601,11 +638,11 @@ private fun Composer(
             Spacer(Modifier.width(6.dp))
         }
         Box(
-            Modifier.size(46.dp).clip(CircleShape).background(if (enabled && text.isNotBlank()) theme.primary else theme.secondaryContainer),
+            Modifier.size(46.dp).clip(CircleShape).background(if (ready) theme.primary else theme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            IconButton(Icons.AutoMirrored.Rounded.Send, "Send", if (enabled && text.isNotBlank()) theme.onPrimary else theme.secondaryText) {
-                if (enabled && text.isNotBlank()) send()
+            IconButton(Icons.AutoMirrored.Rounded.Send, "Send", if (ready) theme.onPrimary else theme.secondaryText) {
+                if (ready) send()
             }
         }
     }
@@ -614,7 +651,7 @@ private fun Composer(
 private val time = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
 @Composable
-fun Bubble(p: Post, all: List<Post>) {
+fun Bubble(p: Post, all: List<Post>, chat: String? = null) {
     val theme = LocalTheme.current
     val index = all.indexOf(p)
     val showName = !p.mine && (index <= 0 || all[index - 1].sender != p.sender)
@@ -632,7 +669,13 @@ fun Bubble(p: Post, all: List<Post>) {
                 }
                 Spacer(Modifier.height(2.dp))
             }
-            if (!p.mine && !p.spoken) {
+            if (p.attachments.isNotEmpty()) {
+                Attachments(p.attachments, chat, p.mine)
+                Spacer(Modifier.height(4.dp))
+            }
+            if (p.message.isBlank()) {
+                // A message of photos alone.
+            } else if (!p.mine && !p.spoken) {
                 // AIs' replies read as Markdown, as on the Mac; your own stay exactly as typed.
                 SelectionContainer {
                     Box(Modifier.clip(shape).background(theme.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -685,5 +728,88 @@ fun SavedChatScreen(id: String) {
         }
         if (error != null) item { Empty("Couldn't open this chat", error ?: "") }
         items(posts, key = { it.id }) { Bubble(it, posts) }
+    }
+}
+
+/** The most photos one message takes, as the computer allows. */
+private const val PHOTOS_PER_MESSAGE = 4
+
+/**
+ * A photo made small enough to send: its long side at most 2000 pixels, as a JPEG. The computer
+ * scales pictures to that before any AI sees them, so nothing is lost.
+ */
+private fun shrinkPhoto(context: android.content.Context, uri: android.net.Uri): Pair<String, ByteArray>? = runCatching {
+    val resolver = context.contentResolver
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    val long = maxOf(bounds.outWidth, bounds.outHeight)
+    if (long <= 0) return null
+    var sample = 1
+    while (long / (sample * 2) >= 2000) sample *= 2
+    val decoded = resolver.openInputStream(uri)?.use {
+        android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: return null
+    val scale = minOf(1f, 2000f / maxOf(decoded.width, decoded.height))
+    val bitmap = if (scale < 1f) {
+        android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
+    } else decoded
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Photo"
+    "$name.jpg" to out.toByteArray()
+}.getOrNull()
+
+/** Photos waiting to go with the next message, each with a button to take it out. */
+@Composable
+private fun PendingPhotos(photos: List<Pair<String, ByteArray>>, remove: (Pair<String, ByteArray>) -> Unit) {
+    val theme = LocalTheme.current
+    Row(
+        Modifier.fillMaxWidth().background(theme.canvas).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        photos.forEach { photo ->
+            val image = remember(photo) {
+                android.graphics.BitmapFactory.decodeByteArray(photo.second, 0, photo.second.size)?.asImageBitmap()
+            }
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(theme.surface)) {
+                if (image != null) {
+                    Image(image, photo.first, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(2.dp).size(22.dp).clip(CircleShape).background(theme.canvas),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconButton(Icons.Rounded.Close, "Remove ${photo.first}", theme.text) { remove(photo) }
+                }
+            }
+        }
+    }
+}
+
+/** A message's files: pictures as thumbnails from the computer, other files by name. */
+@Composable
+private fun Attachments(files: List<com.editr.android.data.Attachment>, chat: String?, mine: Boolean) {
+    val theme = LocalTheme.current
+    val model = LocalModel.current
+    Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        files.forEach { file ->
+            var image by remember(file.sha256) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+            if (file.picture && chat != null) {
+                LaunchedEffect(file.sha256) {
+                    image = runCatching { model.thumbnail(chat, file.sha256) }.getOrNull()
+                        ?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+                }
+            }
+            val shown = image
+            if (shown != null) {
+                Image(
+                    shown, file.name,
+                    Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                T((if (file.picture) "Picture: " else "File: ") + file.name, TextKind.Caption, color = theme.secondaryText)
+            }
+        }
     }
 }

@@ -152,6 +152,14 @@ data class ChatLevel(val name: String, val effort: String, val word: String) {
     }
 }
 
+/** A file added to a chat message: what it is. Pictures show as thumbnails the computer sends. */
+data class Attachment(val name: String, val kind: String, val size: Long, val sha256: String) {
+    val picture: Boolean get() = kind == "picture"
+    companion object {
+        fun from(o: JSONObject) = Attachment(o.str("name"), o.str("kind"), o.optLong("size"), o.str("sha256"))
+    }
+}
+
 data class Post(
     val id: Int,
     val sender: String,
@@ -160,11 +168,13 @@ data class Post(
     val kind: String,
     /** Said aloud in Live voice and written down by speech recognition. */
     val spoken: Boolean = false,
+    val attachments: List<Attachment> = emptyList(),
 ) {
     val mine: Boolean get() = kind == "owner"
     companion object {
         fun from(o: JSONObject) = Post(
             o.optInt("id"), o.str("sender"), o.str("message"), instant(o.str("date")), o.str("kind"), o.optBoolean("spoken"),
+            o.optJSONArray("attachments").objects().map(Attachment::from),
         )
     }
 }

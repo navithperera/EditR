@@ -335,8 +335,14 @@ pub fn cloud(p: &Path) -> bool {
 pub struct Store {
     pub home: PathBuf,
     pub config: Config,
+    /// Free bytes history needs on its disk before it saves a new entry. Below this, memories
+    /// and the index are still saved, and the changes wait in `pending_history` until there's
+    /// room, so a full disk can't leave history half-written.
+    pub history_reserve: u64,
     _lock: fs::File,
 }
+/// 500 MB: room for Git's objects and its own temporary files, with plenty to spare.
+pub const HISTORY_RESERVE: u64 = 500 * 1024 * 1024;
 impl Store {
     pub fn open(home: PathBuf) -> Result<Self> {
         fs::create_dir_all(&home)?;
@@ -355,6 +361,7 @@ impl Store {
         Ok(Self {
             home,
             config,
+            history_reserve: HISTORY_RESERVE,
             _lock: lock,
         })
     }
@@ -765,6 +772,7 @@ impl Store {
         for path in &changed {
             tx.execute("INSERT OR IGNORE INTO pending_history VALUES (?)", [path])?;
         }
+        let mut history_waiting = 0;
         if self.config.shadow_git_enabled {
             for path in tx
                 .prepare("SELECT path FROM pending_history")?
@@ -778,17 +786,25 @@ impl Store {
                 changed.insert("INDEX.md".into());
             }
             if !changed.is_empty() {
-                self.commit_paths(&changed, &files, message)?;
-                tx.execute("DELETE FROM pending_history", [])?;
+                let data = self.data()?;
+                // An unreadable size isn't a reason to stop: Git reports a real failure itself.
+                if fs2::available_space(&data).is_ok_and(|free| free < self.history_reserve) {
+                    history_waiting = changed.len();
+                } else {
+                    self.commit_paths(&changed, &files, message)?;
+                    tx.execute("DELETE FROM pending_history", [])?;
+                }
             }
         }
         tx.commit()?;
         if self.config.semantic_search {
             self.fill_vectors(&mut db)?;
         }
-        Ok(
-            json!({"indexed":indexed,"changed":changed.len(),"proposals":proposals,"conflicts": self.conflicts()?.len()}),
-        )
+        let mut result = json!({"indexed":indexed,"changed":changed.len(),"proposals":proposals,"conflicts": self.conflicts()?.len()});
+        if history_waiting > 0 {
+            result["history_waiting"] = json!(history_waiting);
+        }
+        Ok(result)
     }
     /// Compute meaning vectors for statements that have none, and drop unused ones.
     fn fill_vectors(&self, db: &mut Connection) -> Result<()> {
@@ -948,7 +964,6 @@ impl Store {
     }
     pub fn git(&self, args: &[&str]) -> Result<std::process::Output> {
         let repo = self.data()?.join("shadow.git");
-        #[cfg(windows)]
         repair_branch(&repo);
         let mut c = platform::command(platform::git_program());
         c.env_remove("GIT_INDEX_FILE")
@@ -961,6 +976,9 @@ impl Store {
             .arg("--work-tree")
             .arg(self.root()?)
             .args([
+                // Bare histories keep no log of the branch by default; the crash repair needs one.
+                "-c",
+                "core.logAllRefUpdates=always",
                 "-c",
                 &format!("core.hooksPath={}", platform::NULL_DEVICE),
                 "-c",
@@ -1034,12 +1052,12 @@ impl Store {
     }
 }
 
-/// Put history back on its newest entry when a crash wiped the branch file, as a blue screen in
+/// Put history back on its newest entry when a crash wiped the branch file, as a crash in
 /// the middle of a commit can leave it: full of zeros or cut short, so every Git command fails
 /// with "your current branch appears to be broken". The newest entry Git's own log names that
 /// still exists in the history is used, and the broken file is kept beside the history as
-/// `<branch>.broken-after-crash`. Windows only: the Mac's history is left as it was.
-#[cfg(windows)]
+/// `<branch>.broken-after-crash`. A kernel panic or power cut on the Mac can leave it the same
+/// way.
 fn repair_branch(repo: &Path) -> Option<String> {
     let valid = |id: &str| {
         id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) && id.bytes().any(|b| b != b'0')
@@ -1055,17 +1073,39 @@ fn repair_branch(repo: &Path) -> Option<String> {
     if valid(String::from_utf8_lossy(&bytes).trim()) {
         return None;
     }
-    let exists = |id: &str| {
-        platform::command(platform::git_program())
+    let git = |args: &[&str], input: Option<String>| -> Option<String> {
+        use std::{io::Write, process::Stdio};
+        let mut child = platform::command(platform::git_program())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", platform::NULL_DEVICE)
             .arg("--git-dir")
             .arg(repo)
-            .args(["cat-file", "-e", &format!("{id}^{{commit}}")])
-            .output()
-            .is_ok_and(|o| o.status.success())
+            .args(args)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        // Written from another thread, so a long list can't fill both pipes and stall.
+        let writer = input.and_then(|text| {
+            let mut stdin = child.stdin.take()?;
+            Some(std::thread::spawn(move || stdin.write_all(text.as_bytes())))
+        });
+        let out = child.wait_with_output().ok()?;
+        if let Some(w) = writer {
+            w.join().ok()?.ok()?;
+        }
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    let newest = [repo.join("logs").join(&branch), repo.join("logs/HEAD")]
+    // A commit counts only when it and its tree survived the crash.
+    let exists = |id: &str| git(&["cat-file", "-e", &format!("{id}^{{tree}}")], None).is_some();
+    let logged = [repo.join("logs").join(&branch), repo.join("logs/HEAD")]
         .iter()
         .filter_map(|log| fs::read_to_string(log).ok())
         .find_map(|log| {
@@ -1074,14 +1114,46 @@ fn repair_branch(repo: &Path) -> Option<String> {
                 .filter_map(|line| line.split(' ').nth(1))
                 .find(|id| valid(id) && exists(id))
                 .map(str::to_owned)
-        })?;
+        });
+    // Histories made before EditR kept a log of the branch: the newest whole commit stored in
+    // the history, as EditR's history is one line of commits.
+    let newest = logged.or_else(|| {
+        let objects = git(
+            &[
+                "cat-file",
+                "--batch-all-objects",
+                "--batch-check=%(objectname) %(objecttype)",
+            ],
+            None,
+        )?;
+        let commits: String = objects
+            .lines()
+            .filter_map(|line| line.strip_suffix(" commit"))
+            .map(|id| format!("{id}\n"))
+            .collect();
+        // Newest first, each with its parents. A commit another one builds on isn't the
+        // newest, even when both were made in the same second.
+        let listed = git(
+            &["rev-list", "--no-walk=sorted", "--parents", "--stdin"],
+            Some(commits),
+        )?;
+        let parents: std::collections::HashSet<&str> = listed
+            .lines()
+            .flat_map(|line| line.split_whitespace().skip(1))
+            .collect();
+        listed
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .find(|id| !parents.contains(id) && valid(id) && exists(id))
+            .map(str::to_owned)
+    })?;
     let name = branch.rsplit('/').next().unwrap_or("branch");
     fs::write(repo.join(format!("{name}.broken-after-crash")), &bytes).ok()?;
     atomic(&file, format!("{newest}\n").as_bytes(), 0o644).ok()?;
     Some(newest)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod repair_tests {
     use super::*;
 
@@ -1117,7 +1189,7 @@ mod repair_tests {
         let file = repo.join("refs/heads/master");
         // Healthy history is left alone.
         assert_eq!(repair_branch(&repo), None);
-        // A blue screen left the branch file full of zeros.
+        // A crash left the branch file full of zeros.
         fs::write(&file, [0u8; 41]).unwrap();
         assert_eq!(repair_branch(&repo), Some(newest.clone()));
         assert_eq!(git(d, &["rev-parse", "HEAD"]), newest);
@@ -1129,5 +1201,48 @@ mod repair_tests {
         fs::write(&file, &newest.as_bytes()[..12]).unwrap();
         assert_eq!(repair_branch(&repo), Some(newest.clone()));
         assert_eq!(git(d, &["rev-list", "--count", "HEAD"]), "2");
+        // Emptied, as a file system can leave a file written just before power is lost.
+        fs::write(&file, b"").unwrap();
+        assert_eq!(repair_branch(&repo), Some(newest.clone()));
+        assert_eq!(git(d, &["rev-parse", "HEAD"]), newest);
+    }
+
+    #[test]
+    fn a_bare_history_without_a_log_goes_back_to_its_newest_commit() {
+        // EditR's history is bare; one whose log is missing or was lost in the crash too.
+        let dir = tempfile::tempdir().unwrap();
+        let (work, repo) = (dir.path().join("work"), dir.path().join("shadow.git"));
+        fs::create_dir(&work).unwrap();
+        git(
+            dir.path(),
+            &[
+                "init",
+                "--quiet",
+                "--bare",
+                "--initial-branch=main",
+                "shadow.git",
+            ],
+        );
+        let bare = |args: &[&str]| {
+            let mut all = vec![
+                "--git-dir",
+                repo.to_str().unwrap(),
+                "--work-tree",
+                work.to_str().unwrap(),
+            ];
+            all.extend_from_slice(args);
+            git(dir.path(), &all)
+        };
+        for text in ["one", "two", "three"] {
+            fs::write(work.join("note.md"), text).unwrap();
+            bare(&["add", "note.md"]);
+            bare(&["commit", "--quiet", "-m", text]);
+        }
+        let newest = bare(&["rev-parse", "HEAD"]);
+        fs::remove_dir_all(repo.join("logs")).unwrap();
+        fs::write(repo.join("refs/heads/main"), [0u8; 41]).unwrap();
+        assert_eq!(repair_branch(&repo), Some(newest.clone()));
+        assert_eq!(bare(&["rev-parse", "HEAD"]), newest);
+        assert_eq!(bare(&["rev-list", "--count", "HEAD"]), "3");
     }
 }

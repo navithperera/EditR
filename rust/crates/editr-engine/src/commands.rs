@@ -370,6 +370,13 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             }));
         }
         "config get" => return Ok(serde_json::to_value(&s.config)?),
+        // Before the sync every other command starts with, so a failing sync is reported, not fatal.
+        "doctor" => return crate::doctor::run(&s),
+        // Snapshots and restoring never need the memory folder synced first.
+        "backup list" => return crate::backup::list(Path::new(req("folder")?)),
+        "backup restore" => {
+            return crate::backup::restore(Path::new(req("file")?), Path::new(req("dest")?));
+        }
         "vault list" => return Ok(json!(s.config.vaults)),
         "vault init" | "vault open" => {
             let p = Path::new(path()?);
@@ -530,6 +537,7 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
         }
         "atlas link" => crate::atlas::change_link(&s, path()?, opt("old"), opt("new")),
         "sync" => Ok(synced),
+        "backup create" => crate::backup::create(&s, Path::new(req("folder")?), limit("keep", 14)?),
         "vault move-memories" => {
             s.relocate_memories(Path::new(req("dest")?))?;
             Ok(json!(s.vault()?))
@@ -653,6 +661,21 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             } else {
                 None
             };
+            // An AI or phone can't save a password, key or card number; the owner still can.
+            if let (Some(client), Some(new)) = (opt("_client"), content.as_deref()) {
+                let old = s.raw(p)?.unwrap_or_default();
+                let added: String = new
+                    .lines()
+                    .filter(|l| !old.lines().any(|o| o == *l))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let kinds = crate::secrets::find(&added);
+                ensure!(
+                    kinds.is_empty(),
+                    "{client} tried to save what looks like {}. EditR doesn't keep secrets where connected AIs can read them; leave it out of the memory.",
+                    kinds.join(" and ")
+                );
+            }
             let source = req("source_ai")?;
             if let Some(old) = opt("supersedes") {
                 s.replaceable(old.parse()?, source)?;
@@ -969,6 +992,19 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
                     via: req("source_ai")?,
                 },
             )
+        }
+        // Which lines of a text hold a secret, so the app can leave them out before any AI
+        // reads the text.
+        "secrets check" => {
+            let lines: Vec<Value> = req("content")?
+                .split('\n')
+                .enumerate()
+                .filter_map(|(i, line)| {
+                    let kinds = crate::secrets::find(line);
+                    (!kinds.is_empty()).then(|| json!({"line": i, "kinds": kinds}))
+                })
+                .collect();
+            Ok(json!({ "lines": lines }))
         }
         "organize plan" | "organize apply" => {
             let input: Value =

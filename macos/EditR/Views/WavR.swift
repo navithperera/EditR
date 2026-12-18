@@ -328,6 +328,27 @@ import SwiftUI
     // A model that can't drive this Computer Use mode turns it off rather than leave it driverless.
     if computerUse.hasDriver, driver == nil { computerUse = .off }
   }
+  /// In Solo, when the stop's AI is at its plan's limit, move to the nearest stop whose AI has
+  /// room and say so in the chat. `failed` is an AI that just said it's at its limit.
+  /// Returns whether Solo moved.
+  @discardableResult private func standInForLimit(_ failed: AICommand.Kind?) -> Bool {
+    guard solo, UsageLimits.fallsBack else { return false }
+    let level = soloLevel ?? ChatLevels.shared.startLevel
+    let levels = ChatLevels.shared, limits = UsageLimits.shared
+    let current = levels.stops[levels.clamped(level)]
+    guard let kind = current.engine.command else { return false }
+    if let failed, failed == kind { limits.markBlocked(kind) }
+    guard let resets = limits.blocked(kind) else { return false }
+    let isBlocked = { (engine: MixRMember.Engine) in engine.command.flatMap { limits.blocked($0) } != nil }
+    guard let other = levels.stand(in: level, blocked: isBlocked) else { return false }
+    swapSolo(to: other)
+    let time = resets.formatted(date: Calendar.current.isDateInToday(resets) ? .omitted : .abbreviated, time: .shortened)
+    appendReply(
+      sender: "EditR",
+      message: "\(current.name) is at its plan's limit until \(time), so \(levels.name(at: other)) is answering.",
+      kind: .onDevice, quiet: true)
+    return true
+  }
   /// The AI answering in Solo.
   var soloMember: Member? { solo ? members.first : nil }
   /// The owner's default Computer Use mode from Settings, if this chat can use it: for new
@@ -681,6 +702,7 @@ import SwiftUI
       files.count <= ChatFiles.maxPerMessage, fileBytes + files.reduce(0, { $0 + $1.size }) <= ChatFiles.maxPerChat
     else { return false }
     settleSolo()
+    standInForLimit(nil)
     // On-Device Computer Use: the message is a task for the model on this Mac, not the AIs.
     if computerUse == .onDevice, !message.isEmpty {
       append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, attachments: files, spoken: spoken)
@@ -991,7 +1013,7 @@ import SwiftUI
     return String(decoding: bytes, as: UTF8.self) + "…"
   }
 
-  private func reply(as member: Member, to trigger: Post) async {
+  private func reply(as member: Member, to trigger: Post, retry: Bool = true) async {
     typing.insert(member.name)
     defer { if !Task.isCancelled { typing.remove(member.name) } }
     let transcript = Self.transcript(posts: posts, respondingTo: trigger)
@@ -1064,6 +1086,14 @@ import SwiftUI
       appendReply(sender: member.name, message: message, kind: member.onDevice ? .onDevice : .ai)
     } catch {
       guard !Task.isCancelled, live, members.contains(where: { $0.id == member.id }) else { return }
+      // Out of its plan's usage in Solo: the next stop with room answers instead, once.
+      if solo, retry, UsageLimits.isLimitError(error.localizedDescription),
+        case .command(let kind, _, _, _) = member.engine, standInForLimit(kind), let next = members.first
+      {
+        typing.remove(member.name)
+        await reply(as: next, to: trigger, retry: false)
+        return
+      }
       issue = "\(member.name) couldn't reply: \(error.localizedDescription)"
     }
   }

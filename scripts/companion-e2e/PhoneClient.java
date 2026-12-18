@@ -77,12 +77,13 @@ public class PhoneClient {
         if (last) {
           String message = text.toString();
           text.setLength(0);
-          Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(message);
           // Key order isn't fixed, so an event can start with "data" and hold a post's "id":
-          // anything with an "event" key is an event, never a reply.
-          if (message.contains("\"event\":\"") || !id.find()) events.add(message);
+          // anything with an "event" key is an event, never a reply. A reply's own id is the
+          // one at the top level; a list of posts inside it has ids too.
+          Integer id = message.contains("\"event\":\"") ? null : topLevelId(message);
+          if (id == null) events.add(message);
           else {
-            CompletableFuture<String> f = pending.remove(Integer.parseInt(id.group(1)));
+            CompletableFuture<String> f = pending.remove(id);
             if (f != null) f.complete(message);
           }
         }
@@ -90,6 +91,28 @@ public class PhoneClient {
         return null;
       }
     }).get(10, TimeUnit.SECONDS);
+  }
+
+  /** The "id" key of the outermost object, skipping nested objects and strings. */
+  static Integer topLevelId(String json) {
+    int depth = 0;
+    boolean quoted = false;
+    for (int i = 0; i < json.length(); i++) {
+      char ch = json.charAt(i);
+      if (quoted) {
+        if (ch == '\\') i++;
+        else if (ch == '"') quoted = false;
+      } else if (ch == '"') {
+        if (depth == 1 && json.startsWith("\"id\":", i)) {
+          int start = i + 5, end = start;
+          while (end < json.length() && Character.isDigit(json.charAt(end))) end++;
+          if (end > start) return Integer.parseInt(json.substring(start, end));
+        }
+        quoted = true;
+      } else if (ch == '{' || ch == '[') depth++;
+      else if (ch == '}' || ch == ']') depth--;
+    }
+    return null;
   }
 
   String call(String method, String params) throws Exception {
@@ -221,6 +244,20 @@ public class PhoneClient {
       if (!echoed) System.out.println("  chat events seen:" + seen);
       check(echoed, "the Mac sends the post back to the phone" + (echoed ? "" : " (said: " + said + ")"));
       String chat = quote(chatId.group(1));
+      // Photos: a picture is posted and its thumbnail comes back; other files and other hashes don't.
+      String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      String photo = c.call("chat.say", "{\"chat\":" + chat + ",\"text\":\"\",\"photos\":[{\"name\":\"dot.png\",\"data\":" + quote(png) + "}]}");
+      check(photo.contains("\"posted\":true"), "chat.say posts a photo from the phone");
+      String withPhoto = c.call("chat.read", "{\"chat\":" + chat + ",\"after\":0}");
+      Matcher sha = Pattern.compile("\"sha256\":\"([0-9a-f]{64})\"").matcher(withPhoto);
+      check(withPhoto.contains("\"attachments\":[") && sha.find(), "chat.read says which posts have pictures");
+      String thumb = c.call("chat.thumbnail", "{\"chat\":" + chat + ",\"sha256\":" + quote(sha.group(1)) + "}");
+      check(thumb.contains("\"jpeg\":\""), "chat.thumbnail sends a picture's thumbnail");
+      String elsewhere = c.call("chat.thumbnail", "{\"chat\":" + chat + ",\"sha256\":" + quote("0".repeat(64)) + "}");
+      check(elsewhere.contains("isn't in this chat"), "a phone can't fetch a file that isn't in the chat");
+      String text = java.util.Base64.getEncoder().encodeToString("not a picture".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      String notPicture = c.call("chat.say", "{\"chat\":" + chat + ",\"photos\":[{\"name\":\"notes.txt\",\"data\":" + quote(text) + "}]}");
+      check(notPicture.contains("isn't a picture"), "a phone can send pictures only");
       String members = c.call("chat.members", "{\"chat\":" + chat + "}");
       check(members.contains("\"kinds\"") && members.contains("\"people\""), "chat.members lists who is in the chat and which AIs can join");
       String onAir = c.call("chat.onair", "{\"chat\":" + chat + ",\"on\":true}");

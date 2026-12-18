@@ -9,7 +9,17 @@ import Foundation
 /// permission hooks never route EditR's own runs back to EditR. Their output is only shown,
 /// never executed.
 enum AICommand {
-  enum Kind: String, Sendable, CaseIterable { case claude, codex, gemini }
+  enum Kind: String, Sendable, CaseIterable {
+    case claude, codex, gemini
+    /// The command's file name.
+    var command: String {
+      switch self {
+      case .claude: "claude"
+      case .codex: "codex"
+      case .gemini: "agy"
+      }
+    }
+  }
   struct Tool: Sendable {
     let kind: Kind
     let url: URL
@@ -32,7 +42,8 @@ enum AICommand {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/bin/agy").path
   }
 
-  /// The installed tools, found through the owner's login shell so their PATH applies.
+  /// The installed tools: one the owner located by hand, else the one their login shell's PATH
+  /// finds, else one in the usual places a GUI app's shell can miss (see `places`).
   static func installed() -> [Tool] {
     let shell = Process()
     shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -45,21 +56,50 @@ enum AICommand {
     shell.waitUntilExit()
     let paths = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       .split(separator: "\n").map(String.init).filter { $0.hasPrefix("/") }
-    var found: [Tool] = []
-    if let claude = paths.first(where: { $0.hasSuffix("/claude") }) {
-      found.append(Tool(kind: .claude, url: URL(fileURLWithPath: claude)))
+    let runnable = { (path: String) in FileManager.default.isExecutableFile(atPath: path) }
+    return Kind.allCases.compactMap { kind in
+      let chosen = located(kind).flatMap { runnable($0) ? $0 : nil }
+      let onPath = paths.first { $0.hasSuffix("/" + kind.command) }
+      let elsewhere = places(kind).first(where: runnable)
+      return (chosen ?? onPath ?? elsewhere).map { Tool(kind: kind, url: URL(fileURLWithPath: $0)) }
     }
-    if let codex = paths.first(where: { $0.hasSuffix("/codex") })
-      ?? (FileManager.default.isExecutableFile(atPath: bundledCodex) ? bundledCodex : nil)
-    {
-      found.append(Tool(kind: .codex, url: URL(fileURLWithPath: codex)))
-    }
-    if let agy = paths.first(where: { $0.hasSuffix("/agy") })
-      ?? (FileManager.default.isExecutableFile(atPath: antigravityCLI) ? antigravityCLI : nil)
-    {
-      found.append(Tool(kind: .gemini, url: URL(fileURLWithPath: agy)))
+  }
+
+  /// Where EditR looks for a tool besides the login shell's PATH, in order: installers' usual
+  /// folders, which an app's shell may not have on its PATH, and the copies some apps bundle.
+  static func places(_ kind: Kind) -> [String] {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    var folders = [
+      "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.npm-global/bin", "\(home)/.bun/bin",
+      "\(home)/.volta/bin",
+    ]
+    if kind == .claude { folders.insert("\(home)/.claude/local", at: 0) }
+    // Node versions installed with nvm, newest first.
+    let nvm = "\(home)/.nvm/versions/node"
+    let versions = (try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? []
+    folders += versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
+    var found = folders.map { "\($0)/\(kind.command)" }
+    switch kind {
+    case .claude: break
+    case .codex: found.append(bundledCodex)
+    case .gemini: found.insert(antigravityCLI, at: 0)
     }
     return found
+  }
+
+  /// The places EditR looked, for "Not found" messages, with the home folder shown as ~.
+  static func looked(_ kind: Kind) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let folders = places(kind).map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }
+      .map { $0.hasPrefix(home) ? "~" + $0.dropFirst(home.count) : $0 }
+    var seen = Set<String>()
+    return (["your PATH"] + folders.filter { seen.insert($0).inserted }).joined(separator: ", ")
+  }
+
+  /// A tool's path chosen with Locate…, if any.
+  static func located(_ kind: Kind) -> String? { UserDefaults.standard.string(forKey: "aiCommandPath." + kind.rawValue) }
+  static func locate(_ kind: Kind, at path: String?) {
+    UserDefaults.standard.set(path, forKey: "aiCommandPath." + kind.rawValue)
   }
 
   /// A conversation an AI keeps between replies: its ID in the AI's own history, and the empty
@@ -410,10 +450,7 @@ enum AICommand {
           } else if p.terminationReason == .uncaughtSignal {
             continuation.resume(throwing: Failure("\(exe.lastPathComponent) took too long and was stopped."))
           } else {
-            let detail = errors.text.split(separator: "\n").last.map(String.init) ?? ""
-            continuation.resume(
-              throwing: Failure(
-                "\(exe.lastPathComponent) stopped with an error\(detail.isEmpty ? "" : ": \(detail.prefix(200))"). Is it signed in?"))
+            continuation.resume(throwing: Failure(failure(exe.lastPathComponent, output: output.text, errors: errors.text)))
           }
         }
         do { try process.run() } catch {
@@ -427,6 +464,28 @@ enum AICommand {
     } onCancel: {
       if process.isRunning { process.terminate() }
     }
+  }
+  /// What to tell the owner when an AI app stops with an error: its own words, which Claude Code
+  /// writes as a JSON result on its output and the others as the last line of their errors. Only
+  /// an error about signing in says to sign in again. As on Windows.
+  static func failure(_ label: String, output: String, errors: String) -> String {
+    func result(_ text: String) -> String? {
+      guard let data = text.data(using: .utf8), let any = try? JSONSerialization.jsonObject(with: data) else { return nil }
+      // One object, or (stream output read whole) an array whose last result object counts.
+      let objects = (any as? [[String: Any]]) ?? [any as? [String: Any]].compactMap { $0 }
+      return objects.reversed().first { $0["is_error"] as? Bool == true }?["result"] as? String
+    }
+    let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    let found = result(output) ?? lines.reversed().lazy.compactMap { result($0) }.first
+      ?? errors.split(separator: "\n").reversed().first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init)
+    var detail = String((found ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+    while detail.hasSuffix(".") { detail.removeLast() }
+    let lower = detail.lowercased()
+    let signedOut = ["auth", "login", "log in", "sign in", "signed in", "oauth", "credential", "api key", "401"]
+      .contains { lower.contains($0) }
+    if detail.isEmpty { return "\(label) stopped with an error. Is it signed in?" }
+    if signedOut { return "\(label) isn't signed in (\(detail)). Sign in to it again in Terminal, then try again." }
+    return "\(label) stopped with an error: \(detail)."
   }
   /// Bytes from a pipe, gathered on its reading thread.
   private final class Collected: @unchecked Sendable {

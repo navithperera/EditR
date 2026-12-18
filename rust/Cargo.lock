@@ -387,6 +387,7 @@ dependencies = [
  "core-foundation-sys",
  "editr-channel",
  "editr-core",
+ "fs2",
  "rmcp",
  "rusqlite",
  "schemars",

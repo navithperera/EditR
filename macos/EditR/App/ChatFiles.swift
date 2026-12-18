@@ -45,6 +45,36 @@ enum ChatFiles {
     return base.appendingPathComponent("ChatFiles")
   }
 
+  // MARK: Cleaning up
+
+  /// Delete copies that no chat names any more, once they are a day old: a file added to a
+  /// message being written, or sent by a phone, has a day to reach a chat. `used` is every
+  /// SHA-256 a saved or open chat names. Returns how many were deleted.
+  @discardableResult static func cleanUp(keeping used: Set<String>, now: Date = .now, in folder: URL = folder) -> Int {
+    let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+    guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys) else { return 0 }
+    var removed = 0
+    for file in files {
+      let hash = file.deletingPathExtension().lastPathComponent
+      guard hash.count == 64, hash.allSatisfy(\.isHexDigit), !used.contains(hash),
+        let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+        let changed = values.contentModificationDate, now.timeIntervalSince(changed) > 86_400
+      else { continue }
+      if (try? FileManager.default.removeItem(at: file)) != nil { removed += 1 }
+    }
+    return removed
+  }
+
+  /// Clean up with what the saved chats in every memory folder and the open chats name. Does
+  /// nothing when a memory folder couldn't be read, so nothing a chat there needs is lost.
+  @MainActor static func cleanUp(_ brain: Brain) async {
+    struct Used: Decodable, Sendable { let sha256: [String]; let complete: Bool }
+    guard let saved = try? await brain.engine.run(["chats", "attachments"], as: Used.self), saved.complete else { return }
+    let open = brain.chat.items.flatMap { $0.room.transcript.flatMap { $0.files.map(\.sha256) } }
+    let used = Set(saved.sha256 + open)
+    _ = await Task.detached { cleanUp(keeping: used) }.value
+  }
+
   /// Where an attachment's copy is kept, whether or not it is on this Mac.
   static func location(_ a: ChatAttachment) -> URL {
     let ext = (a.name as NSString).pathExtension.lowercased().filter { $0.isLetter || $0.isNumber }
@@ -176,12 +206,14 @@ enum ChatFiles {
   }
 
   /// A picture scaled to at most `pictureSide` pixels on its long side, as JPEG.
-  static func scaledPicture(_ a: ChatAttachment) -> Data? {
+  static func scaledPicture(_ a: ChatAttachment) -> Data? { picture(a, side: pictureSide) }
+  /// A picture as a JPEG whose long side is at most `side` pixels, such as a phone's thumbnail.
+  static func picture(_ a: ChatAttachment, side: Int) -> Data? {
     guard a.kind == .picture, let url = file(a), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: pictureSide,
+      kCGImageSourceThumbnailMaxPixelSize: side,
     ]
     guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
     let data = NSMutableData()

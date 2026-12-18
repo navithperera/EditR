@@ -507,7 +507,20 @@ One icon set, regular weight by default and filled where the Mac uses `.fill`. N
 - **Linked computers** use the protocol's `mac` device kind; the Mac app and Android app call the PC a "Mac" until their wording changes (section 20).
 - **Firewall**: Windows asks once whether EditR may use the network, and phones can reach the PC only on networks it allows, normally Private ones (section 1).
 - **Per-file 0o600**: replaced by the user profile's ACLs (section 1).
-- **List view** and **Orbit direction** come from the Android app, not the Mac; adding them goes beyond parity (section 11). Windows adds them; the Mac will get them later.
+- **List view** comes from the Android app, not the Mac; adding it goes beyond parity (section 11). Orbit direction reached the Mac in 0.7.0.
+
+## 26a. Mac 0.7.0 to bring to Windows
+
+The Mac added these in 0.7.0; the plan is in `docs/0.7.0-plan.md`. The engine parts are shared and already build on Windows.
+
+- **Crash repair without a log** (engine, shared): bare histories had no reflog, so the Windows repair found nothing to go back to. `git()` now sets `core.logAllRefUpdates=always`, and with no log the repair takes the newest commit no other commit builds on. Windows gets this with the engine; check it on the PC.
+- **History waits for disk space** (engine, shared): under 500 MB free, `sync` holds history back and reports `history_waiting`.
+- **Check Up**: engine `doctor` (shared) plus the app's MCP handshake, AI app and LM Studio rows, Fix buttons and Copy Diagnostics.
+- **Snapshots**: engine `backup create`, `backup list`, `backup restore` (shared); the app's folder choice, daily run and Restore.
+- **Secrets kept out**: engine `secrets check`, the MCP `upsert` refusal and organizer `held_secrets` (shared); the app strips secret lines before the organizer reads an import.
+- **File imports with a connected AI**: the organizer's steps sent to Claude Code, Codex, Antigravity or LM Studio with each step's JSON schema, falling back to the on-device model.
+- **Solo stands in at a plan's limit**, **where EditR looked for AI apps** with Locate…, **LM Studio server off** with Start Server, **disk space before downloads**, **any Holo version**, **cleanup of unused chat files** (engine `chats attachments`, shared).
+- **Phone photos**: `chat.say` takes `photos`, posts carry `attachments`, and `chat.thumbnail` returns a small JPEG for a picture in that chat only.
 
 ## 27. Phases
 

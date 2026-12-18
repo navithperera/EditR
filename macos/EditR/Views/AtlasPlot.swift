@@ -352,6 +352,8 @@ struct AtlasPlot: View {
   @AppStorage("atlasMomentumOn") private var momentumOn = true
   /// How far Orbit carries on after a drag, from 0.1 (light) to 1 (heavy).
   @AppStorage("atlasMomentum") private var momentum = 0.5
+  /// Orbit turns the other way from a drag, like scrolling a page, instead of following it.
+  @AppStorage("atlasOrbitReversed") private var orbitReversed = false
   @GestureState private var drag: CGSize = .zero
   @GestureState private var pinch: CGFloat = 1
   @Environment(\.colorScheme) private var scheme
@@ -361,6 +363,11 @@ struct AtlasPlot: View {
     var points: [CGPoint], depth: [Double], radius: [Double]
   }
   private var orbit: Bool { graph.layout == .orbit }
+  /// A drag as Orbit applies it: reversed when Settings › Atlas says the globe moves the other way.
+  private var turn: @Sendable (CGSize) -> CGSize {
+    let sign: CGFloat = orbit && orbitReversed ? -1 : 1
+    return { CGSize(width: $0.width * sign, height: $0.height * sign) }
+  }
   private var surface: Color { Color(nsColor: .controlBackgroundColor) }
 
   private func camera(_ size: CGSize) -> AtlasCamera {
@@ -419,14 +426,15 @@ struct AtlasPlot: View {
           }
         )
         .simultaneousGesture(
-          DragGesture(minimumDistance: 3).updating($drag) { v, s, _ in s = v.translation }
+          DragGesture(minimumDistance: 3).updating($drag) { [turn] v, s, _ in s = turn(v.translation) }
             // Grabbing a spinning globe stops it, as a hand would.
             .onChanged { _ in coast?.cancel() }
             .onEnded { v in
               tween?.cancel()
-              offset.width += v.translation.width
-              offset.height += v.translation.height
-              if orbit { spin(v.velocity) }
+              let moved = turn(v.translation)
+              offset.width += moved.width
+              offset.height += moved.height
+              if orbit { spin(turn(v.velocity)) }
             }
         )
         .simultaneousGesture(

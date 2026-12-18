@@ -306,6 +306,43 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
     let req = |k: &str| opt(k).with_context(|| format!("Missing {k}"));
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let result = match cmd {
+        // Every attachment a saved chat in any memory folder still names, so the app can delete
+        // copies nothing uses. Folders that can't be read count as using everything: the app
+        // then deletes nothing.
+        "chats attachments" => {
+            let mut hashes = std::collections::BTreeSet::new();
+            let mut complete = true;
+            for vault in &s.config.vaults {
+                let folder = vault.path.join(CHATS);
+                if !vault.path.is_dir() {
+                    complete = false;
+                    continue;
+                }
+                let mut stack = vec![folder];
+                while let Some(dir) = stack.pop() {
+                    let Ok(entries) = fs::read_dir(&dir) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.is_dir() {
+                            stack.push(path);
+                        } else if path.extension().is_some_and(|e| e == "md") {
+                            let Ok(text) = fs::read_to_string(&path) else {
+                                complete = false;
+                                continue;
+                            };
+                            if let Ok((_, posts)) = read(&text) {
+                                for post in posts {
+                                    hashes.extend(post.attachments.into_iter().map(|a| a.sha256));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(json!({"sha256": hashes, "complete": complete}));
+        }
         "chats list" => {
             let mut list: Vec<Value> = files(s)?
                 .iter()

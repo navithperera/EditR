@@ -404,8 +404,29 @@ class AppModel(val app: Application) {
         posts.value = posts.value + (id to (current + new.filter { p -> current.none { it.id == p.id } }))
     }
 
-    suspend fun say(chat: String, text: String, spoken: Boolean = false) {
-        companion.call("chat.say", JSONObject().put("chat", chat).put("text", text).put("spoken", spoken))
+    /** Post a message, with photos as (name, JPEG bytes) already made small enough to send. */
+    suspend fun say(chat: String, text: String, spoken: Boolean = false, photos: List<Pair<String, ByteArray>> = emptyList()) {
+        val params = JSONObject().put("chat", chat).put("text", text).put("spoken", spoken)
+        if (photos.isNotEmpty()) {
+            val list = JSONArray()
+            photos.forEach { (name, bytes) ->
+                list.put(JSONObject().put("name", name).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+            }
+            params.put("photos", list)
+        }
+        companion.call("chat.say", params)
+    }
+
+    /** Pictures' thumbnails by SHA-256, as JPEG bytes, kept while the app runs. */
+    private val thumbnails = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    /** A picture's thumbnail in an open chat, from the computer, once. */
+    suspend fun thumbnail(chat: String, sha256: String): ByteArray {
+        thumbnails[sha256]?.let { return it }
+        val o = companion.call("chat.thumbnail", JSONObject().put("chat", chat).put("sha256", sha256)) as JSONObject
+        val bytes = android.util.Base64.decode(o.optString("jpeg"), android.util.Base64.DEFAULT)
+        thumbnails[sha256] = bytes
+        return bytes
     }
 
     suspend fun newChat(): String {

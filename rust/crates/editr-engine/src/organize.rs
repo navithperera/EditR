@@ -570,6 +570,12 @@ pub fn save_session(
         !lines.is_empty(),
         "Write at least one thing the session established"
     );
+    let kinds = crate::secrets::find(&lines.join("\n"));
+    ensure!(
+        kinds.is_empty(),
+        "The summary holds what looks like {}. EditR doesn't keep secrets where connected AIs can read them; leave it out.",
+        kinds.join(" and ")
+    );
     let facts = lines
         .into_iter()
         .map(|claim| {
@@ -644,9 +650,31 @@ pub fn apply(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
 pub fn apply_for_review(s: &Store, source: &str, facts: Vec<Fact>) -> Result<Value> {
     apply_with(s, source, facts, true)
 }
-fn apply_with(s: &Store, source: &str, facts: Vec<Fact>, review: bool) -> Result<Value> {
+fn apply_with(s: &Store, source: &str, mut facts: Vec<Fact>, review: bool) -> Result<Value> {
     let source = slug(source);
     ensure!(!source.is_empty(), "Name the AI the memories came from");
+    // A password, key or card number is never filed, from an import or an AI.
+    let before = facts.len();
+    facts.retain(|f| !has_secret(f));
+    let held = before - facts.len();
+    let mut result = apply_checked(s, &source, facts, review)?;
+    if held > 0 {
+        result["held_secrets"] = json!(held);
+    }
+    Ok(result)
+}
+/// Whether a fact's claim, or the passage it came from, holds a secret.
+pub fn has_secret(f: &Fact) -> bool {
+    !crate::secrets::find(&f.claim).is_empty()
+        || f.source_item
+            .as_deref()
+            .is_some_and(|t| !crate::secrets::find(t).is_empty())
+        || f.excerpt
+            .as_deref()
+            .is_some_and(|t| !crate::secrets::find(t).is_empty())
+}
+fn apply_checked(s: &Store, source: &str, facts: Vec<Fact>, review: bool) -> Result<Value> {
+    let source = source.to_owned();
     let known = titles(s)?;
     let waiting = pending(s)?;
     let approval = review || s.config.write_mode == "approval";

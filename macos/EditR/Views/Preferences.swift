@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, usage, chats, history, computerUse, models, voice, phones, dreamr
+  case general, editor, folder, changes, search, ais, usage, chats, history, computerUse, models, voice, phones, dreamr, checkUp
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -21,6 +21,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .voice: "Voice"
     case .phones: "Devices"
     case .dreamr: "Dream"
+    case .checkUp: "Check Up"
     }
   }
   var symbol: String {
@@ -39,6 +40,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .voice: "waveform"
     case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
+    case .checkUp: "stethoscope"
     }
   }
 }
@@ -75,7 +77,7 @@ struct Preferences: View {
   var body: some View {
     NavigationSplitView {
       List(selection: Binding(get: { currentPane }, set: { pane = $0.rawValue })) {
-        entries([.general, .editor, .search])
+        entries([.general, .editor, .search, .checkUp])
         Section("Memories") { entries([.folder, .changes, .dreamr]) }
         Section("Connections") { entries([.ais, .usage, .chats, .history, .computerUse, .models, .voice, .phones]) }
       }.navigationSplitViewColumnWidth(190)
@@ -98,6 +100,7 @@ struct Preferences: View {
         case .voice: VoiceSettings()
         case .phones: PhoneSettings(server: brain.companion)
         case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
+        case .checkUp: CheckUpSettings()
         }
       }
       .formStyle(.grouped)
@@ -186,6 +189,49 @@ private struct EditorSettings: View {
   }
 }
 
+/// Snapshots of the memories and their history in a folder on another disk.
+private struct SnapshotsSection: View {
+  @EnvironmentObject var brain: Brain
+  @ObservedObject private var snapshots = Snapshots.shared
+  var body: some View {
+    Section {
+      LabeledContent {
+        Button(snapshots.folder == nil ? "Choose…" : "Change…") { snapshots.choose() }
+      } label: {
+        titled("Keep snapshots in", snapshots.folder.map(CheckUp.tidy) ?? "No folder chosen. Choose one on another disk, such as an external drive.")
+      }
+      Toggle(isOn: $snapshots.daily) {
+        titled("Make a snapshot each day", "While EditR is open and the folder's drive is connected. The newest \(Snapshots.keep) are kept.")
+      }
+      .disabled(snapshots.folder == nil)
+      HStack {
+        Button(snapshots.working ? "Working\u{2026}" : "Make Snapshot Now", systemImage: "externaldrive.badge.plus") {
+          Task { await snapshots.make(brain.engine) }
+        }
+        .disabled(snapshots.folder == nil || snapshots.working || brain.vault == nil)
+        Spacer()
+        Button("Restore from Snapshot\u{2026}") { Task { await snapshots.restore(brain) } }
+          .disabled(snapshots.working)
+      }
+      if !snapshots.issue.isEmpty {
+        Label(snapshots.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).editrFont(.callout)
+      }
+      ForEach(snapshots.entries.prefix(5)) { entry in
+        LabeledContent(entry.date) {
+          Button("Show") { NSWorkspace.shared.selectFile(entry.file, inFileViewerRootedAtPath: "") }.editrButton(.plain)
+        }
+        .editrFont(.caption)
+        .help(entry.size)
+      }
+    } header: {
+      Text("Snapshots")
+    } footer: {
+      Text("A snapshot holds your memory folder and its whole history in one file. History is otherwise kept only on this Mac's disk. Restoring unpacks one into a new folder; nothing you have now is changed.")
+    }
+    .task { await snapshots.load(brain.engine) }
+  }
+}
+
 private struct FolderSettings: View {
   @EnvironmentObject var brain: Brain
   @Binding var notice: String
@@ -225,6 +271,7 @@ private struct FolderSettings: View {
           titled("Move your memories", "Copy them to an empty folder you choose, such as one in iCloud Drive. EditR checks the copy, then uses it. The original stays as a backup.")
         }
       }
+      SnapshotsSection()
       Section {
         TextEditor(text: $ignore).editrMono(.body).frame(height: 110)
         HStack {
@@ -257,6 +304,9 @@ private struct ChangeSettings: View {
         ModePicker(style: .full)
       } header: {
         Text("When an AI wants to change a memory")
+      }
+      Section("Imports") {
+        ImporterPicker(mixr: brain.mixr)
       }
       Section("Safety") {
         Toggle(
@@ -291,6 +341,28 @@ private struct ChangeSettings: View {
           titled("Check for changes made outside EditR", "EditR notices changes to your notes by itself while its window is open.")
         }
       }
+    }
+  }
+}
+
+/// Which AI reads imports and files them: Apple Intelligence, or a connected AI from the
+/// council's members.
+private struct ImporterPicker: View {
+  @ObservedObject var mixr: MixRSession
+  @State private var chosen = ImportReaders.chosen?.id ?? ""
+  private var choices: [MixRMember] { mixr.roster.filter { $0.engine != .apple && $0.copy == nil } }
+  var body: some View {
+    Picker(selection: $chosen) {
+      Text("Apple Intelligence").tag("")
+      ForEach(choices) { Text($0.name + ($0.model.isEmpty ? "" : " · " + $0.model)).tag($0.id) }
+    } label: {
+      titled(
+        "File imports with",
+        "The AI that reads what you import and files each memory. A connected AI sends the import to its own service and counts toward its plan. If it fails, Apple Intelligence takes over.")
+    }
+    .task { await mixr.load() }
+    .onChange(of: chosen) { _, id in
+      ImportReaders.chosen = choices.first { $0.id == id }
     }
   }
 }
@@ -392,6 +464,7 @@ private struct ChatsSettings: View {
   @AppStorage("chatsStartOnAir") private var startsOnAir = false
   @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
   @AppStorage("chatDefaultMode") private var defaultMode = ChatMode.solo.rawValue
+  @AppStorage("soloLimitFallback") private var limitFallback = true
   var body: some View {
     Form {
       Section {
@@ -407,6 +480,11 @@ private struct ChatsSettings: View {
         Text("Switch any chat between Solo, Group and Council at the top of the chat. Its messages stay.")
       }
       SoloLevelsSection()
+      Section {
+        Toggle(isOn: $limitFallback) {
+          titled("Use another stop when an AI is at its limit", "When Solo's AI has used up its plan's 5-hour or weekly limit, the nearest stop with another AI answers instead, and the chat says so. Limits come from Settings › Usage and from the AI's own errors.")
+        }
+      }
       Section {
         Toggle(isOn: $searchesByDefault) {
           titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
@@ -887,6 +965,7 @@ private struct AtlasSettings: View {
   @AppStorage("atlasFolderGuides") private var folderGuides = true
   @AppStorage("atlasMomentumOn") private var momentumOn = true
   @AppStorage("atlasMomentum") private var momentum = 0.5
+  @AppStorage("atlasOrbitReversed") private var orbitReversed = false
   var body: some View {
     Section("Atlas") {
       AtlasLayoutPicker(layout: $layout, title: "Open Atlas in")
@@ -902,6 +981,12 @@ private struct AtlasSettings: View {
       }
     }
     Section {
+      Picker(selection: $orbitReversed) {
+        Text("Follows your finger").tag(false)
+        Text("Moves the other way").tag(true)
+      } label: {
+        titled("Dragging Orbit", orbitReversed ? "Like scrolling a page." : "The globe turns the way you drag, as if you were holding it.")
+      }
       Toggle(isOn: $momentumOn) {
         titled("Keep Orbit spinning after a drag", "Let go mid-drag and the globe carries on turning, slowing to a stop. Grab it or click a memory to stop it.")
       }

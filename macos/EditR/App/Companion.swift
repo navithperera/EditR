@@ -518,17 +518,27 @@ import Security
       return ["chat": chatSummary(item), "posts": .array(posts.map(Self.post))]
     case "chat.say":
       guard device.chat == "post" else { throw Refused("This phone can read chats but not post. Change that on your Mac in Settings › Devices.") }
-      guard let item = chatItem(p["chat"]?.string), let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-        !text.isEmpty
-      else { throw Refused("Write a message first.") }
+      guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+      let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let photos = try Self.photos(p["photos"]?.array ?? [])
+      guard !text.isEmpty || !photos.isEmpty else { throw Refused("Write a message first.") }
       if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
       if item.council.on {
+        guard photos.isEmpty else { throw Refused("The council reads words only. Send photos in Solo or Group.") }
         guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then ask again.") }
         item.council.ask(text)
-      } else if !item.room.say(text, spoken: p["spoken"]?.bool == true) {
-        throw Refused("Couldn't post that message. It may be too long.")
+      } else if !item.room.say(text, files: photos, spoken: p["spoken"]?.bool == true) {
+        throw Refused("Couldn't post that message. It may be too long, or the chat has too many files.")
       }
       return ["posted": true]
+    case "chat.thumbnail":
+      // Only a picture in this chat: a phone can't fetch other files by their hash.
+      guard device.chat != "off" else { throw Refused("Chats are off for this phone.") }
+      guard let item = chatItem(p["chat"]?.string), let hash = p["sha256"]?.string,
+        let picture = item.room.posts.lazy.flatMap(\.files).first(where: { $0.sha256 == hash && $0.kind == .picture })
+      else { throw Refused("That picture isn't in this chat.") }
+      guard let data = ChatFiles.picture(picture, side: Self.thumbnailSide) else { throw Refused("That picture isn't on your Mac any more.") }
+      return ["sha256": .string(hash), "jpeg": .string(data.base64EncodedString())]
     case "chat.new":
       guard device.chat == "post" else { throw Refused("This phone can't start chats.") }
       let item = brain.chat.open()
@@ -873,7 +883,31 @@ import Security
       "id": JSON(p.id), "sender": .string(p.sender), "message": .string(p.message), "date": JSON(p.date), "kind": .string(p.kind.rawValue),
     ]
     if p.isSpoken { post["spoken"] = true }
+    // What each file is; a phone asks for a picture's thumbnail with chat.thumbnail.
+    if !p.files.isEmpty {
+      post["attachments"] = .array(p.files.map {
+        ["name": .string($0.name), "kind": .string($0.kind.rawValue), "size": JSON($0.size), "sha256": .string($0.sha256)]
+      })
+    }
     return .object(post)
+  }
+  /// The long side of a picture's thumbnail on a phone, in pixels.
+  static let thumbnailSide = 480
+  /// A phone sends at most this many photos with one message.
+  static let photosPerMessage = 4
+  /// Photos a phone sent with a message: base64 pictures, kept like any chat file. Anything
+  /// that isn't a picture is refused.
+  static func photos(_ list: [JSON]) throws -> [ChatAttachment] {
+    guard list.count <= photosPerMessage else { throw Refused("Send at most \(photosPerMessage) photos with one message.") }
+    return try list.enumerated().map { index, photo in
+      guard let encoded = photo["data"]?.string, let data = Data(base64Encoded: encoded) else {
+        throw Refused("A photo didn't arrive whole. Try sending it again.")
+      }
+      let name = photo["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let attachment = try ChatFiles.add(data, name: name.isEmpty ? "Photo \(index + 1).jpg" : name)
+      guard attachment.kind == .picture else { throw Refused("\(attachment.name) isn't a picture. Phones can send photos only.") }
+      return attachment
+    }
   }
   private func requests(for device: Device) -> JSON {
     guard device.requests != "off" else { return [] }

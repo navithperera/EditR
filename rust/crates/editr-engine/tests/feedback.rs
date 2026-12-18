@@ -1256,3 +1256,22 @@ fn notes_stay_readable_on_windows_and_the_mac() {
     );
     assert!(v.read("knowledge/new.md").contains("# New"));
 }
+
+/// The app deletes attachment copies no saved chat names: the engine lists the ones still named.
+#[test]
+fn saved_chats_list_the_attachments_they_still_use() {
+    let _v = Vault::open("", "direct");
+    let hash = "a".repeat(64);
+    let posts = json!([
+        {"id": 1, "sender": "You", "kind": "owner", "date": "2026-12-19T03:00:00Z", "message": "Here's the plan.",
+         "attachments": [{"name": "plan.png", "kind": "picture", "size": 10, "sha256": hash}]},
+    ]);
+    let saved = call(
+        "chats save",
+        json!({"content": json!({"title": "Plan", "posts": posts}).to_string()}),
+    );
+    let used = call("chats attachments", json!({}));
+    assert_eq!(used, json!({"sha256": [hash], "complete": true}));
+    call("chats delete", json!({"id": saved["id"]}));
+    assert_eq!(call("chats attachments", json!({}))["sha256"], json!([]));
+}

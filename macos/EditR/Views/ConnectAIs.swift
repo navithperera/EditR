@@ -39,6 +39,15 @@ import SwiftUI
       case .antigravity: "Start a new Antigravity conversation to use it."
       }
     }
+    /// The command-line tool EditR looks for, when the app has one.
+    var command: AICommand.Kind? {
+      switch self {
+      case .claude: .claude
+      case .codex: .codex
+      case .antigravity: .gemini
+      case .claudeDesktop: nil
+      }
+    }
     /// Its key in Settings › Connected AIs › Permission requests, when it has hooks.
     var hookKey: String? {
       switch self {
@@ -69,6 +78,7 @@ import SwiftUI
   private var claudeCLI: URL?
 
   func state(_ app: App) -> State? { states[app.rawValue] }
+  func note(_ app: App, _ text: String, failed: Bool) { notes[app] = (text, failed) }
   /// Connected to an older copy of EditR, as after EditR moves.
   func stale(_ app: App) -> Bool { state(app).map { $0.connected && !$0.current } ?? false }
   func connected(_ app: App) -> Bool { state(app)?.current ?? false }
@@ -178,6 +188,19 @@ struct AIConnectionRow: View {
           .help("Add EditR to \(app.name)'s settings. A copy of the file as it was is kept beside it.")
         }
       }
+      if !present, connections.loaded, let kind = app.command {
+        // Say where EditR looked, so an app installed somewhere unusual can be pointed to.
+        HStack(alignment: .firstTextBaseline) {
+          Text("Looked in \(AICommand.looked(kind)).")
+            .editrFont(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+          Spacer()
+          Button("Locate\u{2026}") { locate(kind) }
+            .editrButton(.plain)
+            .help("Choose where \(kind.command) is on this Mac")
+        }
+      }
       if let note = connections.notes[app] {
         Text(note.text).editrFont(.caption)
           .foregroundStyle(note.failed ? Color.red : Color.secondary)
@@ -197,6 +220,22 @@ struct AIConnectionRow: View {
     }
     .padding(.vertical, 2)
     .accessibilityElement(children: .contain)
+  }
+
+  /// Choose the app's command by hand, then look again.
+  private func locate(_ kind: AICommand.Kind) {
+    let panel = NSOpenPanel()
+    panel.message = "Choose \(kind.command), \(app.name)'s command-line tool."
+    panel.canChooseDirectories = false
+    panel.showsHiddenFiles = true
+    panel.treatsFilePackagesAsDirectories = true
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard FileManager.default.isExecutableFile(atPath: url.path) else {
+      connections.note(app, "\(url.lastPathComponent) isn't a program EditR can run.", failed: true)
+      return
+    }
+    AICommand.locate(kind, at: url.path)
+    Task { await connections.refresh(brain.engine) }
   }
 
   private func status(_ state: AIConnections.State?, present: Bool) -> String {

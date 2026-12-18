@@ -188,6 +188,7 @@ enum Sheet: String, Identifiable {
     let revisions: [Revision]
     let dumps: [InboxDump]?
   }
+  private var cleanedFiles = false
   func refresh() async {
     refreshID += 1
     let id = refreshID
@@ -197,6 +198,14 @@ enum Sheet: String, Identifiable {
         as: Dashboard.self)
       let c = snapshot.config
       guard id == refreshID else { return }
+      if c.active_vault_id != nil {
+        Task { await Snapshots.shared.runIfDue(engine) }
+        // Once a launch: delete chat files' copies nothing uses any more.
+        if !cleanedFiles {
+          cleanedFiles = true
+          Task { await ChatFiles.cleanUp(self) }
+        }
+      }
       if config?.active_vault_id != c.active_vault_id {
         // Listing reorganizations also deletes backups older than a day.
         if c.active_vault_id != nil { Task { await reorganize.loadBackups(self) } }
@@ -352,7 +361,7 @@ enum Sheet: String, Identifiable {
   private var organizer: MemoryOrganizerService {
     var scoped = engine
     scoped.vaultID = vault?.id
-    return MemoryOrganizerService(engine: scoped)
+    return MemoryOrganizerService(engine: scoped, reader: ImportReaders.reader)
   }
   /// File a memory export with Apple Intelligence. `source` names the AI; nil detects it.
   func organize(

@@ -68,6 +68,40 @@ import Foundation
 
   private static func key(_ kind: AICommand.Kind) -> String { "usageLimits." + kind.rawValue }
 
+  // MARK: At the limit
+
+  /// When an AI's plan limit, if it's used up, resets: the later of its 5-hour and weekly
+  /// windows that are full and haven't reset yet. Nil when it has room, or EditR doesn't know.
+  func blocked(_ kind: AICommand.Kind, at now: Date = .now) -> Date? {
+    guard let reading = readings[kind] else { return nil }
+    return Self.blocked(reading, at: now)
+  }
+  nonisolated static func blocked(_ reading: Reading, at now: Date = .now) -> Date? {
+    let full = [reading.fiveHour, reading.weekly].compactMap { $0 }.filter { window in
+      guard window.used >= 0.99 else { return false }
+      // A window without a reset time counts only while the reading is recent.
+      if let resets = window.resets { return resets > now }
+      return now.timeIntervalSince(reading.seen) < 5 * 3600
+    }
+    guard !full.isEmpty else { return nil }
+    return full.compactMap(\.resets).max() ?? reading.seen.addingTimeInterval(5 * 3600)
+  }
+  /// Note that an AI said it's at its limit, so the next message goes elsewhere until it resets.
+  func markBlocked(_ kind: AICommand.Kind, until: Date? = nil, now: Date = .now) {
+    var reading = readings[kind] ?? Reading(seen: now)
+    reading.fiveHour = Window(used: 1, resets: until ?? now.addingTimeInterval(3600))
+    reading.seen = now
+    record(reading, for: kind)
+  }
+  /// Whether an AI app's error says it's out of its plan's usage.
+  nonisolated static func isLimitError(_ text: String) -> Bool {
+    let lower = text.lowercased()
+    return ["usage limit", "rate limit", "limit reached", "hit your limit", "reached your limit", "quota", "too many requests", "429"]
+      .contains { lower.contains($0) }
+  }
+  /// Whether Solo moves to another stop when its AI is at its limit (Settings › Chats).
+  static var fallsBack: Bool { UserDefaults.standard.object(forKey: "soloLimitFallback") as? Bool ?? true }
+
   /// The plan chosen in Settings, or else the one the AI reported.
   func plan(_ kind: AICommand.Kind) -> Plan {
     let chosen = Plan(rawValue: defaults.string(forKey: "usagePlan." + kind.rawValue) ?? "") ?? .unknown

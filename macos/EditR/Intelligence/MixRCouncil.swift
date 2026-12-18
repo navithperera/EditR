@@ -270,12 +270,19 @@ struct MixRReview: Equatable, Sendable {
     }
     // The lead writes the one answer, using the draft and the last feedback.
     var answer = draft
+    var failure: String?
     if let seat = seats.indices.contains(lead) ? seats[lead] : seats.first {
-      if let final = try? await ask(seat, finalPrompt(question, context, draft, feedback)) {
-        answer = final.trimmingCharacters(in: .whitespacesAndNewlines)
+      do {
+        answer = try await ask(seat, finalPrompt(question, context, draft, feedback)).trimmingCharacters(in: .whitespacesAndNewlines)
+      } catch {
+        failure = error.localizedDescription
       }
     }
-    if answer.isEmpty { answer = "The council couldn't produce an answer. Check that its members are signed in." }
+    if answer.isEmpty {
+      // The lead's own error says what went wrong, such as which AI isn't signed in.
+      answer = failure.map { "The council couldn't produce an answer. \($0)" }
+        ?? "The council couldn't produce an answer. Check that its members are signed in."
+    }
     return MixROutcome(answer: answer, events: events, rounds: round, leaders: leaders, tokens: tokens, stoppedBy: stoppedBy)
   }
 

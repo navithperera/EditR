@@ -65,7 +65,13 @@ enum UsRDriver {
     /// Its model among those in LM Studio: the chosen one, else the recommended one.
     func pick(from models: [String]) -> String? {
       if let chosen, models.contains(chosen) { return chosen }
-      return models.first(where: matches)
+      // The newest Holo for the slot; on a tie, the closest to the recommended size.
+      let target: Double = self == .holo ? 0.8 : 4
+      return models.filter(matches).max {
+        let (a, b) = (Self.holoVersion($0), Self.holoVersion($1))
+        if a != b { return a < b }
+        return abs((Self.holoSize($0) ?? 0) - target) > abs((Self.holoSize($1) ?? 0) - target)
+      }
     }
 
     // MARK: Whether the model reasons
@@ -102,15 +108,26 @@ enum UsRDriver {
       case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding small icons and crowded screens more reliably, in about ten seconds. Holo 3.1 4B is recommended; any vision model that answers in 0–1000 coordinates works."
       }
     }
-    /// Whether an LM Studio model is this one. The size must stand alone: "holo-3.1-0.8b-4bit"
-    /// is 0.8B, though "-4bit" holds "4b".
+    /// Whether an LM Studio model is this one: any Holo version, by size. Fast takes the small
+    /// ones (under 2B, such as Holo 3.1 0.8B) and Medium the mid-sized (2B to 10B, such as Holo
+    /// 3.1 4B or Holo 1.5 3B and 7B). The size must stand alone: "holo-3.1-0.8b-4bit" is 0.8B,
+    /// though "-4bit" holds "4b".
     func matches(_ model: String) -> Bool {
-      let id = model.lowercased()
-      guard id.contains("holo-3") || id.contains("holo3") else { return false }
+      guard let size = Self.holoSize(model) else { return false }
       switch self {
-      case .holo: return id.contains(/(?:^|[^\d.])0\.8b(?:$|[^a-z\d])/)
-      case .medium: return id.contains(/(?:^|[^\d.])4b(?:$|[^a-z\d])/)
+      case .holo: return size < 2
+      case .medium: return size >= 2 && size <= 10
       }
+    }
+    /// A Holo model's size in billions of parameters, or nil for any other model.
+    static func holoSize(_ model: String) -> Double? {
+      let id = model.lowercased()
+      guard id.contains(/holo[-_ ]?\d/) else { return nil }
+      return id.firstMatch(of: /(?:^|[^\d.])(\d+(?:\.\d+)?)b(?:$|[^a-z\d])/).flatMap { Double($0.1) }
+    }
+    /// A Holo model's version, such as 3.1 or 1.5, so the newest is preferred.
+    static func holoVersion(_ model: String) -> Double {
+      model.lowercased().firstMatch(of: /holo[-_ ]?(\d+(?:\.\d+)?)/).flatMap { Double($0.1) } ?? 0
     }
     /// Whether `model`, the one LM Studio has for this slot, is told each step rather than
     /// planning. A Holo model always is: with reasoning carried over from Mage's slot but Mage

@@ -1,3 +1,4 @@
+import FoundationModels
 @preconcurrency import AVFoundation
 import Foundation
 import Combine
@@ -32,6 +33,12 @@ import SwiftUI
       .init(address: "100.101.1.2", tailscale: true), .init(address: "10.8.0.2", tailscale: false),
       .init(address: "100.200.1.1", tailscale: false),
     ])
+    // AI apps' errors say what the app said, and to sign in only when that's the problem.
+    precondition(AICommand.failure("claude", output: #"{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth session expired."}"#, errors: "")
+      == "claude isn't signed in (Failed to authenticate: OAuth session expired). Sign in to it again in Terminal, then try again.")
+    precondition(AICommand.failure("codex", output: "", errors: "warning\nerror: the model is overloaded.\n")
+      == "codex stopped with an error: error: the model is overloaded.")
+    precondition(AICommand.failure("agy", output: "", errors: "") == "agy stopped with an error. Is it signed in?")
     typealias Organizer = MemoryOrganizerService
     precondition(Organizer.sentences("Captained Team 7 in March. We built a model and placed second.") == 2)
     precondition(Organizer.sentences("Uses Vim. Yes.") == 0)
@@ -766,6 +773,54 @@ import SwiftUI
     precondition(LocalModels.trashable("nobody-here/NoSuchModel-\(UUID().uuidString)") == nil)
     let onDisk = ["holo-3.1-4b", "holo-3.1-0.8b", "qwen/qwen3.5-9b"]
     precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b" && UsRDriver.Local.medium.pick(from: onDisk) == "holo-3.1-4b")
+    // Chat files' copies that no chat names go once they are a day old.
+    do {
+      let shelf = FileManager.default.temporaryDirectory.appendingPathComponent("chatfiles-" + UUID().uuidString)
+      try FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: shelf) }
+      let (kept, unused, fresh) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64), String(repeating: "c", count: 64))
+      let old = Date().addingTimeInterval(-3 * 86_400)
+      for (hash, date) in [(kept, old), (unused, old), (fresh, Date())] {
+        let file = shelf.appendingPathComponent(hash + ".png")
+        try Data([1]).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+      }
+      try Data([1]).write(to: shelf.appendingPathComponent("notes.txt"))
+      precondition(ChatFiles.cleanUp(keeping: [kept], in: shelf) == 1)
+      let left = Set(try FileManager.default.contentsOfDirectory(atPath: shelf.path))
+      precondition(left == [kept + ".png", fresh + ".png", "notes.txt"])
+    }
+    // A connected AI filing imports: its JSON is found inside Markdown and read into the step's type.
+    let fenced = "Here it is:\n```json\n{\"name\": \"Sourdough\"}\n```"
+    precondition(MemoryOrganizerService.jsonObject(in: fenced) == "{\"name\": \"Sourdough\"}")
+    let named = try ShortName(GeneratedContent(json: MemoryOrganizerService.jsonObject(in: fenced)))
+    precondition(named.name == "Sourdough")
+    let factsSchema = String(decoding: try JSONEncoder().encode(ExtractedFacts.generationSchema), as: UTF8.self)
+    precondition(factsSchema.contains("\"facts\""))
+    // Solo stands in for an AI at its limit: full windows that haven't reset, and limit errors.
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+    let full = UsageLimits.Reading(fiveHour: .init(used: 1, resets: now.addingTimeInterval(600)), weekly: .init(used: 0.4, resets: nil), seen: now)
+    precondition(UsageLimits.blocked(full, at: now) == now.addingTimeInterval(600))
+    precondition(UsageLimits.blocked(full, at: now.addingTimeInterval(601)) == nil)
+    precondition(UsageLimits.blocked(.init(fiveHour: .init(used: 0.5, resets: nil), seen: now), at: now) == nil)
+    precondition(UsageLimits.isLimitError("Claude AI usage limit reached|1766000000") && UsageLimits.isLimitError("You've hit your limit")
+      && !UsageLimits.isLimitError("the model is overloaded"))
+    // Copy Diagnostics never names the memory folder, and shows the home folder as ~.
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    precondition(CheckUp.redact("index at \(home)/Notes/Priya Rao/x failed; app at \(home)/.local/bin/claude", vault: "\(home)/Notes/Priya Rao")
+      == "index at <memory folder>/x failed; app at ~/.local/bin/claude")
+    // Other Holo versions fill the slots by size, and the newest wins.
+    precondition(UsRDriver.Local.medium.matches("Hcompany/Holo1.5-7B") && UsRDriver.Local.medium.matches("holo1.5-3b-mlx-4bit")
+      && !UsRDriver.Local.holo.matches("holo1.5-3b") && UsRDriver.Local.of("holo-2-30b-a3b") == nil && UsRDriver.Local.of("hologram-1b") == nil)
+    precondition(UsRDriver.Local.medium.pick(from: ["holo1.5-7b", "holo-3.1-4b-4bit", "holo1.5-3b"]) == "holo-3.1-4b-4bit")
+    precondition(UsRDriver.Local.medium.pick(from: ["holo1.5-7b", "holo1.5-3b"]) == "holo1.5-3b")
+    // Downloads check the disk first, and LM Studio says why its models are missing.
+    precondition(DiskSpace.bytes("645 MB") == 645_000_000 && DiskSpace.bytes("3.0 GB") == 3_000_000_000)
+    precondition(DiskSpace.shortfall("Holo", bytes: 3_000_000_000, free: 1_000_000_000)?.hasPrefix("Holo needs 3 GB") == true)
+    precondition(DiskSpace.shortfall("Holo", bytes: 1_000_000_000, free: 100_000_000_000) == nil)
+    precondition(LocalModels.status(running: false, installed: true, appOpen: true) == .serverOff
+      && LocalModels.status(running: false, installed: true, appOpen: false) == .closed
+      && LocalModels.status(running: false, installed: false, appOpen: false) == .notInstalled)
     precondition(UsRDriver.Local.medium.pick(from: ["qwen/qwen3.5-9b"]) == nil)
     UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
     precondition(UsRDriver.Local.holo.pick(from: onDisk) == "qwen/qwen3.5-9b")

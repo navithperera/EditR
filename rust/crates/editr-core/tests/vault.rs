@@ -120,6 +120,39 @@ fn history_deletion_recovery_and_conflicts() {
     assert_eq!(s.raw(p).unwrap().as_deref(), Some("merged"));
 }
 #[test]
+fn history_waits_for_disk_space_and_catches_up() {
+    let (_t, mut s) = setup();
+    let count = |s: &Store| {
+        String::from_utf8(s.git(&["rev-list", "--count", "HEAD"]).unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    let before = count(&s);
+    // Too little room for history: the memory is still saved and found, but history waits.
+    s.history_reserve = u64::MAX;
+    let note = s.root().unwrap().join("knowledge/tide.md");
+    fs::write(&note, "# Tide\nSpring tides follow the full moon\n").unwrap();
+    let result = s.sync("external: tide").unwrap();
+    assert!(result["history_waiting"].as_u64().unwrap() > 0);
+    assert_eq!(count(&s), before);
+    assert_eq!(
+        s.search("spring tides", None, 10).unwrap()[0]["path"],
+        "knowledge/tide.md"
+    );
+    // Once there's room, the waiting change goes into history with no new edit.
+    s.history_reserve = 0;
+    let result = s.sync("sync").unwrap();
+    assert!(result.get("history_waiting").is_none());
+    assert_ne!(count(&s), before);
+    assert!(
+        !s.git(&["ls-files", "--", "knowledge/tide.md"])
+            .unwrap()
+            .stdout
+            .is_empty()
+    );
+}
+#[test]
 fn move_preserves_association_and_verifies_private_files() {
     let (t, mut s) = setup();
     let id = s.vault().unwrap().id;

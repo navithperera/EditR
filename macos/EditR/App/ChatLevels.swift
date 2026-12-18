@@ -121,6 +121,13 @@ enum ChatMode: String, CaseIterable, Identifiable, Sendable {
     let target = MixRMember(engine)
     return stops.firstIndex { $0.engine == target.engine && $0.model == target.model && $0.effort == target.effort }
   }
+  /// The stop to use instead of `level` when its AI is at its plan's limit: the nearest stop
+  /// above it whose AI has room, else the nearest below. Nil when every stop is blocked.
+  func stand(in level: Int, blocked: (MixRMember.Engine) -> Bool) -> Int? {
+    let level = clamped(level)
+    let order = Array(stops.indices.dropFirst(level + 1)) + stops.indices.prefix(level).reversed()
+    return order.first { !blocked(stops[$0].engine) && stops[$0].engine != stops[level].engine }
+  }
   /// A stop's name, such as "Claude Opus", and its effort, such as "high", for the slider.
   func name(at level: Int) -> String { stops[clamped(level)].name }
   func effort(at level: Int) -> String { stops[clamped(level)].effort }

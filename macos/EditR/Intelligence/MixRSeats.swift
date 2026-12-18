@@ -4,7 +4,18 @@ import SwiftUI
 
 /// A council member as the owner sets it up: which AI, model and effort, and whether it takes part.
 struct MixRMember: Codable, Identifiable, Equatable, Sendable {
-  enum Engine: String, Codable, Sendable { case claude, codex, gemini, apple, lmStudio }
+  enum Engine: String, Codable, Sendable {
+    case claude, codex, gemini, apple, lmStudio
+    /// The AI app it runs, which has a plan's limits; nil for models on this Mac.
+    var command: AICommand.Kind? {
+      switch self {
+      case .claude: .claude
+      case .codex: .codex
+      case .gemini: .gemini
+      case .apple, .lmStudio: nil
+      }
+    }
+  }
   var engine: Engine
   /// Empty means the AI's own default.
   var model = ""
