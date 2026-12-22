@@ -44,7 +44,7 @@ async fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--help"] || args == ["-h"] {
         println!(
-            "EditR — Markdown vault engine\nUsage: editr-engine <command> [options] --json\nCommands: atlas links|create|link, dashboard, config get|set, vault init|open|list|switch|move|move-memories, notes list|read|write|rename|delete, proposals list|diff|approve|reject, conflicts list|resolve, timeline list|show|preview|revert, briefing export, search, sync, upsert, audit, provenance, migrate, reorganize list|apply|revert|discard, mcp\nUse --path for a note, --id for a proposal, --content-stdin for Markdown, --key and --value for settings."
+            "EditR — Markdown vault engine\nUsage: editr-engine <command> [options] --json\nCommands: writer context, code create|changes|review|publish|remove, plugins review|install|list|enable|disable|remove, jobs plan, projects index, route, chats handoff|usage|pin, questions parse, skills list|prepare, atlas links|create|link, dashboard, config get|set, vault init|open|list|switch|move|move-memories, notes list|read|write|rename|delete, proposals list|diff|approve|reject, conflicts list|resolve, timeline list|show|preview|revert, briefing export, search, sync, upsert, audit, provenance, migrate, reorganize list|apply|revert|discard, mcp\nUse --path for a note, --id for a proposal, --content-stdin for Markdown, --key and --value for settings."
         );
         return;
     }

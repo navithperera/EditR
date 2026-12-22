@@ -77,6 +77,14 @@ impl Access {
         }
         Ok(access)
     }
+    /// A desktop draft may use only the lowest level shared by all chats.
+    /// No client registration or settings write is needed for a preview.
+    pub fn writer(s: &Store) -> Result<Self> {
+        let mut access = Self::owner();
+        access.level = 0;
+        access.survey(s)?;
+        Ok(access)
+    }
     pub fn restricted(&self) -> bool {
         self.level < 2
     }

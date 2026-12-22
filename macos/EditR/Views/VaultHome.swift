@@ -10,12 +10,14 @@ struct VaultHome: View {
   @State private var selected: String?
   @State private var filter = ""
   @State private var inspector = true
+  @State private var columns: NavigationSplitViewVisibility = .automatic
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var confirmApproveAll = false
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
   /// Whether a chat shows its AIs beside it; shared with ChatDetail.
   @AppStorage("chatShowsAIs") private var chatShowsAIs = true
   @Environment(\.openSettings) private var openSettings
+  @Environment(\.openWindow) private var openWindow
   /// True when the detail pane shows a note, which is the only place the details panel exists.
   private var editingNote: Bool {
     ![.chat, .atlas, .review, .conflicts, .timeline].contains(brain.area)
@@ -34,7 +36,9 @@ struct VaultHome: View {
   var body: some View {
     Group {
       if let vault = brain.vault {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(
+          get: { brain.focusMode ? .detailOnly : columns },
+          set: { if !brain.focusMode { columns = $0 } })) {
           // One sidebar: the folder at the top, the list for where you are, and the status and
           // Settings at the bottom. Home, Atlas and Chat are switched in the toolbar.
           VStack(alignment: .leading, spacing: 0) {
@@ -104,7 +108,7 @@ struct VaultHome: View {
         } detail: {
           Group {
           if brain.area == .chat {
-            ChatDetail(chat: brain.chat)
+            ChatDetail(chat: brain.chat, focusMode: brain.focusMode)
           } else if brain.area == .atlas {
             MemoryAtlas().id(vault.id)
           } else if brain.area == .review,
@@ -215,16 +219,18 @@ struct VaultHome: View {
     }
     .onAppear {
       if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+      QuickAccess.shared.mainWindow = openWindow
       brain.visible(true)
       Task { await brain.refresh() }
     }
+    .toolbarVisibility(brain.focusMode ? .hidden : .automatic, for: .windowToolbar)
     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     .background(theme.isNative ? Color.clear : theme.canvas)
     .background(TitlebarCentre(
       content: PlaceSwitch(selection: brain.area.place, choose: go)
         .environment(\.colorScheme, theme.dark ? .dark : .light),
       key: SwitchKey(place: brain.area.place, dark: theme.dark),
-      shown: brain.vault != nil))
+      shown: brain.vault != nil && !brain.focusMode))
     .disabled(brain.changingVault)
     .onDisappear { brain.visible(false) }
     .sheet(item: $brain.sheet) { sheet in

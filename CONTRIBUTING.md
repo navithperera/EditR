@@ -88,6 +88,7 @@ npm run tauri dev
 | Android unit tests and debug APK | `make android` |
 | Install the Android app on a phone connected by USB | `make android-install` |
 | Phone connection end to end, without a phone (quit EditR first) | `scripts/companion-e2e.sh` |
+| Copy of the Release app with its own preferences, for trying it with sample data | `scripts/fixture-app.sh <empty folder>`, then open it with `EDITR_SUPPORT_DIR` set to a temporary folder |
 | Linked Macs and AIs reading both, with one Mac (quit EditR first) | `scripts/mac-link-e2e.sh` |
 | Redraw the Mac and Android icons from the logo's shapes | `swift scripts/make-icons.swift` |
 

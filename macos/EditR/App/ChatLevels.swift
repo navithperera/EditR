@@ -4,10 +4,13 @@ import SwiftUI
 /// How a chat answers. Solo: one AI, chosen with the effort slider, as in Claude Code. Group:
 /// every AI EditR runs answers in turn. Council: they work it out together and answer as one (MixR).
 enum ChatMode: String, CaseIterable, Identifiable, Sendable {
-  case solo, group, council
+  case solo, group, council, code
+  static var ordinary: [ChatMode] { [.solo, .group, .council] }
+  static func visible(code: Bool) -> [ChatMode] { code ? ordinary + [.code] : ordinary }
   var id: Self { self }
   var title: String {
     switch self {
+    case .code: "Code"
     case .solo: "Solo"
     case .group: "Group"
     case .council: "Council"
@@ -15,6 +18,7 @@ enum ChatMode: String, CaseIterable, Identifiable, Sendable {
   }
   var symbol: String {
     switch self {
+    case .code: "chevron.left.forwardslash.chevron.right"
     case .solo: "bubble.left"
     case .group: "bubble.left.and.bubble.right"
     case .council: "circle.hexagongrid"
@@ -22,6 +26,7 @@ enum ChatMode: String, CaseIterable, Identifiable, Sendable {
   }
   var summary: String {
     switch self {
+    case .code: "Work on a separate branch in a folder you choose."
     case .solo: "One AI answers. The effort slider picks which model."
     case .group: "Each AI answers in turn. Use @Name to ask one."
     case .council: "The AIs work it out together and answer as one (MixR)."
@@ -29,7 +34,8 @@ enum ChatMode: String, CaseIterable, Identifiable, Sendable {
   }
   /// The mode new chats start in, from Settings › Chats. Solo unless changed.
   static var forNewChats: ChatMode {
-    UserDefaults.standard.string(forKey: "chatDefaultMode").flatMap(ChatMode.init(rawValue:)) ?? .solo
+    let choice = UserDefaults.standard.string(forKey: "chatDefaultMode").flatMap(ChatMode.init(rawValue:)) ?? .solo
+    return choice == .code ? .solo : choice
   }
 }
 

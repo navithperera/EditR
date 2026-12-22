@@ -208,6 +208,9 @@ import SwiftUI
   }
 
   static func main() {
+    precondition(ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] == ProcessInfo.processInfo.environment["EDITR_HOOKS_HOME"])
+    precondition(ChatFolders.resolved(FileManager.default.homeDirectoryForCurrentUser)
+      == ChatFolders.resolved(URL(fileURLWithPath: ProcessInfo.processInfo.environment["EDITR_HOOKS_HOME"]!)))
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if CommandLine.arguments.contains("--gallery") { try! gallery() }
@@ -263,5 +266,52 @@ import SwiftUI
     text.undoManager?.redo()
     precondition(text.string == draft)
     print("Passed 48 style switches, editor identity, draft, focus, selection, scroll, frame, task and undo/redo")
+
+    let card = QuestionCard(questions: [.init(title: "Which audience?", multiple: true, options: [
+      .init(label: "Team", detail: "Use internal terms", recommended: true),
+      .init(label: "Public", detail: "Explain technical terms", recommended: false)
+    ])])
+    let controls = NSHostingView(rootView: VStack {
+      QuestionForm(card: card) { _ in preconditionFailure("Unexpected answer") }
+      ChatPicker(rows: [.init(title: "/meeting", detail: "Write a summary")], selection: 0,
+        pick: { _ in preconditionFailure("Unexpected selection") }, edit: { _ in }, empty: "", commands: true)
+    }.padding().editrCanvas().modifier(WindowTheme()))
+    window.contentView = controls
+    func names(_ object: Any, depth: Int = 0) -> [String] {
+      guard depth < 20, let element = object as? NSAccessibilityProtocol else { return [] }
+      let children = element.accessibilityChildren() ?? []
+      return [element.accessibilityLabel() ?? "", element.accessibilityTitle() ?? ""]
+        + children.flatMap { names($0, depth: depth + 1) }
+    }
+    let inspectLabels = AXIsProcessTrusted()
+    for style in EditRStyle.allCases {
+      defaults.set(style.rawValue, forKey: "style")
+      for dark in [false, true] {
+        defaults.set(dark ? "Midnight" : "Daylight", forKey: "appearance")
+        window.setContentSize(.init(width: dark ? 460 : 720, height: 560))
+        settle(0.3)
+        controls.layoutSubtreeIfNeeded()
+        precondition(controls.fittingSize.height <= controls.bounds.height)
+        let bitmap = controls.bitmapImageRepForCachingDisplay(in: controls.bounds)!
+        controls.cacheDisplay(in: controls.bounds, to: bitmap)
+        precondition(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
+        if CommandLine.arguments.contains("--controls") {
+          let file = "build/design/controls-\(style.rawValue)-\(dark ? "dark" : "light").png"
+          try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+        }
+        guard inspectLabels else { continue }
+        let labels = names(controls).joined(separator: " ")
+        for name in ["Team", "Public", "Other", "Skip", "Send answer", "/meeting", "New Snippet"] {
+          precondition(labels.contains(name), "Missing accessible control \(name) in \(style) \(labels)")
+        }
+      }
+    }
+    print("Rendered the question form and picker in eight style and appearance combinations")
+    if inspectLabels {
+      print("Passed question and picker accessibility labels in eight style and appearance combinations")
+    } else {
+      print("Blocked: Accessibility permission unavailable for the label checks.")
+      if CommandLine.arguments.contains("--require-accessibility") { exit(2) }
+    }
   }
 }

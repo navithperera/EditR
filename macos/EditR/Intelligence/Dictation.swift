@@ -189,6 +189,12 @@ enum SpeechPermission {
     }
   }
 
+  func finalWords() async -> String {
+    await Task.yield()
+    let final = await pieces.finalText()
+    return (final ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   // MARK: Ending
 
   func stop() {

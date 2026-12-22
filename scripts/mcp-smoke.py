@@ -40,7 +40,9 @@ def run(binary, directory):
                  clientInfo=dict(name="EditR verification", version="1")), 1)
             send("notifications/initialized", {})
             names = {t["name"] for t in send("tools/list", {}, 2)["tools"]}
-            assert len(names) == 15 and {"wavr_read","wavr_post","wavr_listen","wavr_file"} <= names
+            assert len(names) == 16 and {"wavr_start_chat","wavr_read","wavr_post","wavr_listen","wavr_file"} <= names
+            blocked = send("tools/call", dict(name="wavr_start_chat", arguments={"room":"invalid","sender":"test","title":"Test","request_id":"bad"}), 61)
+            assert blocked["isError"]
             unavailable = send("tools/call", dict(name="wavr_read", arguments={"room": "invalid"}), 6)
             assert unavailable.get("isError")
             overview = tool("get_brain_overview")
@@ -51,6 +53,13 @@ def run(binary, directory):
             denied = send("tools/call", dict(name="read_note", arguments={"path": "ARCHITECTURE.md"}), 4)
             assert denied.get("isError") and "Implementation-only" not in str(denied)
             assert tool("search_memory", query="Implementation") == []
+            assert "chats_search" not in names and "search_chats" not in names
+            private = dict(title="Hidden chat", posts=[dict(id=1, sender="You", kind="owner",
+                date="2026-11-26T03:00:00Z", message="privatechatfixture")])
+            subprocess.run([binary, "chats", "save", "--content-stdin", "--json"], check=True,
+                           input=json.dumps(private), env=env, text=True, capture_output=True)
+            assert cli("chats", "search", "--query", "privatechatfixture")[0]["post"] == 1
+            assert tool("search_memory", query="privatechatfixture") == []
             proposal = tool("upsert_memory", target_path="knowledge/prism.md", source_ai="smoke",
                             reason="record optics", content="# Prism\nDispersion")
             assert tool("list_proposals")[0]["proposal_id"] == proposal["proposal_id"]
@@ -78,4 +87,4 @@ def run(binary, directory):
         assert child.returncode == 0
 with tempfile.TemporaryDirectory() as tmp:
     run(sys.argv[1], Path(tmp))
-print("MCP stdio passed: initialize, fifteen tools, review, live vault switching, JSON-only stdout")
+print("MCP stdio passed: initialize, sixteen tools, review, live vault switching, JSON-only stdout")

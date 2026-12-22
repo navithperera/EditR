@@ -146,6 +146,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";
@@ -181,6 +182,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";

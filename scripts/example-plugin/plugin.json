@@ -1,0 +1,10 @@
+{
+  "id": "meeting",
+  "name": "Meeting notes",
+  "version": 1,
+  "references": [{"name":"roles","text":"A facilitator keeps discussion on track. A recorder captures decisions and agreed actions."}],
+  "snippets": [{"name":"agenda","text":"Prepare a short agenda for {{topic}}."}],
+  "skills": [{"name":"minutes","text":"Organize these notes into decisions, open questions and next steps. Mark any missing owners or dates as unknown.\n{{notes}}"}],
+  "jobs": [{"name":"plan","text":"Help me plan today. Ask which tasks I want to prioritize."}],
+  "workflows": [{"name":"notes","steps":["Open Notes","Click New Note","Type {{text}}"]}]
+}

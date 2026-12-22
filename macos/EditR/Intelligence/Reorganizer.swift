@@ -188,11 +188,14 @@ struct ReorganizeBackup: Decodable, Identifiable, Sendable, Equatable {
   }
 
   func start(_ brain: Brain) {
-    guard let choice, !selected.isEmpty,
+    guard var choice, !selected.isEmpty,
       !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return }
     issue = ""
     progress = ""
+    if ModelRouting.shared.offline, !choice.council, choice.member.engine.command != nil {
+      choice = ReorganizeChoice(member: MixRMember(engine: .apple))
+    }
     phase = .working(.now)
     let paths = selected.sorted()
     let instruction = instruction

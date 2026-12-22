@@ -139,7 +139,18 @@ enum Sheet: String, Identifiable {
   @Published var conflicts: [Conflict] = []
   @Published var revisions: [Revision] = []
   @Published var dumps: [InboxDump] = []
-  @Published var area: Area = .home
+  @Published var area: Area = .home {
+    didSet { if area != .chat && focusMode { toggleFocus() } }
+  }
+  @Published private(set) var focusMode = false
+  func toggleFocus() {
+    if !focusMode { area = .chat }
+    focusMode.toggle()
+    if !focusMode {
+      let count = chat.items.reduce(ChatJobs.shared.release()) { $0 + $1.room.releaseWaiting() }
+      if count > 0 { chat.shown?.room.issue = "Messages waiting during Focus: \(count)" }
+    }
+  }
   /// False until the first load finishes, so the window doesn't show the choose-a-folder
   /// screen for a moment before the memory folder loads.
   @Published private(set) var loaded = false
@@ -223,6 +234,7 @@ enum Sheet: String, Identifiable {
       }
       var changed = false
       watch()
+      ChatJobs.shared.refresh(self, previous: notes, current: snapshot.notes)
       if notes != snapshot.notes {
         notes = snapshot.notes
         changed = true

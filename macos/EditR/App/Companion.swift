@@ -85,6 +85,12 @@ import Security
     let connection: NWConnection
     let fingerprint: String
     var deviceID: String?
+    var writing = false
+    var jobChallenge: (id: String, expires: Date)?
+    var challenge: (id: String, expires: Date)?
+    var watchTurn: UUID?
+    var watchUntil = Date.distantPast
+    var lastFrame = Date.distantPast
     /// The latest chat post each chat sent to this phone.
     var sent: [UUID: Int] = [:]
     init(connection: NWConnection, fingerprint: String) {
@@ -229,8 +235,10 @@ import Security
     connected.removeAll()
   }
 
+  private static let loopbackOnly = ProcessInfo.processInfo.environment["EDITR_COMPANION_LOOPBACK"] == "1"
+
   private func listen() throws {
-    guard let identity, listener == nil else { return }
+    guard enabled, let identity, listener == nil else { return }
     let tls = NWProtocolTLS.Options()
     let sec = tls.securityProtocolOptions
     sec_protocol_options_set_local_identity(sec, sec_identity_create(identity)!)
@@ -254,10 +262,17 @@ import Security
     ws.autoReplyPing = true
     ws.maximumMessageSize = 4 << 20
     parameters.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
-    let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Self.port)!)
-    listener.service = NWListener.Service(
-      name: Host.current().localizedName ?? "EditR", type: "_editr._tcp",
-      txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16)), "os": "mac"]))
+    let port = NWEndpoint.Port(rawValue: Self.port)!
+    if Self.loopbackOnly {
+      parameters.requiredInterfaceType = .loopback
+      parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+    }
+    let listener = try Self.loopbackOnly ? NWListener(using: parameters) : NWListener(using: parameters, on: port)
+    if !Self.loopbackOnly {
+      listener.service = NWListener.Service(
+        name: Host.current().localizedName ?? "EditR", type: "_editr._tcp",
+        txtRecord: NWTXTRecord(["v": "\(Self.protocolVersion)", "fp": String(macFingerprint.prefix(16)), "os": "mac"]))
+    }
     listener.stateUpdateHandler = { state in
       MainActor.assumeIsolated {
         let server = Brain.shared.companion
@@ -397,8 +412,68 @@ import Security
     return try await brain.engine.run(args + ["--_client", device.client] + cap + brain.guardArgs, input: input, as: JSON.self)
   }
 
+  private static func value<T: Encodable>(_ data: T) throws -> JSON {
+    try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(data))
+  }
+  private func checkSession(_ device: Device, _ session: Session, _ item: ChatHub.Item? = nil) throws {
+    guard sessions[ObjectIdentifier(session.connection)] === session, session.deviceID == device.id,
+      devices.contains(where: { $0.id == device.id && $0.chat == device.chat && $0.computerAccess == device.computerAccess }),
+      item.map({ chatItem($0.id.uuidString) === $0 }) ?? true else { throw Refused("Access changed. Try again.") }
+  }
+
+  private func phoneCommand(_ id: String, _ p: JSON, _ item: ChatHub.Item, _ session: Session,
+    _ device: Device, text: String) async throws -> JSON {
+    let room = item.room
+    guard !device.isMac, room.live, room.computerUse == .off, text.utf8.count <= WavRRoom.messageLimit else {
+      throw Refused("Choose a chat with Computer Use off.")
+    }
+    if let snippet = ChatSnippets.shared.all.first(where: { $0.commandID == id }) {
+      var values: [String: String] = [:]
+      for key in snippet.variables {
+        guard let value = p["values"]?[key]?.string, value.utf8.count <= 1024 else { throw Refused("Fill in the snippet.") }
+        values[key] = value
+      }
+      let message = snippet.filled(values)
+      guard !message.isEmpty, message.utf8.count <= WavRRoom.messageLimit, !item.council.running else {
+        throw Refused("Can't send this snippet.")
+      }
+      if item.council.on { item.council.ask(message) }
+      else if !room.say(message) { throw Refused("Couldn't send the snippet.") }
+      return ["posted":true]
+    }
+    let code = room.code
+    let catalog = CommandCatalog.shared
+    await catalog.refresh()
+    try checkSession(device, session, item)
+    guard !item.council.on, let entry = catalog.commands.first(where: { $0.id == id && $0.kind != "built-in" }) else {
+      throw Refused("Unknown command.")
+    }
+    let members = room.members.filter { $0.engine.kind == entry.ai && (p["member"] == nil || p["member"]?.string == $0.name) }
+    guard !members.isEmpty else { throw Refused("No matching AI in this chat.") }
+    // No phone-supplied paths, tool flags, prepared prompts or access changes.
+    let turn = try await entry.prepare(args: text, folders: [])
+    try checkSession(device, session, item)
+    let turns = Dictionary(uniqueKeysWithValues: members.map { ($0.id, turn) })
+    guard room.code == code, room.folders.isEmpty, room.workspace == nil, !item.council.on, members.allSatisfy({ room.members.contains($0) }),
+      room.postCommand("/\(entry.name) \(text)", turns: turns, files: [], shared: []) else {
+      throw Refused("The chat changed. Review and try again.")
+    }
+    return ["posted":true,"skipped":.array(turn.skipped.map(JSON.string))]
+  }
+
   private func answer(_ method: String, _ p: JSON, _ device: Device, _ session: Session) async throws -> JSON {
     let brain = Brain.shared
+    try checkSession(device, session)
+    // A saved chat has no per-line sensitivity. Apply the archive search
+    // boundary to direct IDs, including resuming and changing an archive.
+    func canAccessArchive() -> Bool {
+      !device.isMac && device.chat != "off" && brain.config?.clients?[device.client] == "private"
+        && (Self.cap ?? "private") == "private"
+    }
+    if method.hasPrefix("saved."), !canAccessArchive() {
+      if method == "saved.list" { return [] }
+      throw Refused("Saved chats require private access.")
+    }
     switch method {
     case "hello":
       // The phone sends the name its owner gave it, such as "Galaxy S23"; keep the list current.
@@ -506,6 +581,21 @@ import Security
       guard device.requests == "answer", let id = p["id"]?.string else { throw Refused("Choose a request.") }
       brain.permissions.answer(id, allow: nil)
       return ["dismissed": true]
+    case "jobs.list":
+      guard !device.isMac, device.chat == "post" else { throw Refused("Jobs are unavailable.") }
+      let nonce = UUID().uuidString
+      session.jobChallenge = (nonce, .now.addingTimeInterval(60))
+      let jobs = ChatJobs.shared.state.jobs.filter { $0.trigger == "phone" && $0.enabled }
+      return ["challenge":JSON(nonce), "jobs": .array(jobs.map { ["name":JSON($0.name),"id":JSON($0.id.uuidString)] })]
+    case "jobs.run":
+      guard !device.isMac, device.chat == "post", let id = p["id"]?.string,
+        let nonce = session.jobChallenge, nonce.expires > .now,
+        let signature = p["signature"]?.string, Self.verify("editr-job|\(nonce.id)|\(id)", signature: signature, key: device.answerKey),
+        let job = ChatJobs.shared.state.jobs.first(where: { $0.id.uuidString == id && $0.trigger == "phone" && $0.enabled })
+      else { throw Refused("Confirm the job on your phone.") }
+      session.jobChallenge = nil
+      ChatJobs.shared.event(job.id)
+      return ["accepted":true]
     case "chats.list":
       guard device.chat != "off" else { return [] }
       return .array(brain.chat.items.map(chatSummary))
@@ -516,13 +606,120 @@ import Security
       let posts = item.room.posts.filter { $0.id > after }
       session.sent[item.id] = item.room.posts.last?.id ?? 0
       return ["chat": chatSummary(item), "posts": .array(posts.map(Self.post))]
+    case "chat.commands":
+      guard device.chat == "post", !device.isMac, let item = chatItem(p["chat"]?.string) else {
+        throw Refused("Choose a chat you can post to.")
+      }
+      let catalog = CommandCatalog.shared
+      await catalog.refresh()
+      try checkSession(device, session, item)
+      let kinds = Set(item.room.members.map { $0.engine.kind })
+      var rows: [JSON] = ChatSnippets.shared.all.map { snippet in
+        ["id": JSON(snippet.commandID), "name": JSON(snippet.name), "ai":JSON(snippet.source ?? "EditR"),
+          "variables": .array(snippet.variables.map(JSON.string))]
+      }
+      if !item.council.on, item.room.computerUse == .off {
+        rows += catalog.commands.filter { kinds.contains($0.ai) && $0.kind != "built-in" }.map {
+          ["id": JSON($0.id), "ai": JSON($0.ai), "name": JSON($0.name),
+            "tools": .array($0.tools.map(JSON.string))]
+        }
+      }
+      return ["commands": .array(rows)]
+    case "chat.diff", "chat.edit":
+      guard CodeWorkspace.enabled, !device.isMac, device.computerAccess == "control", device.chat == "post",
+        let item = chatItem(p["chat"]?.string), let space = item.room.workspace, item.room.shareCode,
+        space.vault == brain.vault?.id else { throw Refused("Allow code review for this chat on the Mac first.") }
+      let edits = item.room.edits
+      if method == "chat.edit" {
+        guard let id = p["id"]?.string, edits.pending?.id == id, let answer = p["answer"]?.string,
+          ["allow","deny"].contains(answer), let signature = p["signature"]?.string,
+          Self.verify("editr-file|\(item.id.uuidString)|\(id)|\(answer)", signature: signature, key: device.answerKey)
+        else { throw Refused("Confirm this edit on your phone.") }
+        edits.decide(id, allow: answer == "allow")
+        return ["answered": true]
+      }
+      let scope = p["scope"]?.string ?? "branch"
+      guard ["branch","unstaged","staged"].contains(scope) else { throw Refused("Choose a diff.") }
+      let changes = try await space.changes(scope)
+      try checkSession(device, session, item)
+      guard item.room.workspace == space, item.room.shareCode, CodeWorkspace.enabled,
+        space.vault == brain.vault?.id else { throw Refused("This workspace changed.") }
+      var result: [String: JSON] = ["branch": JSON(space.tree.branch), "text": JSON(changes.text), "status": JSON(changes.status)]
+      if let edit = edits.pending, edit.original.root == space.tree.path {
+        result["edit"] = ["id": JSON(edit.id),
+          "file": JSON(String(edit.original.path.dropFirst(space.tree.path.count + 1))),
+          "before": JSON(String(decoding: edit.original.bytes, as: UTF8.self)),
+          "after": JSON(String(decoding: edit.replacement, as: UTF8.self))]
+      }
+      return .object(result)
+    case "chat.usage":
+      guard device.chat != "off", let item = chatItem(p["chat"]?.string) else { throw Refused("Choose a chat.") }
+      let stats: [JSON] = item.room.usage.values.map { reading in
+        var entry: [String: JSON] = ["model": JSON(reading.name), "provider": JSON(reading.provider),
+          "input": JSON(reading.input), "output": JSON(reading.output), "cached": JSON(reading.cached)]
+        if let kind = AICommand.Kind(rawValue: reading.provider), UsageLimits.shared.plan(kind) == .apiKey,
+          let usd = reading.usd { entry["estimate"] = .number(usd) }
+        return .object(entry)
+      }
+      return ["usage": .array(stats)]
+    case "chats.search":
+      guard device.chat != "off", !device.isMac, let query = p["query"]?.string,
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, query.utf8.count <= 256
+      else { throw Refused("Enter a short search.") }
+      let archived = try await engine(["chats","search","--query",query], device)
+      try checkSession(device, session)
+      var hits: [JSON] = []
+      for item in brain.chat.items {
+        for post in item.room.posts.reversed() where post.message.localizedCaseInsensitiveContains(query) && hits.count < 100 {
+          hits.append(["chat":JSON(item.id.uuidString), "title":JSON(item.title), "post":JSON(post.id),
+            "sender":JSON(post.sender), "date":JSON(post.date), "message":JSON(String(post.message.prefix(512)))])
+        }
+      }
+      return ["open": .array(hits), "saved": canAccessArchive() ? archived : []]
+    case "chat.prompt":
+      guard device.chat == "post", !device.isMac, let item = chatItem(p["chat"]?.string),
+        let notes = p["notes"]?.string, !notes.isEmpty, notes.utf8.count <= 16384,
+        !session.writing else { throw Refused("Choose a chat and enter your notes.") }
+      let answers = p["answers"]?.array?.compactMap(\.string) ?? []
+      guard answers.count <= 2, answers.allSatisfy({ $0.utf8.count <= 4096 }) else { throw Refused("Too many answers.") }
+      session.writing = true
+      defer { session.writing = false }
+      let target = item.room.members.first { $0.name == p["target"]?.string }?.name ?? item.title
+      let request = PromptWriter.Input(notes: notes, target: target,
+        recent: item.room.posts.suffix(6).map { "\($0.sender): \($0.message)" },
+        fileNames: [], answers: answers, draft: String((p["draft"]?.string ?? "").prefix(4096)))
+      let result = try await PromptWriter.write(request, model: UserDefaults.standard.string(forKey: "promptWriter") ?? "",
+        ask: p["ask"]?.bool != false)
+      try checkSession(device, session, item)
+      return ["draft": JSON(result.text), "question": try Self.value(result.question)]
     case "chat.say":
       guard device.chat == "post" else { throw Refused("This phone can read chats but not post. Change that on your Mac in Settings › Devices.") }
       guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
       let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard item.room.folders.isEmpty, item.room.workspace == nil else {
+        throw Refused("Send from the Mac while a folder is shared.")
+      }
+      if item.room.computerUse != .off, device.computerAccess != "control" || !UsRSession.shared.isBusy {
+        throw Refused("This phone can't control Computer Use.")
+      }
+      if let command = p["command"] {
+        guard let id = command.string, p["answer"] == nil, p["photos"]?.array?.isEmpty != false else {
+          throw Refused("Send the command separately.")
+        }
+        return try await phoneCommand(id, p, item, session, device, text: text)
+      }
+      if let answer = p["answer"] {
+        guard QuestionCard.enabled, !item.council.on, let id = answer.int,
+          let post = item.room.posts.first(where: { $0.id == id }), try await QuestionCard.parse(post.message).question != nil
+        else { throw Refused("Choose an open question.") }
+        try checkSession(device, session, item)
+        guard item.room.folders.isEmpty, item.room.workspace == nil, !item.council.on, item.room.answer(post, text: text) else { throw Refused("This question has closed.") }
+        return ["posted":true]
+      }
       let photos = try Self.photos(p["photos"]?.array ?? [])
       guard !text.isEmpty || !photos.isEmpty else { throw Refused("Write a message first.") }
       if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
+      if item.room.computerUse != .off { throw Refused("Use Computer Use to send instructions.") }
       if item.council.on {
         guard photos.isEmpty else { throw Refused("The council reads words only. Send photos in Solo or Group.") }
         guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then ask again.") }
@@ -550,7 +747,7 @@ import Security
     case "chat.mode":
       // "mode" is solo, group or council; phones from before Solo send "council" alone.
       let wanted = p["mode"]?.string.flatMap(ChatMode.init(rawValue:)) ?? p["council"]?.bool.map { $0 ? ChatMode.council : .group }
-      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let mode = wanted else {
+      guard device.chat == "post", let item = chatItem(p["chat"]?.string), let mode = wanted, mode != .code, item.room.workspace == nil else {
         throw Refused("Choose a chat.")
       }
       guard !item.council.running else { throw Refused("The council is still answering. Wait for it, then change the mode.") }
@@ -603,9 +800,65 @@ import Security
         }
       }
       return await members(item)
+    case "computer.start":
+      guard !device.isMac, device.computerAccess == "control", device.chat == "post",
+        let nonce = session.challenge, let task = p["task"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !task.isEmpty, task.utf8.count <= WavRRoom.messageLimit, let signature = p["signature"]?.string,
+        nonce.expires > .now, Self.verify("editr-start|\(nonce.id)|\(task)", signature: signature, key: device.answerKey)
+      else { throw Refused("Confirm this task on the paired phone.") }
+      session.challenge = nil
+      let usr = UsRSession.shared
+      guard !usr.isBusy, await UsRDriver.model() != nil else { throw Refused("The Mac needs a ready on-device model.") }
+      try checkSession(device, session)
+      guard !usr.isBusy, usr.mode == .off else { throw Refused("Computer Use is busy.") }
+      UsRBanner.shared.watch()
+      usr.begin(.onDevice)
+      _ = usr.submit(task) { [weak self] result in
+        if usr.mode == .onDevice { usr.begin(.off) }
+        guard let self else { return }
+        self.broadcast("computer.finished") { current, _ in
+          guard current.id == device.id, current.computerAccess == "control" else { return nil }
+          return ["result": JSON(result)]
+        }
+      }
+      return ["started":true]
+    case "computer.watch":
+      guard !device.isMac, device.computerAccess == "control", device.chat == "post" else {
+        throw Refused("This phone can’t watch the screen.")
+      }
+      if p["on"]?.bool == false { session.watchUntil = .distantPast; return ["watching":false] }
+      let usr = UsRSession.shared
+      if session.watchUntil <= .now || session.watchTurn != usr.phoneTurn {
+        guard let nonce = session.challenge, nonce.expires > .now, let signature = p["signature"]?.string,
+          Self.verify("editr-watch|\(nonce.id)", signature: signature, key: device.answerKey)
+        else { throw Refused("Confirm screen viewing on the paired phone.") }
+        session.challenge = nil
+        session.watchTurn = usr.phoneTurn
+        session.watchUntil = .now.addingTimeInterval(60)
+      }
+      // Pull only. No timer, capture, background sender or disk cache.
+      guard Date.now.timeIntervalSince(session.lastFrame) >= 1, let shot = UsRSession.shared.phoneFrame else {
+        return ["watching":true,"jpeg":nil]
+      }
+      session.lastFrame = .now
+      let turn = usr.phoneTurn
+      let expiry = session.watchUntil
+      let jpeg = await Task.detached { Self.phonePicture(shot) }.value
+      try checkSession(device, session)
+      guard session.watchUntil == expiry, expiry > .now, turn == usr.phoneTurn,
+        usr.phoneFrame == shot else { return ["watching":false] }
+      return ["watching":true,"jpeg":JSON(jpeg)]
     case "computer.state":
       guard device.computerAccess != "off" else { throw Refused(Self.computerOff) }
-      return await computerState(for: device, chat: chatItem(p["chat"]?.string), modes: true)
+      let state = await computerState(for: device, chat: chatItem(p["chat"]?.string), modes: true)
+      try checkSession(device, session)
+      if device.computerAccess == "control", case .object(var fields) = state {
+        let nonce = UUID().uuidString
+        session.challenge = (nonce, .now.addingTimeInterval(60))
+        fields["challenge"] = JSON(nonce)
+        return .object(fields)
+      }
+      return state
     case "computer.stop":
       guard device.computerAccess != "off" else { throw Refused(Self.computerOff) }
       UsRSession.shared.stop("You pressed Stop on \(device.name).")
@@ -618,11 +871,14 @@ import Security
       switch method {
       case "computer.mode":
         guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
+        guard item.room.workspace == nil else { throw Refused("Leave Code mode first.") }
         guard let mode = p["mode"]?.string.flatMap(UsRMode.init(rawValue:)), UsRMode.allCases.contains(mode) else {
           throw Refused("Choose a Computer Use mode.")
         }
         if !item.room.live { item.room.start(onAir: WavRRoom.startsOnAir) }
         let localLoaded = mode == .hybrid || mode == .onDevice ? await UsRDriver.model() != nil : true
+        try checkSession(device, session, item)
+        guard item.room.workspace == nil else { throw Refused("Leave Code mode first.") }
         if let problem = mode.problem(hasDriver: !item.room.drivers(for: mode).isEmpty, localLoaded: localLoaded) { throw Refused(problem) }
         guard !item.council.on || mode == .off else { throw Refused("Switch the chat to Group first: the council can't use your Mac.") }
         item.room.computerUse = mode
@@ -630,6 +886,7 @@ import Security
       case "computer.pause": usr.pause()
       case "computer.resume": usr.resume()
       case "computer.say":
+        guard usr.isBusy else { throw Refused("Confirm a new task before starting.") }
         guard let item = chatItem(p["chat"]?.string) else { throw Refused("That chat was closed on your Mac.") }
         let text = p["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !text.isEmpty else { throw Refused("Write a message first.") }
@@ -689,16 +946,23 @@ import Security
       return ["deleted": true]
     case "saved.continue":
       guard device.chat == "post", let id = p["id"]?.string else { throw Refused("Choose a chat.") }
-      let content = try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
+      let content = try await brain.engine.run(["chats", "read", "--id", id, "--originals", "desktop"] + brain.guardArgs, as: SavedChatContent.self)
+      try checkSession(device, session)
+      guard canAccessArchive() else { throw Refused("Saved chats require private access.") }
       brain.chat.resume(content)
       guard let item = brain.chat.current else { throw Refused("Couldn't continue that chat.") }
       return chatSummary(item)
     case "saved.list":
       guard device.chat != "off" else { return [] }
-      return try await brain.engine.run(["chats", "list"] + brain.guardArgs, as: JSON.self)
+      let list = try await engine(["chats", "list"], device)
+      try checkSession(device, session)
+      return canAccessArchive() ? list : []
     case "saved.read":
       guard device.chat != "off", let id = p["id"]?.string else { throw Refused("Choose a chat.") }
-      return try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: JSON.self)
+      let content = try await engine(["chats", "read", "--id", id], device)
+      try checkSession(device, session)
+      guard canAccessArchive() else { throw Refused("Saved chats require private access.") }
+      return content
     default:
       throw Refused("This version of EditR on your Mac doesn't know “\(method)”. Update EditR on your Mac.")
     }
@@ -882,6 +1146,7 @@ import Security
     var post: [String: JSON] = [
       "id": JSON(p.id), "sender": .string(p.sender), "message": .string(p.message), "date": JSON(p.date), "kind": .string(p.kind.rawValue),
     ]
+    if let id = p.answerTo { post["answerTo"] = JSON(id) }
     if p.isSpoken { post["spoken"] = true }
     // What each file is; a phone asks for a picture's thumbnail with chat.thumbnail.
     if !p.files.isEmpty {
@@ -983,6 +1248,7 @@ import Security
   /// This Mac's local name and IPv4 addresses, for phones that can't find it by Bonjour. Addresses
   /// that work away from home (Tailscale's or another VPN's) come last, after the local ones.
   static func addresses() -> [String] {
+    if loopbackOnly { return ["127.0.0.1"] }
     var result: [String] = []
     if let local = Host.current().names.first(where: { $0.hasSuffix(".local") }) { result.append(local) }
     for (address, _) in interfaces() where !result.contains(address) { result.append(address) }
@@ -1034,6 +1300,7 @@ import Security
 
   /// Look up Tailscale's name for this Mac with its command-line tool, when Tailscale is installed.
   func refreshRemote() async {
+    guard !Self.loopbackOnly else { return }
     remote = Self.remoteAddresses()
     guard remote.contains(where: \.tailscale) else {
       tailscaleName = nil
@@ -1117,6 +1384,13 @@ import Security
 
   func update(_ device: Device) {
     guard let i = devices.firstIndex(where: { $0.id == device.id }) else { return }
+    if devices[i].computerAccess != device.computerAccess || devices[i].chat != device.chat {
+      for session in sessions.values where session.deviceID == device.id {
+        session.watchUntil = .distantPast
+        session.challenge = nil
+        session.jobChallenge = nil
+      }
+    }
     devices[i] = device
     saveDevices()
     broadcast("device") { d, _ in d.id == device.id ? self.settings(d) : nil }
@@ -1181,13 +1455,32 @@ import Security
     Task {
       var states: [String: JSON] = [:]
       for device in phones { states[device.id] = await computerState(for: device, chat: nil, modes: false) }
-      broadcast("computer") { d, _ in states[d.id] }
+      broadcast("computer") { d, _ in
+        guard !d.isMac, d.computerAccess != "off", states[d.id]?["access"]?.string == d.computerAccess else { return nil }
+        return states[d.id]
+      }
     }
   }
+  func jobFinished(_ item: ChatHub.Item, ok: Bool) {
+    broadcast("job.finished") { device, _ in
+      guard !device.isMac, device.chat != "off" else { return nil }
+      return ["chat":JSON(item.id.uuidString), "title":JSON(item.title), "ok":JSON(ok)]
+    }
+  }
+  private var turns = LongChatTurns()
   private func chatsChanged() {
     let items = Brain.shared.chat.items
+    turns.retain(Set(items.map(\.id)))
     broadcast("chats") { d, _ in d.chat == "off" ? nil : .array(items.map(self.chatSummary)) }
     for item in items {
+      let last = item.room.posts.last
+      if turns.finished(id: item.id, busy: item.busy, last: last?.id ?? 0,
+        reply: last?.kind == .ai || last?.kind == .onDevice) {
+        broadcast("chat.finished") { device, _ in
+          guard !device.isMac, device.chat != "off" else { return nil }
+          return ["chat":JSON(item.id.uuidString), "title":JSON(item.title)]
+        }
+      }
       broadcast("chat") { d, session in
         guard d.chat != "off" else { return nil }
         let last = session.sent[item.id] ?? item.room.posts.last.map { max(0, $0.id - 1) } ?? 0

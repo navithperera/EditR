@@ -150,7 +150,20 @@ struct BoardListen {
     seconds: Option<u64>,
 }
 #[derive(Deserialize, JsonSchema)]
+struct BoardStart {
+    /// An existing on-air invitation. Required even to request another room.
+    room: String,
+    sender: String,
+    title: String,
+    /// Use the same random UUID to check the owner's decision.
+    request_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
 struct BoardPost {
+    /// Optional title to check before posting. A title never replaces a room code.
+    chat: Option<String>,
+    /// Optional clarifying questions for the owner. Cannot approve any actions.
+    question: Option<editr_engine::questions::Card>,
     room: String,
     /// Display label, e.g. Claude or Gemini. Labels are self-reported.
     sender: String,
@@ -300,12 +313,34 @@ impl Brain {
         listen(a).await
     }
     #[tool(
+        description = "Ask the owner to open a named read-only chat. Only with a current invitation. Repeat with the same request_id for the decision and new invitation."
+    )]
+    async fn wavr_start_chat(&self, Parameters(a): Parameters<BoardStart>) -> CallToolResult {
+        if uuid::Uuid::parse_str(&a.request_id).is_err()
+            || a.title.trim().is_empty()
+            || a.title.len() > 120
+            || a.title.chars().any(char::is_control)
+        {
+            return CallToolResult::error(vec![Content::text(
+                "Give a short title and a request UUID.",
+            )]);
+        }
+        relay(a.room,json!({"action":"start_chat","sender":a.sender,"chat":a.title,"request_id":a.request_id})).await
+    }
+    #[tool(
         description = "Post a message to the owner's EditR group chat. Address someone with @Name. Requires the owner's room code while EditR is open with the room on air. Messages stay in EditR's memory only."
     )]
     async fn wavr_post(&self, Parameters(a): Parameters<BoardPost>) -> CallToolResult {
+        let mut message = a.message;
+        if let Some(card) = a.question {
+            if !card.valid() {
+                return CallToolResult::error(vec![Content::text("Invalid question card")]);
+            }
+            message.push_str(&format!("\n```editr-question\n{}\n```", json!(card)));
+        }
         relay(
             a.room,
-            json!({"action":"post","sender":a.sender,"message":a.message,"request_id":a.request_id}),
+            json!({"action":"post","chat":a.chat,"sender":a.sender,"message":message,"request_id":a.request_id}),
         )
         .await
     }

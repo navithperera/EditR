@@ -4,6 +4,9 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     UsRDiagnostics.event(.launch)
+    ModelRouting.shared.start()
+    QuickAccess.shared.install()
+    ChatEdits.purgeExpired()
     // AI apps can hand EditR their permission requests whenever it runs.
     Brain.shared.permissions.open()
     // Paired phones can connect whenever EditR runs, if the owner turned that on.
@@ -12,6 +15,9 @@ import SwiftUI
     Brain.shared.dreamr.startSchedule(Brain.shared)
     // The models the owner chose to have ready in LM Studio.
     Task { await LocalModels.shared.loadAtStartup() }
+  }
+  func application(_ application: NSApplication, open urls: [URL]) {
+    QuickAccess.newSolo(files: urls.filter(\.isFileURL))
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Computer Use hides EditR's windows while an AI works; that isn't the owner closing them.
@@ -67,6 +73,11 @@ struct EditRApp: App {
       .defaultSize(width: 1120, height: 720)
       // Declared with SwiftUI so the menu survives SwiftUI rebuilding the menu bar.
       .commands { MemoryCommands() }
+    WindowGroup("Chat", id: "chat", for: UUID.self) { $id in
+      if let id {
+        ChatWindow(hub: brain.chat, id: id).environmentObject(brain).modifier(WindowTheme())
+      }
+    }.defaultSize(width: 940, height: 680)
     Settings { AnyView(Preferences().environmentObject(Brain.shared).modifier(WindowTheme())) }
       .windowToolbarStyle(.unified(showsTitle: false))
     // Another Mac's memories, read live and never saved here.
@@ -116,6 +127,9 @@ private struct MemoryCommands: Commands {
       }
     }
     CommandMenu("Memory") {
+      Button(brain.focusMode ? "Exit Focus" : "Focus on Chat") { brain.toggleFocus() }
+        .keyboardShortcut("f", modifiers: [.command, .shift])
+        .disabled(brain.vault == nil)
       Button("New Note", systemImage: "square.and.pencil") { if Brain.shared.vault != nil { Brain.shared.sheet = .newNote } }
         .keyboardShortcut("n")
       Button("Save Note", systemImage: "square.and.arrow.down") {

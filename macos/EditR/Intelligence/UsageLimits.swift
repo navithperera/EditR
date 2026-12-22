@@ -121,6 +121,7 @@ import Foundation
   /// Asks Codex or Antigravity for their limits, which costs nothing. Claude Code reports only
   /// as it answers.
   func refresh(_ tool: AICommand.Tool) async {
+    guard !ModelRouting.shared.offline else { return }
     let reading: Reading?
     switch tool.kind {
     case .claude: return

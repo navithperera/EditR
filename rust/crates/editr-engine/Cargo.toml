@@ -20,6 +20,7 @@ rmcp = { version = "1", features = ["server","macros","transport-io","schemars"]
 schemars = "1"
 tokio = { version = "1", features = ["macros","rt-multi-thread","io-std"] }
 rusqlite = "0.37"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -170,13 +170,20 @@ public class PhoneClient {
     try (FileInputStream in = new FileInputStream(keys.resolve("answer.p12").toFile())) { answer.load(in, pass); }
     PrivateKey answerKey = (PrivateKey) answer.getKey(answer.aliases().nextElement(), pass);
 
-    PhoneClient c = new PhoneClient(tls, "wss://localhost:" + port + "/");
+    PhoneClient c = new PhoneClient(tls, "wss://127.0.0.1:" + port + "/");
     System.out.println("Connected to the Mac with the pinned key.");
 
     String hello = c.call("hello", "{}");
     check(hello.contains("\"protocol\":1") && hello.contains("\"changes\":\"suggest\""), "hello returns protocol 1 and this phone's settings");
     check(hello.contains("\"addresses\":[\""), "hello lists the Mac's addresses, so the phone learns new ones");
     check(hello.contains("\"platform\":\"mac\""), "hello says it's a Mac, so the phone calls it one");
+    check(hello.contains("\"addresses\":[\"127.0.0.1\"]"), "the fixture reports only loopback");
+    String archived = "{\"id\":" + quote(args[5]) + "}";
+    check(c.call("saved.list", "{}").contains("\"result\":[]"), "limited phones cannot list the archive");
+    for (String method : new String[]{"saved.read", "saved.continue", "saved.rename", "saved.delete"}) {
+      String response = c.call(method, "{\"id\":" + quote(args[5]) + ",\"title\":\"Changed\"}");
+      check(response.contains("require private access"), method + " checks access even for a known archive ID");
+    }
     String home = c.call("home", "{}");
     check(home.contains("\"notes\""), "home counts memories");
     String notes = c.call("notes.list", "{}");
@@ -244,6 +251,36 @@ public class PhoneClient {
       if (!echoed) System.out.println("  chat events seen:" + seen);
       check(echoed, "the Mac sends the post back to the phone" + (echoed ? "" : " (said: " + said + ")"));
       String chat = quote(chatId.group(1));
+      String room = "{\"chat\":" + chat + "}";
+      check(c.call("jobs.list", "{}").contains("challenge"), "phone jobs require a fresh challenge");
+      check(c.call("jobs.run", "{}").contains("error"), "unsigned job denied");
+      check(c.call("chat.mode", "{\"chat\":" + chat + ",\"mode\":\"code\"}").contains("\"error\""),
+          "a phone cannot turn on Code mode");
+      check(c.call("chat.diff", room).contains("\"error\""), "diffs require Mac permission");
+      check(c.call("chat.edit", room).contains("\"error\""), "unsigned edits refused");
+      String commands = c.call("chat.commands", room);
+      check(commands.contains("\"commands\":[") && !commands.contains("\"path\":"),
+          "commands exclude source files and paths");
+      String snippet = "snippet/CC07C05D-1C26-489E-83B9-11FE13C4DB61";
+      check(commands.contains("fixture-note") && !commands.contains("Fixture topic"), "snippet discovery hides the body");
+      String invoke = "{\"chat\":" + chat + ",\"command\":" + quote(snippet);
+      check(c.call("chat.say", invoke + "}").contains("\"error\""), "missing variables refused");
+      check(c.call("chat.say", invoke + ",\"values\":{\"topic\":\"sailing\"}}").contains("\"posted\":true"),
+          "a phone can expand a known command in the empty Group");
+      check(c.call("chat.read", room).contains("Fixture topic sailing"), "only the expanded message was posted");
+      check(c.call("chat.usage", room).contains("\"usage\":["), "usage in an open chat");
+      check(c.call("chat.say", "{\"chat\":" + chat + ",\"command\":\"missing/test\"}").contains("\"error\""),
+          "unknown commands are refused");
+      check(c.call("chat.prompt", room).contains("\"error\""), "empty writer requests are refused");
+      check(c.call("chat.say", "{\"chat\":" + chat + ",\"text\":\"test\",\"answer\":1}").contains("\"error\""),
+          "a message is not an answerable card");
+      String hits = c.call("chats.search", "{\"query\":\"Hello from the phone\"}");
+      check(hits.contains("Hello from the phone") && hits.contains("\"saved\":[]"), "personal devices see live history only");
+      check(c.call("computer.start", "{\"task\":\"test\",\"signature\":\"AAAA\"}").contains("\"error\""),
+          "unsigned computer start refused");
+      check(c.call("computer.watch", "{}").contains("\"error\""), "unsigned screen viewing refused");
+      check(c.call("computer.answer", "{}").contains("\"error\""), "unsigned approval refused");
+      check(c.call("computer.stop", "{}").contains("\"error\""), "a phone without computer access cannot stop a run");
       // Photos: a picture is posted and its thumbnail comes back; other files and other hashes don't.
       String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
       String photo = c.call("chat.say", "{\"chat\":" + chat + ",\"text\":\"\",\"photos\":[{\"name\":\"dot.png\",\"data\":" + quote(png) + "}]}");
@@ -344,6 +381,35 @@ public class PhoneClient {
       }
       check(out.contains("\"behavior\":\"deny\"") && out.contains(note), "Codex's hook prints deny with the note: " + out.trim());
     }
+    // A second identity has private archive and control rights. No model, task or screen capture.
+    KeyStore control = KeyStore.getInstance("PKCS12");
+    try (FileInputStream in = new FileInputStream(keys.resolve("controller.p12").toFile())) { control.load(in, pass); }
+    kmf.init(control, pass);
+    SSLContext controlTLS = SSLContext.getInstance("TLSv1.3");
+    controlTLS.init(kmf.getKeyManagers(), new TrustManager[] {new Pinned(macPin)}, null);
+    PhoneClient controller = new PhoneClient(controlTLS, "wss://127.0.0.1:" + port + "/");
+    String historic = controller.call("saved.read", archived);
+    check(historic.contains("Archived fixture") && !historic.contains("Hidden original"),
+        "a private phone can read the archive without writer originals");
+    check(controller.call("saved.read", "{\"id\":" + quote(args[5]) + ",\"cap\":\"normal\"}").contains("\"error\""),
+        "a lower request cap hides the archive");
+    Matcher challenge = Pattern.compile("\"challenge\":\"([0-9A-F-]{36})\"").matcher(controller.call("computer.state", "{}"));
+    check(challenge.find(), "a controlling phone receives a challenge");
+    if (challenge.find(0)) {
+      check(controller.call("computer.watch", "{}").contains("\"error\""), "controllers must sign viewing");
+      Signature watch = Signature.getInstance("SHA256withECDSA");
+      watch.initSign(answerKey);
+      watch.update(("editr-watch|" + challenge.group(1)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      String signed = quote(Base64.getEncoder().encodeToString(watch.sign()));
+      check(controller.call("computer.start", "{\"task\":\"test\",\"signature\":" + signed + "}").contains("Confirm this task"),
+          "a watch signature does not authorize a start");
+      String request = "{\"signature\":" + signed + "}";
+      String idle = controller.call("computer.watch", request);
+      check(idle.contains("\"watching\":true") && idle.contains("\"jpeg\":null"), "signed viewing produces no idle frame");
+      check(controller.call("computer.watch", "{\"on\":false}").contains("\"watching\":false"), "viewing can be stopped");
+      check(controller.call("computer.watch", request).contains("\"error\""), "a consumed watch challenge cannot be reused");
+    }
+    controller.socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
     c.socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
     System.out.println(failures == 0 ? "All checks passed." : failures + " check(s) failed.");
     System.exit(failures == 0 ? 0 : 1);

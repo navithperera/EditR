@@ -329,6 +329,37 @@ fn read_note(
 }
 
 pub fn run(cmd: &str, a: &Value) -> Result<Value> {
+    if cmd.starts_with("plugins ") {
+        return crate::plugins::run(&crate::support_directory()?.join("Plugins"), cmd, a);
+    }
+    if cmd == "jobs plan" {
+        return crate::jobs::plan(a["content"].as_str().context("Missing jobs")?);
+    }
+    if cmd == "route" {
+        return crate::route::choose(
+            a["content"]
+                .as_str()
+                .context("Missing routing candidates")?,
+        );
+    }
+    if cmd == "chats handoff" {
+        return crate::turn::handoff(a["content"].as_str().context("Missing chat")?);
+    }
+    if cmd == "chats usage" {
+        return Ok(crate::turn::usage(
+            a["content"].as_str().unwrap_or(""),
+            a["provider"].as_str().unwrap_or(""),
+            a["model"].as_str().unwrap_or(""),
+        ));
+    }
+    if cmd == "questions parse" {
+        return Ok(crate::questions::parse(
+            a["content"].as_str().context("Missing reply")?,
+        ));
+    }
+    if matches!(cmd, "skills list" | "skills prepare") {
+        return crate::skills::run(cmd, a);
+    }
     let mut s = Store::open(crate::support_directory()?)?;
     let opt = |k: &str| a.get(k).and_then(Value::as_str);
     let req = |k: &str| opt(k).with_context(|| format!("Missing {k}"));
@@ -337,6 +368,9 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             Some(id.parse::<Uuid>()?) == s.config.active_vault_id,
             "Vault changed. Reopen the note."
         );
+    }
+    if cmd.starts_with("code ") {
+        return crate::code::run(&s, cmd, a);
     }
     if matches!(cmd, "notes write" | "notes delete" | "timeline revert")
         && a.get("path").is_some()
@@ -368,6 +402,14 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             return Ok(json!({
                 "config":s.config,"notes":[],"proposals":[],"conflicts":[],"revisions":[]
             }));
+        }
+        "projects index" => {
+            ensure!(opt("_client").is_none(), "Choose a project on the desktop");
+            return crate::projects::index(
+                &s,
+                Path::new(path()?),
+                opt("content").or_else(|| opt("query")).unwrap_or(""),
+            );
         }
         "config get" => return Ok(serde_json::to_value(&s.config)?),
         // Before the sync every other command starts with, so a failing sync is reported, not fatal.
@@ -513,6 +555,7 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
     }
     let synced = s.sync("external: sync vault changes")?;
     let access = match opt("_client") {
+        None if cmd == "writer context" => crate::access::Access::writer(&s)?,
         Some(client) => crate::access::Access::capped(&mut s, client, opt("_cap"))?,
         None => crate::access::Access::owner(),
     };
@@ -630,6 +673,12 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             let from = req("from")?;
             let to = req("to")?;
             rename(&s, from, to, a["update_wikilinks"] == true)
+        }
+        "writer context" => {
+            ensure!(opt("_client").is_none(), "Select memories on the desktop");
+            let query = req("content")?;
+            ensure!(query.len() <= 2048, "Shorten the memory query");
+            Ok(json!(s.search_at(query, None, 3, 0)?))
         }
         "search" => Ok(json!(s.search_at(
             req("query")?,
@@ -949,6 +998,47 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             Ok(json!({"path": p, "records": records}))
         }
         "migrate" => crate::migrate::run(&s),
+        "chats list" | "chats read" if access.client.is_some() => {
+            ensure!(
+                access
+                    .client
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("device:"))
+                    && !access.restricted()
+                    && opt("originals").is_none(),
+                "Saved chats require private device access"
+            );
+            let mut result = crate::chats::run(&s, cmd, a)?;
+            fn redact(chat: &mut Value) {
+                if let Some(summary) = chat.as_object_mut() {
+                    for key in ["path", "folders", "members"] {
+                        summary.remove(key);
+                    }
+                }
+            }
+            if let Some(list) = result.as_array_mut() {
+                list.iter_mut().for_each(redact);
+            } else {
+                redact(&mut result);
+            }
+            Ok(result)
+        }
+        "chats search" if access.client.is_some() => {
+            ensure!(
+                access
+                    .client
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("device:")),
+                "Chat search is not an AI tool"
+            );
+            // Chats have no per-line sensitivity. Only fully trusted devices can
+            // search the archive. Other phones search their live chats only.
+            if access.restricted() {
+                Ok(json!([]))
+            } else {
+                crate::chats::run(&s, cmd, a)
+            }
+        }
         c if c.starts_with("chats ") => crate::chats::run(&s, c, a),
         c if c.starts_with("reorganize ") => crate::reorganize::run(&s, c, a),
         c if c.starts_with("transfer ") => crate::transfer::run(&s, c, a),

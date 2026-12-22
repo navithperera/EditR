@@ -224,15 +224,33 @@ struct SearchPalette: View {
   @State private var search = ViewResult<[EditrEngineClient.Hit]>()
   @FocusState private var focused: Bool
   @State private var failure = ""
+  @State private var registry: [EditRCommand] = []
+  @State private var selection = 0
+  @State private var monitor: Any?
   private var changeMode: String {
     brain.mode == "direct" ? "Require approval for AI changes" : "Apply AI changes without approval"
   }
-  private var commands: [String] {
-    ["New Note", "Import AI Memories", "Open Memory Folder…", "Open Settings", changeMode]
-      .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query)
-        || ($0 == changeMode && "Switch Mode".localizedCaseInsensitiveContains(query))
-        || ($0 == "Import AI Memories" && "Paste Dump".localizedCaseInsensitiveContains(query))
-        || ($0 == "Open Memory Folder…" && "Switch Vault".localizedCaseInsensitiveContains(query)) }
+  private var commands: [EditRCommand] {
+    let extras = ["Write it for me", "Import AI Memories", "Open Memory Folder…", "Open Settings", changeMode]
+      .map { name in EditRCommand(id: name, title: name, shortcut: "") { perform(name) } }
+    let hits = query.isEmpty ? [] : (search.result(for: query) ?? [])
+    let notes = hits.map { h in
+      EditRCommand(id: "note/" + h.id, title: h.title, shortcut: h.snippet) { brain.openNote(h.path) }
+    }
+    return notes + (registry + extras).filter { CommandMatch.matches($0.title, query) }
+  }
+  private func reload() { registry = EditRCommand.rows(brain, settings: settings) }
+  private func handle(_ event: NSEvent) -> Bool {
+    guard focused, event.modifierFlags.intersection([.command,.control,.option]).isEmpty,
+      (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+    let rows = commands
+    guard !rows.isEmpty else { return false }
+    switch event.keyCode {
+    case 125, 126: selection = (selection + (event.keyCode == 125 ? 1 : rows.count - 1)) % rows.count
+    case 36, 76: if rows.indices.contains(selection) { rows[selection].perform() }
+    default: return false
+    }
+    return true
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -247,31 +265,24 @@ struct SearchPalette: View {
       } else if !query.isEmpty && search.result(for: query) == nil {
         ProgressView("Searching…").controlSize(.small)
       }
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 6) {
-          if let hits = search.result(for: query), !query.isEmpty {
-            if hits.isEmpty {
-              Text("No matching memories").foregroundStyle(.secondary)
-            }
-            ForEach(hits) { h in
-              Button { brain.openNote(h.path) } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                  Text(h.heading.map { $0.isEmpty ? h.title : "\(h.title) › \($0)" } ?? h.title)
-                    .editrFont(.headline)
-                  Text(h.snippet).editrFont(.callout).foregroundStyle(.secondary).lineLimit(3)
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-              }.buttonStyle(.plain).padding(4)
-            }
-          }
-          if !commands.isEmpty {
-            Text("Commands").editrFont(.headline).foregroundStyle(.secondary).padding(.top, 4)
-          }
-          ForEach(commands, id: \.self) { cmd in
-            Button(cmd) { perform(cmd) }.buttonStyle(.link).padding(.vertical, 2)
-          }
-        }
-      }.frame(height: 230)
-    }.padding(16).frame(width: 500).onAppear { focused = true }.task(id: query) {
+      let actions = commands
+      ChatPicker(rows: actions.map { .init(title: $0.title, detail: $0.shortcut, commandID: $0.id) },
+        selection: selection, pick: { row in actions.first(where: { $0.id == row.id })?.perform() },
+        edit: { _ in }, empty: "No matching memories or commands.", commands: false)
+    }.padding(16).frame(width: 500)
+    .onAppear {
+      focused = true
+      reload()
+      monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in handle(event) ? nil : event }
+    }
+    .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
+    .task {
+      await CommandCatalog.shared.refresh()
+      await brain.chats.reload()
+      reload()
+    }
+    .task(id: query) {
+      selection = 0
       failure = ""
       let term = query
       let token = search.begin(term)
@@ -293,6 +304,15 @@ struct SearchPalette: View {
     Task { @MainActor in
       await Task.yield()
       switch command {
+      case "Write it for me":
+        brain.area = .chat
+        let item = brain.chat.shown ?? brain.chat.open()
+        brain.chat.selected = item.id
+        if !item.room.live {
+          item.room.newChat(members: [], saveHistory: true, onAir: WavRRoom.startsOnAir,
+            solo: ChatMode.forNewChats == .solo && !item.council.on)
+        }
+        item.room.writingPrompt = true
       case "New Note": brain.sheet = .newNote
       case "Import AI Memories":
         brain.bridgeImport = true

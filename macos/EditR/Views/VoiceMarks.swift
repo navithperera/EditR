@@ -87,6 +87,53 @@ enum ComposerRow {
   static let height: CGFloat = 30
 }
 
+/// One row while the message field has room beside the buttons. In a narrow window the field
+/// takes a row of its own above them, instead of shrinking to a few letters a line. It is one
+/// layout, so the field keeps its focus and cursor when the window is resized.
+struct ComposerLayout: Layout {
+  struct Field: LayoutValueKey { static let defaultValue = false }
+  static let minimumField: CGFloat = 240
+  var spacing: CGFloat = 10
+
+  /// The field's width, and whether it needs its own row.
+  static func field(width: CGFloat, buttons: [CGFloat], spacing: CGFloat) -> (width: CGFloat, alone: Bool) {
+    let left = width - buttons.reduce(0, +) - spacing * CGFloat(buttons.count)
+    return left < minimumField ? (width, true) : (left, false)
+  }
+  private func measure(_ width: CGFloat, _ views: Subviews) -> (sizes: [CGSize], alone: Bool, row: CGFloat, text: CGFloat) {
+    var sizes = views.map { $0[Field.self] ? .zero : $0.sizeThatFits(.unspecified) }
+    let buttons = views.indices.filter { !views[$0][Field.self] }
+    let fit = Self.field(width: width, buttons: buttons.map { sizes[$0].width }, spacing: spacing)
+    var text: CGFloat = 0
+    for index in views.indices where views[index][Field.self] {
+      text = views[index].sizeThatFits(ProposedViewSize(width: fit.width, height: nil)).height
+      sizes[index] = CGSize(width: fit.width, height: text)
+    }
+    return (sizes, fit.alone, buttons.map { sizes[$0].height }.max() ?? 0, text)
+  }
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 640
+    let all = measure(width, subviews)
+    return CGSize(width: width, height: all.alone ? all.text + spacing + all.row : max(all.text, all.row))
+  }
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let all = measure(bounds.width, subviews)
+    var x = bounds.minX
+    // On their own row, the buttons after the field keep to the trailing edge.
+    let used = subviews.indices.filter { !subviews[$0][Field.self] }.map { all.sizes[$0].width + spacing }.reduce(-spacing, +)
+    for index in subviews.indices {
+      let size = all.sizes[index]
+      if subviews[index][Field.self], all.alone {
+        subviews[index].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(size))
+        x += max(0, bounds.width - used)
+      } else {
+        subviews[index].place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomLeading, proposal: ProposedViewSize(size))
+        x += size.width + spacing
+      }
+    }
+  }
+}
+
 /// The Live button's face in the window's style, with a red dot that pulses while on air.
 /// Native keeps the waveform symbol. Retro is a camera's tally light: a pixel record dot and LIVE
 /// in mono; live, the dot pulses at its eight ticks a second and throws a ring of pixels that

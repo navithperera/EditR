@@ -6,6 +6,10 @@ struct SavedChat: Decodable, Identifiable, Hashable, Sendable {
   let id, title, project, path, created, updated: String
   let posts: Int
   let participants: [String]
+  var pinned: Bool? = nil
+  var pins: [Int]? = nil
+  var branch: String? = nil
+  var branches: [String]? = nil
 }
 /// A saved chat with its messages.
 struct SavedChatContent: Decodable, Sendable {
@@ -15,9 +19,17 @@ struct SavedChatContent: Decodable, Sendable {
     var attachments: [ChatAttachment]? = nil
     /// Said in Live voice.
     var spoken: Bool? = nil
+    var answer_to: Int? = nil
+    var original: String? = nil
+    var usage: ReplyUsage? = nil
+    var helpers: [ChatHelper]? = nil
   }
   let id, title, project, path, updated: String
   let messages: [Message]
+  var pinned: Bool? = nil
+  var pins: [Int]? = nil
+  var branch: String? = nil
+  var branches: [String]? = nil
   /// Folders the chat's AIs could read, offered again when it's continued.
   var folders: [String]? = nil
   /// The AIs EditR ran in the chat, brought back when it's continued.
@@ -31,6 +43,7 @@ struct SavedChatContent: Decodable, Sendable {
     var search: Bool? = nil
     var session: String? = nil
     var folder: String? = nil
+    var cleared_through: Int? = nil
   }
 }
 
@@ -56,9 +69,9 @@ struct SavedChatContent: Decodable, Sendable {
     } catch { brain.error = error.localizedDescription }
   }
   /// A saved chat's messages and AIs.
-  func content(_ id: String) async -> SavedChatContent? {
+  func content(_ id: String, branch: String? = nil) async -> SavedChatContent? {
     do {
-      return try await brain.engine.run(["chats", "read", "--id", id] + brain.guardArgs, as: SavedChatContent.self)
+      return try await brain.engine.run(["chats", "read", "--id", id, "--originals", "desktop"] + (branch.map { ["--branch", $0] } ?? []) + brain.guardArgs, as: SavedChatContent.self)
     } catch {
       brain.error = error.localizedDescription
       return nil
@@ -75,8 +88,9 @@ struct SavedChatContent: Decodable, Sendable {
   /// Save the room's chat, updating the chat it continues. Returns false when saving failed.
   func save(_ room: WavRRoom, title: String, project: String) async -> Bool {
     struct Saved: Decodable { let id: String }
-    var input: [String: Any] = ["title": title, "project": project, "posts": room.savedMessages]
-    if !room.folders.isEmpty { input["folders"] = room.folders.map(\.path) }
+    var input: [String: Any] = ["title": title, "project": project, "posts": room.savedMessages,
+      "branch": room.branch, "pins": room.pins.sorted(), "pinned": room.pinned]
+    if !room.folders.isEmpty, room.workspace == nil { input["folders"] = room.folders.map(\.path) }
     if !room.members.isEmpty { input["members"] = room.savedMembers }
     if let id = room.chatID { input["id"] = id }
     do {
@@ -85,6 +99,7 @@ struct SavedChatContent: Decodable, Sendable {
         ["chats", "save", "--content-stdin"] + brain.guardArgs,
         input: String(decoding: data, as: UTF8.self), as: Saved.self)
       room.chatID = saved.id
+      if let space = room.workspace { CodeLibrary.shared.bind(space, chat: saved.id) }
       room.chatTitle = title
       room.chatProject = project
       await reload()
@@ -97,19 +112,35 @@ struct SavedChatContent: Decodable, Sendable {
   /// Delete saved chats, as in Settings › History, and close any of them that are open.
   func delete(_ ids: [String]) async {
     for id in ids {
+      let vault = brain.vault?.id
       do {
         _ = try await brain.engine.run(["chats", "delete", "--id", id] + brain.guardArgs, as: Ignored.self)
       } catch {
         brain.error = error.localizedDescription
+        continue
       }
       if let open = brain.chat.items.first(where: { $0.room.chatID == id }) {
         open.room.stop()
         brain.chat.close(open)
       }
+      if let vault, CodeWorkspace.enabled { await CodeLibrary.shared.deleted(chat: id, vault: vault) }
     }
     await reload()
     // Their files' copies go once nothing else uses them.
     await ChatFiles.cleanUp(brain)
+  }
+  /// Pinning a closed chat must never start a room or load its AI sessions.
+  func togglePin(_ chat: SavedChat) {
+    if let open = brain.chat.items.first(where: { $0.room.chatID == chat.id }) {
+      open.room.pin()
+      return
+    }
+    guard let vault = brain.vault?.id else { return }
+    let pinned = chat.pinned != true
+    Task {
+      guard brain.vault?.id == vault else { return }
+      await change(["pin", "--id", chat.id, "--pinned", String(pinned)])
+    }
   }
   func change(_ args: [String]) async {
     do {
@@ -236,7 +267,7 @@ struct ChatActions: View {
       Image(systemName: "ellipsis.circle")
     }
     .menuStyle(.borderlessButton).fixedSize()
-    .help("Rename, move or delete this chat")
+    .help("Pin, rename, move or delete this chat")
     .modifier(ChatPrompts(chat: chat, library: library, renaming: $renaming, newTitle: $newTitle,
       newProject: $newProject, projectName: $projectName, deleting: $deleting))
   }
@@ -252,6 +283,9 @@ struct ChatMenuItems: View {
   @Binding var projectName: String
   @Binding var deleting: Bool
   var body: some View {
+    Button(chat.pinned == true ? "Unpin Chat" : "Pin Chat", systemImage: "pin") {
+      library.togglePin(chat)
+    }
     Button("Rename…", systemImage: "pencil") {
       newTitle = chat.title
       renaming = true
@@ -319,16 +353,52 @@ struct SavedChatList: View {
   @ObservedObject var hub: ChatHub
   @State private var renamingProject: String?
   @State private var projectName = ""
+  @AppStorage("chatGroupOrder") private var preferences = Data()
+  private var vault: String { Brain.shared.vault?.id ?? "" }
+  private var allGroups: [String: ChatGroups] {
+    (try? JSONDecoder().decode([String: ChatGroups].self, from: preferences)) ?? [:]
+  }
+  private func update(_ change: (inout ChatGroups) -> Void) {
+    var all = allGroups
+    change(&all[vault, default: ChatGroups()])
+    if let data = try? JSONEncoder().encode(all) { preferences = data }
+  }
   var body: some View {
     let groups = Dictionary(grouping: chats.filter { !$0.project.isEmpty }, by: \.project)
-    ForEach(groups.keys.sorted(), id: \.self) { name in
+    let saved = allGroups[vault] ?? ChatGroups()
+    let ordered = saved.arranged(library.projects)
+    ForEach(ordered.filter { groups[$0] != nil }, id: \.self) { name in
+      let folded = saved.collapsed.contains(name)
+      let pinned = saved.pinned.contains(name)
+      let index = ordered.firstIndex(of: name) ?? 0
       Section {
-        ForEach(groups[name] ?? []) { chat in
-          ChatRow(chat: chat, library: library, hub: hub)
+        if !folded {
+          ForEach(groups[name] ?? []) { chat in
+            ChatRow(chat: chat, library: library, hub: hub)
+          }
         }
       } header: {
-        Label(name, systemImage: "folder")
+        Button {
+          update { $0.collapsed.formSymmetricDifference([name]) }
+        } label: {
+          Label(name, systemImage: pinned ? "pin.fill" : (folded ? "folder" : "folder.fill"))
+        }.buttonStyle(.plain)
+          .dropDestination(for: String.self) { ids, _ in
+            guard ids.count == 1, let id = ids.first,
+              library.listed.contains(where: { $0.id == id && $0.project != name }) else { return false }
+            Task { await library.change(["move", "--id", id, "--project", name]) }
+            return true
+          }
           .contextMenu {
+            Button(pinned ? "Unpin Project" : "Pin Project") {
+              update { $0.pinned.formSymmetricDifference([name]) }
+            }
+            Button("Move Up") {
+              update { $0.order = ordered; $0.order.swapAt(index, index - 1) }
+            }.disabled(index == 0 || saved.pinned.contains(ordered[index - 1]) != pinned)
+            Button("Move Down") {
+              update { $0.order = ordered; $0.order.swapAt(index, index + 1) }
+            }.disabled(index + 1 == ordered.count || saved.pinned.contains(ordered[index + 1]) != pinned)
             Button("Rename Project…", systemImage: "pencil") {
               projectName = name
               renamingProject = name
@@ -370,6 +440,7 @@ struct ChatRow: View {
     let open = hub.items.first { $0.room.chatID == chat.id }
     let selected = open != nil && open?.id == hub.shown?.id
     HStack(spacing: 8) {
+      if chat.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
       Text(open?.title ?? chat.title).lineLimit(1).truncationMode(.tail)
         .help(subtitle(open))
       if open?.busy == true {
@@ -392,12 +463,14 @@ struct ChatRow: View {
       .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
       .opacity(hovering || selected ? 1 : 0)
       .accessibilityLabel("Options for \(chat.title)")
-      .help("Rename, move or delete this chat")
+      .help("Pin, rename, move or delete this chat")
     }
     .contentShape(Rectangle())
     .onHover { hovering = $0 }
     // Any chat opens to carry on, as in Claude Code: no difference between new and saved.
     .onTapGesture { Task { await library.open(chat.id, in: hub) } }
+    .accessibilityAction(named: chat.pinned == true ? "Unpin Chat" : "Pin Chat") { library.togglePin(chat) }
+    .draggable(chat.id)
     .tag(open?.id)
     .contextMenu {
       if let open {

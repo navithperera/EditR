@@ -609,6 +609,7 @@ impl Store {
         let files = self.files()?;
         let mut db = self.db()?;
         let tx = db.transaction()?;
+        crate::chat_log::setup(&tx)?;
         let mut known = tx
             .prepare("SELECT path,mtime_secs,mtime_nanos,size_bytes,sha256 FROM file_state")?
             .query_map([], |r| {
@@ -649,6 +650,9 @@ impl Store {
                 continue;
             }
             changed.insert(rel.clone());
+            if rel.starts_with("_chats/") && rel.ends_with(".md") {
+                crate::chat_log::index(&tx, rel, &raw)?;
+            }
             if is_memory_path(rel) {
                 let (meta, body) = parse(&raw).with_context(|| format!("Reading {rel}"))?;
                 let field = |key: &str| meta.get(key).and_then(|v| v.as_str());
@@ -722,6 +726,9 @@ impl Store {
             }
         }
         for rel in known.keys() {
+            if rel.starts_with("_chats/") {
+                tx.execute("DELETE FROM chat_search WHERE path=?", [rel])?;
+            }
             for table in ["note_sections", "note_subsections", "note_branch"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE path=?"), [rel])?;
             }

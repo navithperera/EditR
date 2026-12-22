@@ -9,6 +9,7 @@ pub const PREVIOUS_PROTOCOLS: [&str; 5] = [
     include_str!("../resources/vault/AGENTS-0.5.2.md"),
 ];
 pub const DEFAULT_IGNORE: &str = include_str!("../resources/vault/.editrignore");
+pub mod chat_log;
 pub mod embed;
 pub mod map;
 pub mod paths;

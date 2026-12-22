@@ -469,7 +469,7 @@ private struct ChatsSettings: View {
     Form {
       Section {
         Picker(selection: $defaultMode) {
-          ForEach(ChatMode.allCases) { Text($0.title).tag($0.rawValue) }
+          ForEach(ChatMode.ordinary) { Text($0.title).tag($0.rawValue) }
         } label: {
           titled("New chats start in", ChatMode(rawValue: defaultMode)?.summary ?? "")
         }
@@ -480,6 +480,14 @@ private struct ChatsSettings: View {
         Text("Switch any chat between Solo, Group and Council at the top of the chat. Its messages stay.")
       }
       SoloLevelsSection()
+      SnippetSettings()
+      PluginSettings()
+      CodeSettings()
+      WriterSettings()
+      ChatAccessSettings()
+      RoutingSettings()
+      JobsSettings()
+      WorkflowSettings()
       Section {
         Toggle(isOn: $limitFallback) {
           titled("Use another stop when an AI is at its limit", "When Solo's AI has used up its plan's 5-hour or weekly limit, the nearest stop with another AI answers instead, and the chat says so. Limits come from Settings › Usage and from the AI's own errors.")
@@ -607,6 +615,7 @@ private struct ComputerUseSettings: View {
     // sections twice.
     let _ = changed
     return Form {
+      ShortcutSettings()
       Section {
         ComputerUsePermissions()
         Toggle(isOn: $allowsComputer) {

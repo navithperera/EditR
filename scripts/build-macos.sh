@@ -11,7 +11,7 @@ xcodebuild -project "$root/macos/EditR.xcodeproj" -scheme EditR -configuration R
 # needs no permissions, and verify-all.sh checks it is byte for byte the one it smoke-tested.
 identity="EditR Local Signing"
 app="$root/build/Xcode/Build/Products/Release/EditR.app"
-if security find-certificate -c "$identity" >/dev/null 2>&1; then
+if [[ ${EDITR_AD_HOC_ONLY:-0} != 1 ]] && security find-certificate -c "$identity" >/dev/null 2>&1; then
   /usr/bin/codesign --force --sign "$identity" --preserve-metadata=entitlements,flags,runtime "$app"
   echo "Signed EditR.app with $identity."
 fi

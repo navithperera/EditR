@@ -25,6 +25,10 @@ struct EditrEngineClient: Sendable {
   {
     try Task.checkCancellation()
     return try await Task.detached(priority: .userInitiated) {
+      // Small composer requests stay in memory. Drain stdout concurrently with
+      // stdin so a large argument cannot deadlock the two pipes.
+      let inMemory = args.first == "writer" || args.first == "code" || args.first == "plugins" || args.first == "jobs" || args.first == "projects" || args.first == "route" || args.first == "skills" || args.first == "questions"
+        || args.starts(with: ["chats", "usage"]) || args.starts(with: ["chats", "handoff"])
       // File-backed stdin prevents pipe backpressure for large memory dumps.
       let process = Process()
       process.executableURL = executable
@@ -36,24 +40,40 @@ struct EditrEngineClient: Sendable {
       // A file keeps diagnostics from blocking the engine while stdout is drained.
       let log = temporary.appendingPathComponent(UUID().uuidString + ".log")
       defer {
-        if input != nil { try? FileManager.default.removeItem(at: file) }
-        try? FileManager.default.removeItem(at: log)
+        if !inMemory, input != nil { try? FileManager.default.removeItem(at: file) }
+        if !inMemory { try? FileManager.default.removeItem(at: log) }
       }
-      if let input {
+      let pipe = Pipe()
+      if inMemory {
+        process.standardError = FileHandle.nullDevice
+        if input != nil { process.standardInput = pipe }
+      } else if let input {
         try Data(input.utf8).write(to: file, options: [.atomic, .completeFileProtection])
         process.standardInput = try FileHandle(forReadingFrom: file)
       }
-      try Data().write(to: log, options: .completeFileProtection)
-      let stderr = try FileHandle(forWritingTo: log)
-      defer { try? stderr.close() }
-      process.standardError = stderr
+      var stderr: FileHandle?
+      if !inMemory {
+        try Data().write(to: log, options: .completeFileProtection)
+        stderr = try FileHandle(forWritingTo: log)
+        process.standardError = stderr
+      }
+      defer { try? stderr?.close() }
       do { try process.run() } catch {
         throw EngineFailure(
           message:
             "EditR could not start its engine at \(executable.path). \(error.localizedDescription)")
       }
+      if inMemory, let input {
+        // An engine that stops before reading everything must not end EditR with SIGPIPE.
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        DispatchQueue.global().async {
+          try? pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+          try? pipe.fileHandleForWriting.close()
+        }
+      }
       let bytes = stdout.fileHandleForReading.readDataToEndOfFile()
       process.waitUntilExit()
+      if inMemory { try? pipe.fileHandleForReading.close() }
       guard let result = try? JSONDecoder().decode(Envelope<T>.self, from: bytes) else {
         throw Self.failure(
           status: process.terminationStatus, reason: process.terminationReason,

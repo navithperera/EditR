@@ -372,6 +372,7 @@ struct HeardText {
 /// is held whole however the pieces' work interleaves.
 @MainActor final class SpeechPieces {
   private var chain: Task<String, Never>?
+  func finalText() async -> String? { await chain?.value }
   private var generation = 0
   /// Everything transcribed so far.
   private(set) var known = ""

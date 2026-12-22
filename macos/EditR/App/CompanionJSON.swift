@@ -58,12 +58,27 @@ enum JSON: Codable, Sendable, Equatable, ExpressibleByDictionaryLiteral, Express
   }
   var string: String? { if case .string(let s) = self { s } else { nil } }
   var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
-  var int: Int? { if case .number(let n) = self { Int(n) } else { nil } }
+  var int: Int? { if case .number(let n) = self { Int(exactly: n) } else { nil } }
   var array: [JSON]? { if case .array(let a) = self { a } else { nil } }
 
   func data() -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     return (try? encoder.encode(self)) ?? Data("null".utf8)
+  }
+}
+
+/// Consume the state changes already observed for chat updates. Never create a
+/// timer, a push subscription, or a log of the owner's activity.
+struct LongChatTurns {
+  private var active: [UUID: (start: Date, last: Int)] = [:]
+  mutating func retain(_ ids: Set<UUID>) { active = active.filter { ids.contains($0.key) } }
+  mutating func finished(id: UUID, busy: Bool, last: Int, reply: Bool, now: Date = .now) -> Bool {
+    if busy {
+      if active[id] == nil { active[id] = (now,last) }
+      return false
+    }
+    guard let turn = active.removeValue(forKey: id) else { return false }
+    return reply && last > turn.last && now.timeIntervalSince(turn.start) >= 30
   }
 }

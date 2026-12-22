@@ -17,7 +17,7 @@ struct ChatList: View {
       !item.isUnused && !library.chats.contains { $0.id == item.room.chatID } && matches(item.title)
     }
     let saved = library.listed.filter { matches($0.title) || matches($0.project) }
-    let recents = saved.filter { $0.project.isEmpty }
+    let recents = saved.filter { $0.project.isEmpty && $0.pinned != true }
     List(selection: Binding(
       get: { chat.shown?.isUnused == true ? Self.newTag : chat.shown?.id },
       set: { id in
@@ -36,18 +36,24 @@ struct ChatList: View {
         .onTapGesture { searching = true }
       }
       Section {
+        ForEach(saved.filter { $0.pinned == true }) { pinned in
+          ChatRow(chat: pinned, library: library, hub: chat)
+        }
         ForEach(unsaved) { item in
           OpenChatRow(item: item, close: { chat.close(item) }).tag(item.id)
         }
         ForEach(recents) { saved in
           ChatRow(chat: saved, library: library, hub: chat)
         }
-        if unsaved.isEmpty && recents.isEmpty {
+        if unsaved.isEmpty && saved.isEmpty {
           Text(search.isEmpty ? "Your chats show here, newest first." : "No chats match \u{201C}\(search)\u{201D}.")
             .editrFont(.caption).foregroundStyle(.secondary)
         }
       } header: {
         Text("Recents")
+      }
+      if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        MessageSearch(hub: chat, library: library, query: search)
       }
       SavedChatList(chats: saved, library: library, hub: chat)
     }
@@ -111,6 +117,7 @@ private struct OpenChatRow: View {
 struct ChatDetail: View {
   @Environment(\.theme) private var theme
   @ObservedObject var chat: ChatHub
+  var focusMode = false
   @AppStorage("chatShowsAIs") private var showsAIs = true
   var body: some View {
     Group {
@@ -121,8 +128,9 @@ struct ChatDetail: View {
     // Hide AIs is the window's panel button in VaultHome, so the toolbar is the same in every place.
     .inspector(
       isPresented: Binding(
-        get: { showsAIs && chat.shown != nil },
-        set: { showsAIs = $0 })
+        get: { !focusMode && showsAIs && chat.shown != nil },
+        // Focus hides the panel through the old binding, so ask for the mode as it is now.
+        set: { if !Brain.shared.focusMode { showsAIs = $0 } })
     ) {
       if let item = chat.shown {
         ChatMembers(room: item.room, council: item.council).id(item.id)

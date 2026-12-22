@@ -4,7 +4,7 @@ EditR is a local-first Markdown memory vault for AI assistants. It runs on Apple
 
 | | Where | Status |
 |---|---|---|
-| **Mac** | `macos/` | Released (0.5.7) |
+| **Mac** | `macos/` | Released (0.7.0), [Mac development checklist](docs/mac-verification.md) |
 | **Windows** | `windows/`, [see below](#editr-on-windows-preview) | Preview, on the `feature/windows` branch |
 | **Android** | `android/`, [see below](#editr-for-android) | Companion app for the Mac and the Windows PC |
 
@@ -72,6 +72,50 @@ Notes are always saved in full.
 **Permission requests:** EditR can answer Claude Code's, Codex's and Antigravity's requests to run a command or change a file. Turn this on per app in Settings › Connected AIs. Each request appears in EditR and in the menu bar with the exact command and **Allow**, **Deny** (with an optional note) and **Ask There**. **Explain** describes it in plain words, using Apple Intelligence, your installed AI apps or the AI in the chat. If you don't answer in time, or EditR is closed, the app asks you itself.
 
 ## Chat
+
+Auto uses your first Solo stop for Easy requests, your starting stop for Standard and the last stop for Hard. Cost or speed preferences can change the choice. Phones can post in chats without shared folders. Saved history requires private access.
+
+**Code mode is optional on Mac.** Turn on Show Code mode in Settings → Chats. Select Code in an idle off-air chat with no folders. Choose a trusted repository and a separate worktree location outside it. Check the branch, file viewer and changes in the side panel. The panel's read-only terminal runs simple commands such as ls, cat, grep and diff inside the worktree. Open Terminal.app to stage changes and start your own local preview. Review the staged text, edit the request description and confirm before publishing. Your own signed-in gh or glab is required. Removing a clean worktree is available in Settings. Changed worktrees and commits are kept.
+
+In Settings → Chats → Plugins, choose a folder and review its prompts. Installed plugins start switched off. Enable one to use its snippets and skills with /, or copy its jobs and workflows into your own drafts. Try [Meeting notes](scripts/example-plugin) and see the [plugin format](docs/plugins.md).
+
+In a private chat, choose which plugin references an AI may look up. Turn off the plugin to revoke access. When handing off a conversation, select any attachments the next AI should receive. Files start unchecked. Scheduled jobs can use Auto to choose an available model.
+
+On Mac, set up a read-only job in Settings → Chats. EditR must be open. Use a time, a folder change, a new memory or a paired phone as the trigger. Adding a chat folder as a project lets EditR include matching text and the project note in replies.
+
+Hold push-to-talk to dictate a draft or begin writing a prompt. Escape cancels while recording. Review the draft before sending. You can record app switches and labelled clicks as a workflow. Check the steps, fill in text when needed and approve each step on replay. If a step fails, the workflow waits there for you to try again, skip it or stop. Type /workflow to choose one. A job or an AI can suggest a workflow for you to review.
+
+On Mac, an invited AI can request a new chat with a title. Check the name and request in the current chat. Approving gives the requester a new on-air invitation to a saved Solo chat with read-only access. Names are self-reported. Decline any request you do not recognize.
+
+The Mac companion now accepts signed on-device task starts and requests for recent screen frames from paired phones with control access. A phone app update is still required for these controls.
+
+In Council, choose **More › Debate** and pick a judge and two or three rounds. The AIs answer independently first. The judge explains the differences. Expand **How the council worked** to see each position. Your effort limits still apply. In ordinary chat, supported CLI replies show **Helpers**. Expand a helper to read its work before closing the chat.
+
+Turn on **Auto** in the Solo effort control to choose a ready model. Auto uses message length and file count to rank your Solo stops and can fall back to local models. Settings › Chats lets you favour lower cost or recent speed. A cloud AI needs a successful turn or a refreshed plan reading in the past hour.
+
+**Work offline** takes rooms off air and blocks new cloud AI runs. When the network drops for more than a few seconds, local models can still answer. Review waiting messages in the composer when you're online. They stay in memory until the chat closes or you discard them.
+
+On Mac, right-click an AI in the members panel and choose **Hand off to…**. Edit the preview and send it to just that member. Long chats include the opening request, excerpts and recent messages. Files are listed by name. Solo switches to the recipient. Other participants in an on-air room can still see the resulting reply.
+
+The members panel shows reported token totals by model. Plan windows turn orange at 90%. API key plans show an estimate when prices are known. Providers that omit usage may leave gaps.
+
+On Mac, sharing a folder starts read only. From the control below the composer choose a different setting per CLI member. Ask each time shows the proposed replacement before you decide. Auto-accept edits can replace existing plain text, Markdown and CSV or TSV documents up to 256 KB. Full access is available only after enabling it in Settings › Chats and going off air. It currently has the same document limits. Shell commands, arbitrary tools and new files are unsupported. An edited file keeps its permissions, access list and Finder tags. Read-only files are refused. Gemini can register EditR's local tool server. Rewind can restore recent file changes from this session when their contents still match.
+
+On Mac, search messages from the chat list and click a result to jump to it. Pin a chat or message from its menu. Click a project to collapse it, use its menu to reorder or pin it, or drop a saved chat on it. Open a chat in another window to keep the same conversation in view.
+
+With saving on and an idle Solo or Group room off air, choose **Edit and Branch** or **Rewind to Here** on one of your messages. Switch branches above the chat. Use this version on every Mac before editing branched chats. Older versions cannot read the new history correctly.
+
+On Mac, **⌘K** finds actions, settings, chats, notes, models and commands. **⌘⇧F** focuses on chat and holds unsolicited on-air posts. The first reply to an explicit mention or card answer comes through. Exit Focus to see them. Drop a file on EditR in Finder to attach it in a fresh Solo chat.
+
+Settings › Computer Use offers two optional shortcuts. Quick capture lets you dictate, drop a selection or small text file, ask Solo, or save through the memory organizer. Computer Use opens a prompt for the frontmost app and runs with the on-device model. Press **⌃⌥Esc** to stop.
+
+On Mac, choose **Write it for me** beside the message, type **/prompt**, or find it in **⌘K**. Type or dictate notes, choose a recipient and ask for a draft. You can skip questions, edit, copy or send. Settings › Chats lets you choose Apple Intelligence or a local LM Studio model and opt into sending drafts automatically. The writer sees recent chat messages and file names. Choose Find memories for this draft to select up to three normal-access excerpts. When you send, the saved chat includes your original notes.
+
+An AI can ask a question with choices. Pick an option, enter your own answer or skip. In a group only the asking member is prompted to reply. Everyone on air can still read posted answers. Cards cannot approve actions.
+
+On Mac, type **@** to choose an AI by name, including a particular copy in a group. Type **/** to find a personal skill, a saved snippet or a chat control. Use ↑ and ↓, Return or Tab to insert, and Esc to dismiss. For example, type `@Claude Opus #2 /review` followed by your request. A command goes to matching members only. A connected AI on air can still read the room.
+
+Save reusable text in **Settings › Chats › Snippets** or from the list. Write `{{topic}}` where EditR should ask for a value. Review the inserted text before sending. Council accepts snippets and answers as one. To run a skill, use Solo or Group with Computer Use off.
 
 The **Chat** tab lists your open chats and saved chats. **New Chat** opens an empty chat; it shows only while you're in a chat that has started, since an empty one is reused. Several chats can run at once; close one with its ✕. Each chat has two modes, switched at the top at any time:
 

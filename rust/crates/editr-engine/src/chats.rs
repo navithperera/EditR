@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-const MARK: &str = "<!-- wavr ";
+use editr_core::chat_log::{END, Log, MARK, REV};
+use std::io::Write;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Post {
@@ -37,6 +38,21 @@ pub struct Post {
     /// Said in Live voice and written down by speech recognition.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_to: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helpers: Vec<Helper>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Helper {
+    id: String,
+    parent: Option<String>,
+    task: String,
+    status: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -84,6 +100,12 @@ fn size(bytes: u64) -> String {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Meta {
+    #[serde(default = "main_branch")]
+    branch: String,
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    pins: Vec<u64>,
     id: String,
     title: String,
     #[serde(default)]
@@ -118,8 +140,13 @@ struct Member {
     session: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cleared_through: Option<u64>,
 }
 
+fn main_branch() -> String {
+    "main".into()
+}
 impl Member {
     fn check(&self) -> Result<()> {
         let short = |v: &str, n: usize| v.chars().count() <= n && !v.contains(['\n', '\r']);
@@ -179,10 +206,15 @@ fn files(s: &Store) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
-    let (meta, body) = parse(text)?;
-    let meta: Meta = serde_yaml::from_value(meta.into()).context("Chat details are missing")?;
+    let log = Log::read(text)?;
+    Ok((
+        serde_json::from_value(log.meta)?,
+        decode(&log.branches[&log.active]),
+    ))
+}
+fn decode(blocks: &[&str]) -> Vec<Post> {
     let mut posts: Vec<Post> = vec![];
-    for block in body.split(MARK).skip(1) {
+    for block in blocks {
         let Some((head, rest)) = block.split_once(" -->") else {
             continue;
         };
@@ -196,6 +228,11 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
             attachments: Vec<Attachment>,
             #[serde(default)]
             spoken: bool,
+            answer_to: Option<u64>,
+            original: Option<String>,
+            usage: Option<Value>,
+            #[serde(default)]
+            helpers: Vec<Helper>,
         }
         let Ok(head) = serde_json::from_str::<Head>(head.trim()) else {
             continue;
@@ -222,9 +259,13 @@ fn read(text: &str) -> Result<(Meta, Vec<Post>)> {
             kind: head.kind,
             attachments: head.attachments,
             spoken: head.spoken,
+            answer_to: head.answer_to,
+            original: head.original,
+            usage: head.usage,
+            helpers: head.helpers,
         });
     }
-    Ok((meta, posts))
+    posts
 }
 fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
     let mut body = format!("# {}\n", meta.title);
@@ -236,6 +277,23 @@ fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
         if p.spoken {
             head["spoken"] = json!(true);
         }
+        if let Some(id) = p.answer_to {
+            head["answer_to"] = json!(id);
+        }
+        if !p.helpers.is_empty() {
+            head["helpers"] = json!(p.helpers);
+        }
+        if let Some(usage) = &p.usage {
+            head["usage"] = usage.clone();
+        }
+        if let Some(original) = &p.original {
+            head["original"] = json!(original);
+        }
+        // Neither user text nor attachment names can close or open the JSON comment.
+        let head = head
+            .to_string()
+            .replace('<', r"\u003c")
+            .replace('>', r"\u003e");
         let when = chrono::DateTime::parse_from_rfc3339(&p.date)
             .map(|d| {
                 d.with_timezone(&chrono::Local)
@@ -244,7 +302,11 @@ fn write(meta: &Meta, posts: &[Post]) -> Result<String> {
             })
             .unwrap_or_else(|_| p.date.clone());
         // A message line that looks like a record marker would split the message on reading.
-        let message = p.message.replace(MARK, "<!--  wavr ");
+        let message = p
+            .message
+            .replace(MARK, "<!--  wavr ")
+            .replace("<!-- editr-revision ", "<!--  editr-revision ")
+            .replace("<!-- editr-end -->", "<!--  editr-end -->");
         let files: Vec<String> = p.attachments.iter().map(Attachment::line).collect();
         let text = [message.trim().to_owned(), files.join("\n")]
             .into_iter()
@@ -281,7 +343,39 @@ fn store(s: &Store, old: Option<&str>, meta: &Meta, posts: &[Post]) -> Result<St
     if old != Some(rel.as_str()) {
         ensure!(!target.exists(), "Another chat already uses that name");
     }
-    atomic(&target, write(meta, posts)?.as_bytes(), 0o644)?;
+    if let Some(old) = old {
+        let source = s.resolve(old, false)?;
+        let previous = fs::read_to_string(&source)?;
+        let log = Log::read(&previous)?;
+        ensure!(log.meta["id"] == meta.id, "Chat changed while saving");
+        let base = if log.branches.contains_key(&meta.branch) {
+            &meta.branch
+        } else {
+            &log.active
+        };
+        ensure!(
+            log.branches.len() < 128 || log.branches.contains_key(&meta.branch),
+            "Too many branches"
+        );
+        let prior = decode(&log.branches[base]);
+        let keep = prior.iter().zip(posts).take_while(|(a, b)| a == b).count();
+        let suffix = write(meta, &posts[keep..])?;
+        let (_, body) = parse(&suffix)?;
+        let messages = body.split_once('\n').map_or("", |(_, s)| s);
+        let head = json!({"meta":meta,"base":base,"keep":keep})
+            .to_string()
+            .replace('<', r"\u003c")
+            .replace('>', r"\u003e");
+        let update = format!("{REV}{head} -->\n{messages}{END}\n");
+        if old == rel {
+            let mut file = fs::OpenOptions::new().append(true).open(&target)?;
+            file.write_all(update.as_bytes())?;
+        } else {
+            atomic(&target, (previous + &update).as_bytes(), 0o644)?;
+        }
+    } else {
+        atomic(&target, write(meta, posts)?.as_bytes(), 0o644)?;
+    }
     if let Some(old) = old.filter(|o| *o != rel) {
         let from = s.resolve(old, false)?;
         editr_core::platform::remove_file(&from)?;
@@ -296,9 +390,63 @@ fn store(s: &Store, old: Option<&str>, meta: &Meta, posts: &[Post]) -> Result<St
     Ok(rel)
 }
 fn summary(rel: &str, meta: &Meta, posts: &[Post]) -> Value {
-    json!({"id": meta.id, "title": meta.title, "project": meta.project, "path": rel,
+    json!({"branch":meta.branch,"pinned":meta.pinned,"pins":meta.pins,"id": meta.id, "title": meta.title, "project": meta.project, "path": rel,
         "created": meta.created, "updated": meta.updated, "posts": posts.len(),
         "participants": meta.participants, "folders": meta.folders, "members": meta.members})
+}
+
+// Cleanup must fail closed even when an older branch, an inactive vault or an
+// excluded chat can't be read. Normal chat display can tolerate partial records.
+fn collect_attachments(
+    vault: &Path,
+    hashes: &mut std::collections::BTreeSet<String>,
+) -> Result<()> {
+    ensure!(vault.symlink_metadata()?.is_dir(), "Missing vault");
+    let folder = vault.join(CHATS);
+    match folder.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        info => ensure!(info?.is_dir(), "Invalid chat folder"),
+    }
+    let mut stack = vec![folder];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            ensure!(kind.is_file(), "Unexpected link or special file");
+            if !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
+                continue;
+            }
+            let text = fs::read_to_string(path)?;
+            let log = Log::read(&text)?;
+            serde_json::from_value::<Meta>(log.meta)?;
+            ensure!(
+                text.split(REV).skip(1).all(|part| part.contains(END)),
+                "Incomplete chat revision"
+            );
+            for blocks in log.branches.values() {
+                let posts = decode(blocks);
+                ensure!(
+                    !posts.is_empty() && posts.len() == blocks.len(),
+                    "Incomplete chat"
+                );
+                for post in posts {
+                    for file in post.attachments {
+                        file.check()?;
+                        hashes.insert(file.sha256);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
@@ -311,36 +459,11 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
         // then deletes nothing.
         "chats attachments" => {
             let mut hashes = std::collections::BTreeSet::new();
-            let mut complete = true;
-            for vault in &s.config.vaults {
-                let folder = vault.path.join(CHATS);
-                if !vault.path.is_dir() {
-                    complete = false;
-                    continue;
-                }
-                let mut stack = vec![folder];
-                while let Some(dir) = stack.pop() {
-                    let Ok(entries) = fs::read_dir(&dir) else {
-                        continue;
-                    };
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if path.is_dir() {
-                            stack.push(path);
-                        } else if path.extension().is_some_and(|e| e == "md") {
-                            let Ok(text) = fs::read_to_string(&path) else {
-                                complete = false;
-                                continue;
-                            };
-                            if let Ok((_, posts)) = read(&text) {
-                                for post in posts {
-                                    hashes.extend(post.attachments.into_iter().map(|a| a.sha256));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let complete = s
+                .config
+                .vaults
+                .iter()
+                .all(|vault| collect_attachments(&vault.path, &mut hashes).is_ok());
             return Ok(json!({"sha256": hashes, "complete": complete}));
         }
         "chats list" => {
@@ -354,9 +477,51 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             list.sort_by(|a, b| b["updated"].as_str().cmp(&a["updated"].as_str()));
             return Ok(json!(list));
         }
+        "chats search" => {
+            ensure!(
+                opt("client").is_none() && opt("client_id").is_none(),
+                "Desktop search only"
+            );
+            let terms = req("query")?
+                .split_whitespace()
+                .take(16)
+                .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))
+                .collect::<Vec<_>>();
+            if terms.is_empty() {
+                return Ok(json!([]));
+            }
+            let db = s.db()?;
+            let mut stmt=db.prepare("SELECT chat,post,date,title,sender,message FROM chat_search WHERE chat_search MATCH ? ORDER BY rank LIMIT 100")?;
+            let hits=stmt.query_map([terms.join(" AND ")],|r|Ok(json!({"chat":r.get::<_,String>(0)?,"post":r.get::<_,i64>(1)?,"date":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?,"sender":r.get::<_,String>(4)?,"message":r.get::<_,String>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            return Ok(json!(hits));
+        }
         "chats read" => {
             let (rel, meta, posts) = find(s, req("id")?)?;
             let mut v = summary(&rel, &meta, &posts);
+            let mut posts = posts;
+            if opt("originals") == Some("desktop") {
+                let raw = fs::read_to_string(s.resolve(&rel, false)?)?;
+                let log = Log::read(&raw)?;
+                v["branches"] = json!(log.order);
+                if let Some(branch) = opt("branch") {
+                    posts = decode(log.branches.get(branch).context("Unknown branch")?);
+                    v["branch"] = json!(branch);
+                    if branch != log.active {
+                        v["pins"] = log.pins[branch].clone();
+                        for member in v["members"].as_array_mut().into_iter().flatten() {
+                            member["session"] = json!("");
+                            member["folder"] = json!("");
+                        }
+                    }
+                }
+            }
+            if opt("originals") != Some("desktop") {
+                for post in &mut posts {
+                    post.original = None;
+                    post.usage = None;
+                    post.helpers.clear();
+                }
+            }
             v["messages"] = json!(posts);
             return Ok(v);
         }
@@ -372,6 +537,14 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                     "A message can have up to 10 files"
                 );
                 p.attachments.iter().try_for_each(Attachment::check)?;
+                ensure!(
+                    p.helpers.len() <= 32
+                        && p.helpers.iter().all(|h| h.id.len() <= 120
+                            && h.task.len() <= 160
+                            && h.status.len() <= 30
+                            && h.parent.as_ref().is_none_or(|s| s.len() <= 120)),
+                    "Invalid helper summary"
+                );
             }
             let folders: Vec<String> = match input.get("folders") {
                 Some(v) if !v.is_null() => serde_json::from_value(v.clone())
@@ -405,7 +578,26 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
             }
             // Saving a chat that was continued updates the same file.
             let existing = input["id"].as_str().and_then(|id| find(s, id).ok());
+            let previous = existing.as_ref().map(|(_, m, _)| m);
+            let branch = input["branch"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| previous.map(|m| m.branch.clone()))
+                .unwrap_or_else(main_branch);
+            ensure!(
+                branch == "main" || uuid::Uuid::parse_str(&branch).is_ok(),
+                "Invalid branch"
+            );
             let meta = Meta {
+                branch,
+                pinned: input["pinned"]
+                    .as_bool()
+                    .unwrap_or_else(|| previous.is_some_and(|m| m.pinned)),
+                pins: if let Some(value) = input.get("pins") {
+                    serde_json::from_value(value.clone())?
+                } else {
+                    previous.map(|m| m.pins.clone()).unwrap_or_default()
+                },
                 id: input["id"]
                     .as_str()
                     .filter(|_| existing.is_some())
@@ -428,6 +620,16 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                 &posts,
             )?;
             json!({"id": meta.id, "path": rel})
+        }
+        "chats pin" => {
+            ensure!(opt("_client").is_none(), "Desktop pinning only");
+            let pinned = req("pinned")?.parse::<bool>()?;
+            let (rel, mut meta, posts) = find(s, req("id")?)?;
+            if meta.pinned == pinned {
+                return Ok(json!({"id": meta.id, "path": rel}));
+            }
+            meta.pinned = pinned;
+            json!({"id": meta.id, "path": store(s, Some(&rel), &meta, &posts)?})
         }
         "chats rename" | "chats move" => {
             let (rel, mut meta, posts) = find(s, req("id")?)?;
@@ -481,6 +683,9 @@ mod tests {
     #[test]
     fn chats_round_trip_through_markdown() {
         let meta = Meta {
+            branch: main_branch(),
+            pinned: false,
+            pins: vec![],
             id: "0c25feb3-2211-494e-846a-7cfe93f5bce7".into(),
             title: "Windows port".into(),
             project: "EditR".into(),
@@ -499,6 +704,10 @@ mod tests {
                 kind: "owner".into(),
                 attachments: vec![],
                 spoken: false,
+                answer_to: Some(42),
+                usage: None,
+                helpers: vec![],
+                original: Some("Notes --> <!-- wavr sample".into()),
             },
             Post {
                 id: 2,
@@ -509,11 +718,17 @@ mod tests {
                 kind: "ai".into(),
                 attachments: vec![],
                 spoken: false,
+                answer_to: None,
+                usage: None,
+                helpers: vec![],
+                original: None,
             },
         ];
         let text = write(&meta, &posts).unwrap();
         assert!(text.contains("# Windows port\n") && text.contains("**Codex** · "));
         let (back, read_posts) = read(&text).unwrap();
+        assert_eq!(read_posts[0].original, posts[0].original);
+        assert_eq!(read_posts[0].answer_to, Some(42));
         assert_eq!(back.title, "Windows port");
         assert_eq!(read_posts.len(), 2);
         assert_eq!(read_posts[0], posts[0]);
@@ -529,6 +744,9 @@ mod tests {
     #[test]
     fn attachments_round_trip_and_read_as_lines() {
         let meta = Meta {
+            branch: main_branch(),
+            pinned: false,
+            pins: vec![],
             id: "4d3c2b1a-2211-494e-846a-7cfe93f5bce7".into(),
             title: "Files".into(),
             project: String::new(),
@@ -544,6 +762,7 @@ mod tests {
                 search: true,
                 session: "8f0c-session".into(),
                 folder: "/private/var/folders/x/T/editr-chat-1".into(),
+                cleared_through: Some(41),
             }],
         };
         let file = |name: &str, kind: &str, size: u64| Attachment {
@@ -564,6 +783,10 @@ mod tests {
                     file("notes.pdf", "document", 820),
                 ],
                 spoken: false,
+                answer_to: None,
+                usage: None,
+                helpers: vec![],
+                original: None,
             },
             Post {
                 id: 2,
@@ -573,6 +796,10 @@ mod tests {
                 kind: "owner".into(),
                 attachments: vec![file("log.txt", "text", 12_345)],
                 spoken: true,
+                answer_to: None,
+                usage: None,
+                helpers: vec![],
+                original: None,
             },
             Post {
                 id: 3,
@@ -582,6 +809,10 @@ mod tests {
                 kind: "ai".into(),
                 attachments: vec![],
                 spoken: false,
+                answer_to: None,
+                usage: None,
+                helpers: vec![],
+                original: None,
             },
         ];
         let text = write(&meta, &posts).unwrap();

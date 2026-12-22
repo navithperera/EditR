@@ -119,8 +119,25 @@ struct EffortSlider: View {
 struct MixRMore: View {
   @Binding var budget: MixRBudget
   @Binding var leadership: MixRLeadership
+  @ObservedObject var conversation: MixRConversation
+  @ObservedObject var room: WavRRoom
   var body: some View {
     Form {
+      Section {
+        Toggle("Debate", isOn: $conversation.debating)
+        if conversation.debating {
+          Picker("Rounds", selection: $conversation.debateRounds) {
+            Text("2").tag(2)
+            Text("3").tag(3)
+          }.pickerStyle(.segmented)
+          Picker("Judge", selection: $conversation.judge) {
+            Text("First available AI").tag("")
+            ForEach(room.members) { member in Text(member.name).tag(member.name) }
+          }
+          Text("Each AI answers independently first. The judge explains where they disagree. Budget limits still apply.")
+            .editrFont(.caption).foregroundStyle(.secondary)
+        }
+      }.disabled(conversation.running)
       Section {
         Picker("Budget by", selection: $budget.mode) {
           ForEach(MixRBudget.Mode.allCases, id: \.self) { Text($0.title).tag($0) }

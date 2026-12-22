@@ -12,7 +12,7 @@ enum ChatFolders {
   /// System folders no chat may hand to an AI.
   static let systemFolders = ["/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/etc", "/var", "/cores", "/dev"]
   /// Folders inside the home folder that hold keys, settings or other apps' data.
-  static let privateHomeFolders = ["Library", ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".gemini", ".claude", ".codex"]
+  static let privateHomeFolders = ["Library", ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".gemini", ".claude", ".codex", ".agents"]
 
   /// Why AIs may not read a folder, or nil when they may.
   static func refusal(
@@ -41,6 +41,12 @@ enum ChatFolders {
 
   /// The path with symbolic links resolved, so /tmp and /private/tmp count as one.
   static func resolved(_ url: URL) -> String {
+    // Foundation can abbreviate /private/var back to /var, which is a symlink.
+    // Use the physical spelling shared by the descriptor walk and Rust.
+    if let physical = realpath(url.path, nil) {
+      defer { free(physical) }
+      return String(cString: physical)
+    }
     let path = url.standardizedFileURL.resolvingSymlinksInPath().path
     return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
   }
@@ -64,9 +70,10 @@ enum ChatFolders {
       guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
       for name in names.sorted() {
         let path = folder + "/" + name
-        var directory: ObjCBool = false
-        FileManager.default.fileExists(atPath: path, isDirectory: &directory)
-        if directory.boolValue {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { continue }
+        let directory = info.st_mode & S_IFMT == S_IFDIR
+        if directory {
           if depth < 2, name != ".git", name != "node_modules" { scan(path, depth: depth + 1) }
         } else if looksSecret(name) {
           found.append(String(path.dropFirst(root.count + 1)))
@@ -91,10 +98,11 @@ enum ChatFolders {
       for name in names.sorted() where !name.hasPrefix(".") && name != "node_modules" {
         guard entries.count < limit else { break }
         let path = relative.isEmpty ? name : relative + "/" + name
-        var directory: ObjCBool = false
-        FileManager.default.fileExists(atPath: folder + "/" + name, isDirectory: &directory)
-        entries.append(directory.boolValue ? path + "/" : path)
-        if directory.boolValue { queue.append(path) }
+        var info = stat()
+        guard lstat(folder + "/" + name, &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { continue }
+        let directory = info.st_mode & S_IFMT == S_IFDIR
+        entries.append(directory ? path + "/" : path)
+        if directory { queue.append(path) }
       }
     }
     return entries

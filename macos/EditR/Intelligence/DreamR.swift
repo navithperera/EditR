@@ -127,7 +127,10 @@ import UserNotifications
     defer { if case .dreaming = phase { phase = .idle } }
     do {
       if brain.mixr.tools.isEmpty { await brain.mixr.load() }
-      let choice = self.choice ?? Self.defaultChoice(brain.mixr.tools)
+      var choice = self.choice ?? Self.defaultChoice(brain.mixr.tools)
+      if ModelRouting.shared.offline, !choice.council, choice.member.engine.command != nil {
+        choice = ReorganizeChoice(member: MixRMember(engine: .apple))
+      }
       struct Snapshot: Decodable { let raw: String? }
       var notes: [(path: String, raw: String)] = []
       for row in brain.notes {

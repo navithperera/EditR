@@ -82,8 +82,19 @@ enum ChatFiles {
   }
   /// The copy, if this Mac has it.
   static func file(_ a: ChatAttachment) -> URL? {
+    guard a.sha256.utf8.count == 64, a.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+      !a.name.isEmpty, ![".",".."].contains(a.name), !a.name.contains("/"), !a.name.contains(":"),
+      !a.name.utf8.contains(0), (1...maxFileBytes).contains(a.size) else { return nil }
     let url = location(a)
-    return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+      info.isRegularFile == true, info.isSymbolicLink != true, info.fileSize == a.size else { return nil }
+    return url
+  }
+
+  static func verified(_ a: ChatAttachment) -> Bool {
+    guard let url = file(a), let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+      data.count == a.size else { return false }
+    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == a.sha256
   }
 
   /// Copies a file into the chat's files and describes it.
@@ -227,6 +238,8 @@ enum ChatFiles {
   static func stage(_ files: [ChatAttachment]) throws -> (folder: URL, files: [URL]) {
     let turn = FileManager.default.temporaryDirectory.appendingPathComponent("editr-files-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: turn, withIntermediateDirectories: true)
+    var complete = false
+    defer { if !complete { try? FileManager.default.removeItem(at: turn) } }
     var staged: [URL] = []
     var used: Set<String> = []
     for a in files {
@@ -248,6 +261,7 @@ enum ChatFiles {
       }
       staged.append(target)
     }
+    complete = true
     return (turn, staged)
   }
 

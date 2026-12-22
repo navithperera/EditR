@@ -188,12 +188,12 @@ struct LMStudioSeat: MixRSeat {
       roster = restore("mixrRoster", as: [MixRMember].self) ?? []
     }
     tools = await Task.detached { AICommand.installed() }.value
-    if let codex = tools.first(where: { $0.kind == .codex }) {
+    if !ModelRouting.shared.offline, let codex = tools.first(where: { $0.kind == .codex }) {
       let split = MixRCatalog.newestFirst(await AICommand.codexModels(codex), slug: \.slug)
       MixRCatalog.codexModels = split.newest
       MixRCatalog.codexOlderModels = split.older
     }
-    if let gemini = tools.first(where: { $0.kind == .gemini }) {
+    if !ModelRouting.shared.offline, let gemini = tools.first(where: { $0.kind == .gemini }) {
       MixRCatalog.geminiModels = await AICommand.geminiModels(gemini)
     }
     lmModels = await LMStudio.models()
@@ -226,13 +226,17 @@ struct LMStudioSeat: MixRSeat {
 
   /// The seats for the members that are on, in leader order.
   func seats() -> [any MixRSeat] {
-    roster.filter(\.enabled).compactMap(seat(for:))
+    let available = roster.filter(\.enabled).compactMap(seat(for:))
+    if available.isEmpty, ModelRouting.shared.offline, SystemLanguageModel.default.isAvailable {
+      return [AppleSeat()]
+    }
+    return available
   }
   /// The seat for an AI EditR runs in a chat, so a chat's AIs can sit as its council.
   func seat(for m: WavRRoom.Member) -> (any MixRSeat)? {
     switch m.engine {
     case .command(let kind, let model, let effort, let search):
-      guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
+      guard !ModelRouting.shared.offline, let tool = tools.first(where: { $0.kind == kind }) else { return nil }
       return CommandSeat(name: m.name, tool: tool, model: model, effort: effort, webSearch: search)
     case .apple: return AppleSeat(name: m.name)
     case .lmStudio(let model): return LMStudioSeat(name: m.name, model: model)
@@ -243,7 +247,7 @@ struct LMStudioSeat: MixRSeat {
     switch m.engine {
     case .claude, .codex, .gemini:
       let kind: AICommand.Kind = m.engine == .claude ? .claude : m.engine == .codex ? .codex : .gemini
-      guard let tool = tools.first(where: { $0.kind == kind }) else { return nil }
+      guard !ModelRouting.shared.offline, let tool = tools.first(where: { $0.kind == kind }) else { return nil }
       return CommandSeat(name: m.name, tool: tool, model: m.model, effort: m.effort, webSearch: m.searches)
     case .apple: return AppleSeat(name: m.name)
     case .lmStudio: return LMStudioSeat(name: m.name, model: m.model)
@@ -306,6 +310,9 @@ struct LMStudioSeat: MixRSeat {
 @MainActor final class MixRConversation: ObservableObject {
   /// Council mode is on: the owner's messages go to the council instead of each AI in turn.
   @Published var on = false
+  @Published var debating = false
+  @Published var debateRounds = 2
+  @Published var judge = ""
   @Published private(set) var running = false
   /// What the council is doing on the current question.
   @Published private(set) var live: [MixREvent] = []
@@ -326,7 +333,7 @@ struct LMStudioSeat: MixRSeat {
   /// also answer one by one.
   /// The council reads attached files as text: documents' and text files' contents go with the
   /// question, and pictures are named, since not every member can look at them.
-  func ask(_ question: String, files: [ChatAttachment] = []) {
+  func ask(_ question: String, files: [ChatAttachment] = [], original: String? = nil) {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty || !files.isEmpty, !running else { return }
     let room = self.room
@@ -334,7 +341,7 @@ struct LMStudioSeat: MixRSeat {
     // The chat so far, as the council's context: Group replies, invited AIs and earlier answers.
     let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" + WavRRoom.fileNote($0) }
       .joined(separator: "\n\n")
-    room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true, attachments: files)
+    room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true, attachments: files, original: original)
     // Council members run without tools, so shared folders reach them as lists of names.
     let question = text + ChatFiles.forTextModel(files) + ChatFolders.forTextModel(room.folders)
     running = true
@@ -343,7 +350,8 @@ struct LMStudioSeat: MixRSeat {
     let setup = self.setup
     task = Task {
       if setup.tools.isEmpty { await setup.load() }
-      let seats = room.members.compactMap(setup.seat(for:))
+      var seats = room.members.compactMap(setup.seat(for:))
+      if seats.isEmpty, ModelRouting.shared.offline, SystemLanguageModel.default.isAvailable { seats = [AppleSeat()] }
       guard !Task.isCancelled else { return }
       guard !seats.isEmpty else {
         room.issue = "Council mode needs AIs EditR runs in this chat. Add some with Add AI."
@@ -353,7 +361,13 @@ struct LMStudioSeat: MixRSeat {
       let council = MixRCouncil(
         seats: seats, budget: setup.budget, leadership: setup.leadership,
         onEvent: { event in self.live.append(event) })
-      let outcome = await council.run(question: question, context: context)
+      let outcome: MixROutcome
+      if debating {
+        outcome = await council.debate(question: question, context: context, rounds: debateRounds,
+          judge: judge.isEmpty ? seats[0].name : judge)
+      } else {
+        outcome = await council.run(question: question, context: context)
+      }
       if Task.isCancelled { return }
       if let id = room.councilPost(sender: "MixR", message: outcome.answer) { outcomes[id] = outcome }
       finish()

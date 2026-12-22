@@ -524,6 +524,34 @@ The Mac added these in 0.7.0; the plan is in `docs/0.7.0-plan.md`. The engine pa
 
 ## 27. Phases
 
+- [ ] Port attachment selection and integrity checks, per-chat static plugin references, Auto jobs and guarded retries. Keep chat tools unavailable on Windows until the desktop broker checks grants.
+
+- [ ] Match cursor edits, selected writer context, job workflow suggestions, Focus reply exceptions and chat.finished events.
+
+- [ ] Port the optional Code mode, adapt Git configuration isolation and CLI discovery for Windows, test worktree retention, preview, terminal, publishing and signed chat.edit answers.
+
+- [ ] Add desktop plugin review, digest checks, template drafts and phone command revocation with the shared plugins engine commands.
+
+- [ ] Port the job scheduler, folder change notifications, project context, press-and-hold voice, workflow review and signed phone job challenges.
+
+- [ ] Port signed starts, session-bound watch, prompt drafts, card answers, commands, archive search, usage and approved chat invitations. Mirror PhoneClient checks in companion_e2e.rs.
+
+- [ ] Render helper summaries from chats usage. Port Council debate with per-round snapshots and judge failure handling.
+
+- [ ] Connect route to the Solo selector and INetworkListManager. Filter offline seats and review delayed messages before sending.
+
+- [ ] Wire editable hand-offs and per-model usage to chats handoff and chats usage. Keep raw provider events in memory.
+
+- [ ] Port per-turn document editing with reparse-point protection, independent approvals, hash-checked restore and read-only default argument tests.
+
+- [ ] Read the engine's chat revisions and per-branch pins before writing branched chats. Add chat search, project order and collapse, shared windows, branch editing and rewind.
+
+- [ ] Port the shared palette to Ctrl+K, optional capture and Computer Use shortcuts with a reserved stop chord, file open and Focus.
+
+- [ ] Port the question card and prompt writer. Preserve answer_to and original on desktop round trips. Keep original notes out of phone responses and model prompts.
+
+- [ ] Mac composer additions pending on Windows. Use the shared engine’s `skills list` and `skills prepare` with the chat’s folders, exact @ names and the owner’s Snippets.json. Keep the default launcher flags. Add phone command discovery and posting with the Android pass.
+
 1. **Engine on Windows**: toolchain, `cargo test`, clippy and fmt clean on Windows; paths, Git, files, cloud folders, Recycle Bin, hooks; named pipes for WavR, permissions and linked reads; MCP smoke tests; `verify-windows.ps1` (engine part); CI job. *You can try:* `editr-engine.exe mcp` in Claude Desktop and Claude Code on Windows.
 2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs. *Done and installed (3 Dec 2026).*
 3. **Atlas**: Orbit with momentum and direction, Canopy, Clusters, Map, List, links, Contents outline, mini atlas. *Done and tried on test data (4 Dec 2026); Organize Branches and Suggest Sections wait for Phase 6.*

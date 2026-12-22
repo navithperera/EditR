@@ -441,6 +441,11 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   }
   /// The AI acting now, for the pointer's label.
   var actor = "AI"
+  var phoneFrame: Data? {
+    guard isBusy, !stopped, !paused, let observed = mainLane.observedAt,
+      observed.duration(to: .now) < .seconds(3) else { return nil }
+    return mainLane.lastShot?.jpeg
+  }
   private let mainLane = UsRLane(name: "AI")
   /// The lane this task acts in: a crew worker's own, or the main one.
   private var lane: UsRLane { UsRLaneContext.lane ?? mainLane }
@@ -493,7 +498,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// Serialise replacements even across chat windows. A cancelled predecessor owns
   /// its cleanup until it returns. Crew workers use their own lanes instead.
   func submit(_ task: String, completion: @escaping @MainActor (String?) -> Void) -> Task<Void, Never> {
-    enqueue({
+    return enqueue({
       var instruction = task
       for _ in 0..<8 {
         let result: String
@@ -512,6 +517,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
 
   func enqueue(_ work: @escaping @MainActor () async throws -> String,
                completion: @escaping @MainActor (String?) -> Void) -> Task<Void, Never> {
+    watchOwner()
     let previous = standalone
     previous?.cancel()
     let id = UUID()
@@ -684,7 +690,9 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   }
 
   /// Starts a chat's use of the computer in `mode`, forgetting earlier grants.
+  private(set) var phoneTurn = UUID()
   func begin(_ mode: UsRMode) {
+    phoneTurn = UUID()
     if mode != self.mode { forget() }
     self.mode = mode
     stopped = false
@@ -710,6 +718,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   }
   /// A new turn: whatever stopped the last one no longer applies.
   func startTurn() {
+    phoneTurn = UUID()
+    mainLane.lastShot = nil
     stopped = false
     stopReason = nil
   }
@@ -1282,7 +1292,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   // MARK: UsR, the model on this Mac
 
   /// Does one task with the model on this Mac and returns a short report.
-  func `do`(_ task: String) async throws -> String {
+  func `do`(_ task: String, approvedStep: UsRDriver.Step? = nil) async throws -> String {
     try checkStopped()
     let local = UsRDriver.local
     guard let model = await UsRDriver.model(for: local) else {
@@ -1305,6 +1315,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       if ports.isEmpty && !localRunning { finishTurn() }
       passOnNotes()
     }
+    if let approvedStep { return try await quick("", model: model, approvedStep: approvedStep) }
     if local.finds(using: model) { return try await quick(task, model: model) }
     let pace = UsRPace.saved
     // Free at every pace: the model stops at the first surprise, so the planner steps in then.
@@ -1360,8 +1371,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// the Mac's own shape), where it was most precise for its speed. A spot Holo picks is checked
   /// against the control there; if that is named something else, Holo looks again at a closer,
   /// full-size crop. The planner, or the owner, decides the steps.
-  private func quick(_ task: String, model: String) async throws -> String {
-    var steps = ArraySlice(UsRDriver.steps(in: task))
+  private func quick(_ task: String, model: String, approvedStep: UsRDriver.Step? = nil) async throws -> String {
+    var steps = ArraySlice(approvedStep.map { [$0] } ?? UsRDriver.steps(in: task))
     guard !steps.isEmpty else { return "Blocked. Say a step, such as Click the Send button." }
     if let bad = steps.first(where: { $0.kind == .unsupported }) {
       return "Blocked. Please rephrase this step: \(bad.target ?? "")"
@@ -1449,6 +1460,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
               worksInBackground || frontApp() == pid else { return ended("Unverified. The app didn't come forward.") }
             continue
           }
+          if approvedStep != nil { return ended("Blocked. App not found.") }
           fallthrough
         case .click, .doubleClick, .rightClick, .scroll:
           let shot = try await look()
@@ -1774,6 +1786,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
 
   /// Stops whatever is happening. An empty reason stops quietly.
   func stop(_ reason: String = "You pressed Stop.") {
+    phoneTurn = UUID()
     stopped = true
     standalone?.cancel()
     correction = nil
@@ -1798,6 +1811,12 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       stop("You used the mouse or keyboard, so Computer Use stopped.")
       throw UsRScreen.Failure(message: "The owner took over the mouse or keyboard, so Computer Use stopped.")
     }
+  }
+
+  func emergencyStop(key: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+    guard key == 53, flags.contains([.control, .option]) else { return false }
+    stop("You pressed ⌃⌥Esc.")
+    return true
   }
 
   /// Watches for the owner's own input (not EditR's tagged events) and for ⌃⌥Esc, which stops it.

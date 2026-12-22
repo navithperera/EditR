@@ -59,6 +59,20 @@ import SwiftUI
     selected = item.id
     return item
   }
+  /// Capture and Finder always get a fresh room, never someone's unsent draft.
+  @discardableResult func freshSolo() -> Item {
+    let room = WavRRoom()
+    room.start(onAir: false)
+    room.setSolo(true)
+    return adopt(room)
+  }
+  @discardableResult func adopt(_ room: WavRRoom) -> Item {
+    let item = Item(room: room, council: MixRConversation(setup: setup(), room: room))
+    add(item)
+    selected = item.id
+    room.keepHistory(true)
+    return item
+  }
   /// Close a chat: stop its council and end its room. A chat that saves as it goes saves first.
   func close(_ item: Item) {
     item.council.stop()
@@ -112,7 +126,7 @@ import SwiftUI
   /// No AIs, nothing said and nothing typed: a fresh chat that "New" can reuse. A chat with a
   /// draft counts as started, so New Chat opens another.
   var isUnused: Bool {
-    room.transcript.isEmpty && room.participants.isEmpty && !council.running
+    room.transcript.isEmpty && room.participants.isEmpty && room.pendingFiles.isEmpty && !council.running
       && room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }
@@ -120,11 +134,12 @@ import SwiftUI
 extension ChatMode {
   /// A chat's mode, from its room and its council.
   @MainActor static func of(_ room: WavRRoom, _ council: MixRConversation) -> ChatMode {
-    room.solo ? .solo : council.on ? .council : .group
+    room.workspace != nil && CodeWorkspace.enabled ? .code : room.solo ? .solo : council.on ? .council : .group
   }
   /// Change a chat's mode. The transcript stays; a council that is answering finishes first.
   @MainActor static func set(_ mode: ChatMode, _ room: WavRRoom, _ council: MixRConversation) {
-    guard mode != of(room, council), !council.running else { return }
+    guard mode != .code, mode != of(room, council), !council.running else { return }
+    room.exitCode()
     council.on = mode == .council
     room.setSolo(mode == .solo)
   }

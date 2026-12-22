@@ -56,7 +56,13 @@ pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>>
         Ok(Owned(p))
     }
     let bytes = serde_json::to_vec(&payload)?;
-    ensure!(bytes.len() <= 16384, "Message too large");
+    // File replacements use a private, per-turn port. Keep public chat posts bounded.
+    let limit = if name.starts_with("com.editr.usr.") && payload["tool"] == "chat_edit" {
+        599_999
+    } else {
+        16_384
+    };
+    ensure!(bytes.len() <= limit, "Message too large");
     // The borrowed byte buffers live throughout these synchronous calls. CFDataCreate copies its input.
     unsafe {
         let label = owned(

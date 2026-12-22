@@ -35,6 +35,7 @@ mod atlas;
 pub mod audit;
 pub mod backup;
 pub mod chats;
+mod code;
 pub mod commands;
 pub mod confirm;
 pub mod connections;
@@ -48,9 +49,13 @@ pub mod organize;
 pub mod outline;
 pub mod overview;
 pub mod permissions;
+mod plugins;
+pub mod questions;
 pub mod reorganize;
+mod route;
 pub mod secrets;
 pub mod sections;
+mod skills;
 pub mod split;
 pub mod status;
 pub mod transfer;
@@ -68,3 +73,7 @@ pub const OTHER_KIND: &str = if cfg!(target_os = "macos") {
 } else {
     "computer"
 };
+mod turn;
+
+mod jobs;
+mod projects;
