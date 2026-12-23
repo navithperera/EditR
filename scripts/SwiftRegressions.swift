@@ -1358,6 +1358,70 @@ import SwiftUI
     // Crew: the leader starts and waits for workers, never clicks; workers fit in free memory.
     precondition(UsRMode.crew.hasDriver && UsRMode.crew.tools.contains("crew_start") && !UsRMode.crew.tools.contains("click"))
     precondition(AICommand.computerNote(.crew).contains("crew_wait"))
+    // Notes on the screen: only for a cloud AI that drives, never for hands or models on this Mac.
+    for mode in [UsRMode.direct, .hybrid, .tandem, .crew] {
+      precondition(mode.cloudTools == mode.tools + ["annotate", "clear_notes"] && AICommand.computerNote(mode).contains("at most 5 at once"))
+    }
+    precondition(UsRMode.hands.cloudTools == UsRMode.hands.tools && UsRMode.off.cloudTools.isEmpty && UsRMode.onDevice.cloudTools.isEmpty)
+    precondition(!AICommand.computerNote(.hands).contains("annotate") && Set(UsRLocalDriver.tools).isDisjoint(with: ScreenNotes.tools))
+    UserDefaults.standard.set(false, forKey: ScreenNotes.enabledKey)
+    precondition(UsRMode.direct.cloudTools == UsRMode.direct.tools && !AICommand.computerNote(.direct).contains("annotate"))
+    UserDefaults.standard.removeObject(forKey: ScreenNotes.enabledKey)
+    for (saved, limit) in [(99, 8), (0, 1), (3, 3)] {
+      UserDefaults.standard.set(saved, forKey: ScreenNotes.limitKey)
+      precondition(ScreenNotes.limit == limit)
+    }
+    // The limit holds: a note past it is refused, and a removed note's number is used again.
+    let screenNotes = ScreenNotes.shared
+    for number in 1...3 {
+      let note = try screenNotes.add("Step \(number)", at: CGRect(x: 100, y: 100 * number, width: 60, height: 24), author: "Claude", pid: nil)
+      precondition(note.number == number)
+    }
+    precondition((try? screenNotes.add("Four", at: .zero, author: "Claude", pid: nil)) == nil && screenNotes.notes.count == 3)
+    precondition(screenNotes.remove(2) && !screenNotes.remove(2) && screenNotes.summary.hasPrefix("2 of 3 notes on the screen: 1 “Step 1”, 3"))
+    precondition((try? screenNotes.add("Again", at: .zero, author: "Claude", pid: nil))?.number == 2)
+    // Scrolling takes away notes that aren't tied to a control, and EditR hears when the last goes.
+    var emptied = 0
+    screenNotes.onEmpty = { emptied += 1 }
+    screenNotes.scrolled()
+    screenNotes.clear()
+    precondition(screenNotes.notes.isEmpty && emptied == 1)
+    // The owner's marks: letters of their own, the oldest makes way, and an AI can't clear them.
+    for _ in 1...4 { _ = screenNotes.mark(at: CGRect(x: 200, y: 100, width: 100, height: 50), pid: nil) }
+    precondition(screenNotes.notes.map(\.label) == ["B", "C", "A"])
+    precondition((try? screenNotes.add("Here", at: .zero, author: "Claude", pid: nil))?.label == "1")
+    screenNotes.clearAINotes()
+    precondition(screenNotes.notes.count == 3 && screenNotes.notes.allSatisfy(\.mine) && screenNotes.summary == "No notes are on the screen.")
+    screenNotes.unmark(1)
+    screenNotes.unmark(2)
+    screenNotes.write(String(repeating: "word ", count: 60), on: 3)
+    precondition(screenNotes.notes.count == 1 && screenNotes.notes[0].text.count == ScreenNotes.longest)
+    let half = UsRScreen.Shot(jpeg: Data(), width: 500, height: 400, bounds: CGRect(x: 0, y: 0, width: 1000, height: 800))
+    precondition(screenNotes.marks(in: half) == " The owner marked: C at 125, 63, 50×25 (middle, then size).")
+    screenNotes.clear()
+    precondition(screenNotes.marks(in: half).isEmpty && emptied == 2)
+    precondition(ScreenMarks.describe(name: "Sync", role: "AXButton", app: "Safari", area: false) == "the button “Sync” in Safari")
+    precondition(ScreenMarks.describe(name: "", role: "AXButton", app: "Safari", area: false) == "a button in Safari")
+    precondition(ScreenMarks.describe(name: "", role: "AXGroup", app: "Notes", area: true) == "an area in Notes")
+    precondition(ScreenMarks.note([("A", "the button “Sync” in Safari"), ("B", "a spot in Notes")]) == "\n\n[I marked on my screen: A, the button “Sync” in Safari; B, a spot in Notes]")
+    precondition(!ScreenMarks.works(in: nil) && AICommand.computerNote(.hybrid).contains("mark things") && !AICommand.computerNote(.hands).contains("mark things"))
+    screenNotes.onEmpty = nil
+    UserDefaults.standard.removeObject(forKey: ScreenNotes.limitKey)
+    precondition((try? ScreenNotes.checked("  Turn\n this\u{202E} on\u{0007} ")) == "Turn this on")
+    precondition((try? ScreenNotes.checked(String(repeating: "a", count: 121))) == nil)
+    // Boxes stay on the screen, off each other and off the banner, wherever the targets are.
+    let desk = CGRect(x: 0, y: 33, width: 1440, height: 800), bannerSpot = ScreenNotesView.banner(in: desk)
+    let long = ScreenNotes.boxSize(String(repeating: "wide words ", count: 10))
+    let crowds: [[CGRect]] = [
+      (0..<8).map { CGRect(x: 600, y: 200 + 30 * Double($0), width: 180, height: 24) },
+      [CGRect(x: 0, y: 40, width: 30, height: 20), CGRect(x: 1410, y: 800, width: 30, height: 30), CGRect(x: 700, y: 40, width: 40, height: 20)],
+      [CGRect(x: 20, y: 60, width: 1400, height: 740)],
+    ]
+    for targets in crowds {
+      let boxes = ScreenNotes.layout(targets.map { ($0, long) }, in: desk, banner: bannerSpot)
+      precondition(boxes.count == targets.count && boxes.allSatisfy { desk.contains($0) && !$0.intersects(bannerSpot) })
+      for (index, box) in boxes.enumerated() { precondition(!boxes[(index + 1)...].contains { $0.intersects(box) }) }
+    }
     let crew: [UsRCrewMember] = [.cloud(.haiku, count: 3), .local]
     precondition(UsRCrewMember.workers(crew).map(\.name) == ["Claude Haiku 5.5 #1", "Claude Haiku 5.5 #2", "Claude Haiku 5.5 #3", "This Mac"])
     let gigabyte: UInt64 = 1 << 30
@@ -1494,6 +1558,15 @@ import SwiftUI
     precondition(!LiveBubble.shows(on: false, active: false, replies: .bubble, enabled: true))
     precondition(!LiveBubble.shows(on: true, active: false, replies: .aloud, enabled: false))
     precondition(LiveBubble.shows(on: true, active: true, replies: .aloud, enabled: false, handsFree: true))
+    // Push to Live: off unless turned on; it shrinks only after a quiet while with nothing going on.
+    precondition(!LiveBubble.shows(on: true, active: false, replies: .bubble, enabled: true, handsFree: true, resting: true))
+    precondition(!LiveVoice.pushToLive && !LiveVoice.shared.resting)
+    precondition(LiveVoice.shouldRest(enabled: true, busy: false, quietFor: LiveVoice.restAfter) && !LiveVoice.shouldRest(enabled: false, busy: false, quietFor: 999))
+    precondition(!LiveVoice.shouldRest(enabled: true, busy: true, quietFor: 999) && !LiveVoice.shouldRest(enabled: true, busy: false, quietFor: 5))
+    LiveVoice.shared.rest()
+    LiveVoice.shared.wake()
+    precondition(!LiveVoice.shared.resting && !LiveVoice.shared.listens)
+    precondition(Set(QuickAccess.Action.allCases.map(\.title)).count == 4)
     // Hands-free: approvals answered by voice, and options in a reply become buttons.
     precondition(LiveVoice.approvalAnswer("Yes.", canAllowForChat: true) == .once)
     precondition(LiveVoice.approvalAnswer("Always", canAllowForChat: true) == .chat)

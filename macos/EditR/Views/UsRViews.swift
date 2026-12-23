@@ -9,6 +9,7 @@ struct ComputerUseMenu: View {
   @ObservedObject var room: WavRRoom
   @ObservedObject var session = UsRSession.shared
   var councilOn: Bool
+  @AppStorage(ScreenNotes.enabledKey) private var addsNotes = true
   @State private var model: String?
   @State private var showingSteps = false
   @State private var showingCrew = false
@@ -41,6 +42,9 @@ struct ComputerUseMenu: View {
       Divider()
       Toggle("Work in the Background", isOn: $session.background)
       Toggle("Show AI Pointer", isOn: $session.showPointer)
+      Toggle("Let Claude, Codex or Gemini Add Notes", isOn: $addsNotes)
+      Button("Mark Something on Screen…", systemImage: "hand.point.up.left") { ScreenMarks.shared.begin(room) }
+        .disabled(!ScreenMarks.works(in: room))
       Button("Steps…", systemImage: "list.bullet") { showingSteps = true }.disabled(session.log.isEmpty)
       if !UsRScreen.canSeeScreen || !UsRScreen.canControl {
         Button("Give EditR Screen and Accessibility Permission…") { UsRScreen.requestPermissions() }
@@ -156,6 +160,9 @@ private final class FloatingPanel: NSPanel {
   static let shared = UsRBanner()
   private var banner: NSPanel?
   private var pointer: NSPanel?
+  private var notes: NSPanel?
+  private var notesBar: NSPanel?
+  private var restButton: NSPanel?
   private var watching: AnyCancellable?
 
   private var styleChanges: AnyCancellable?
@@ -170,6 +177,9 @@ private final class FloatingPanel: NSPanel {
         // objectWillChange fires before the change; look once it has happened.
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
       }
+      liveChanges.append(ScreenNotes.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+      })
       let center = NotificationCenter.default
       for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
         liveChanges.append(center.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in
@@ -211,7 +221,22 @@ private final class FloatingPanel: NSPanel {
     let session = UsRSession.shared
     guard let screen = NSScreen.screens.first else { return }
     // The one bubble: Computer Use with Stop, and Live voice, approvals and choices beneath.
-    if Self.computerShows(session) || LiveBubble.showsNow {
+    // While Live rests and an AI still works, the whole bar stays, so Stop is always there.
+    let resting = LiveVoice.shared.resting
+    let full = Self.computerShows(session) || LiveBubble.showsNow || (resting && session.isBusy)
+    if resting, !full {
+      if restButton == nil {
+        restButton = panel(NSSize(width: 58, height: 56), level: .statusBar)
+        restButton?.hasShadow = false
+        restButton?.contentView = NSHostingView(rootView: LiveRestButton())
+      }
+      let frame = screen.visibleFrame
+      restButton?.setFrame(NSRect(x: frame.maxX - 58, y: frame.midY - 28, width: 58, height: 56), display: true)
+      restButton?.orderFrontRegardless()
+    } else {
+      restButton?.orderOut(nil)
+    }
+    if full {
       if banner == nil {
         banner = panel(NSSize(width: 520, height: 44), level: .statusBar)
         banner?.contentView = NSHostingView(rootView: UsRBannerView())
@@ -235,6 +260,32 @@ private final class FloatingPanel: NSPanel {
     } else {
       pointer?.orderOut(nil)
     }
+    // The AI's notes, under the banner and approvals so they can never cover either.
+    let shown = ScreenNotes.shared.covered ? [] : ScreenNotes.shared.notes
+    guard !shown.isEmpty else {
+      notes?.orderOut(nil)
+      notes?.contentView = nil
+      notesBar?.orderOut(nil)
+      return
+    }
+    let visible = screen.visibleFrame
+    let area = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY, width: visible.width, height: visible.height)
+    let below = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
+    if notes == nil { notes = panel(screen.frame.size, level: below, clickThrough: true) }
+    if let host = notes?.contentView as? NSHostingView<ScreenNotesView> {
+      host.rootView = ScreenNotesView(notes: shown, area: area)
+    } else {
+      notes?.contentView = NSHostingView(rootView: ScreenNotesView(notes: shown, area: area))
+    }
+    notes?.setFrame(screen.frame, display: true)
+    notes?.orderFrontRegardless()
+    if notesBar == nil {
+      notesBar = panel(NSSize(width: 240, height: 36), level: .statusBar)
+      notesBar?.contentView = NSHostingView(rootView: ScreenNotesBar())
+    }
+    let bar = notesBar?.contentView?.fittingSize ?? NSSize(width: 240, height: 36)
+    notesBar?.setFrame(NSRect(x: visible.midX - bar.width / 2, y: visible.minY + 12, width: bar.width, height: bar.height), display: true)
+    notesBar?.orderFrontRegardless()
   }
 }
 
@@ -299,6 +350,7 @@ private struct UsRBannerView: View {
   @ObservedObject var voice = LiveVoice.shared
   @ObservedObject var handsFree = HandsFree.shared
   @AppStorage(UsRStopStyle.key) private var styleName = UsRStopStyle.both.rawValue
+  @AppStorage(LiveTalkKey.key) private var talkKey = LiveTalkKey.handsFree.rawValue
   @State private var hovering = false
   private var style: UsRStopStyle { UsRStopStyle(rawValue: styleName) ?? .both }
   /// Computer Use is working or asking, rather than Live alone.
@@ -328,12 +380,25 @@ private struct UsRBannerView: View {
           Button { voice.interruptSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
             .buttonStyle(.plain).foregroundStyle(.white).help("Stop reading this reply aloud")
         }
-        Button { voice.muted.toggle() } label: {
-          Image(systemName: voice.muted ? "mic.slash.fill" : "mic.fill")
-            .opacity(voice.muted ? 0.6 : 0.6 + Double(voice.level) * 0.4)
+        Button { if voice.resting { voice.wake() } else { voice.muted.toggle() } } label: {
+          Image(systemName: voice.muted || voice.resting ? "mic.slash.fill" : "mic.fill")
+            .opacity(voice.muted || voice.resting ? 0.6 : 0.6 + Double(voice.level) * 0.4)
+        }
+        .contextMenu {
+          Picker("Listen", selection: $talkKey) {
+            ForEach(LiveTalkKey.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+          }.pickerStyle(.inline)
         }
         .buttonStyle(.plain).foregroundStyle(.white)
-        .help(voice.muted ? "Listen again" : "Mute: stop listening for now; Live stays on")
+        .help(voice.muted ? "Listen again" : "Mute: stop listening for now; Live stays on. Right-click for push to talk")
+        if let room = voice.room, ScreenMarks.works(in: room) {
+          Button { ScreenMarks.shared.begin(room) } label: { Image(systemName: "hand.point.up.left.fill") }
+            .buttonStyle(.plain).foregroundStyle(.white).help("Mark something on the screen, then type or talk about it")
+        }
+      }
+      if voice.on, !voice.resting {
+        Button { voice.rest() } label: { Image(systemName: "arrow.right.to.line") }
+          .buttonStyle(.plain).foregroundStyle(.white).help("Shrink Live to the side and turn the microphone off. Press the small button to talk again")
       }
       if working {
         if style.showsHint { hint }

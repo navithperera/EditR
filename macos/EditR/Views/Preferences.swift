@@ -523,6 +523,8 @@ private struct ComputerUseSettings: View {
   @AppStorage(UsRStopStyle.key) private var stopStyle = UsRStopStyle.both.rawValue
   @AppStorage(UsRPace.key) private var paceLevel = UsRPace.balanced.level
   @AppStorage("usrBorrowScreen") private var borrowsScreen = true
+  @AppStorage(ScreenNotes.enabledKey) private var addsNotes = true
+  @AppStorage(ScreenNotes.limitKey) private var notesLimit = 5
   @AppStorage(HandsFree.modeKey) private var handsFreeMode = UsRMode.direct.rawValue
   @AppStorage(HandsFree.backgroundKey) private var handsFreeBackground = false
   @State private var handsFreeChoice = HandsFree.choice
@@ -738,6 +740,15 @@ private struct ComputerUseSettings: View {
         Toggle(isOn: $usr.showPointer) {
           titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
         }
+        Toggle(isOn: $addsNotes) {
+          titled("Let AIs add notes to the screen", "Claude, Codex or Gemini can outline something and put a short note beside it, in Computer Use and Go Live. Clicks go through notes. They go when you clear them, switch apps or press ⌃⌥Esc, or when what they point at moves.")
+        }
+        LabeledContent {
+          Stepper(value: $notesLimit, in: ScreenNotes.limits) { Text("\(notesLimit)").monospacedDigit() }.fixedSize()
+        } label: {
+          titled("Notes at once", "An AI has to remove a note before it adds another past this.")
+        }
+        .disabled(!addsNotes)
         Picker(selection: $stopStyle) {
           ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
@@ -769,6 +780,7 @@ private struct VoiceSettings: View {
   @AppStorage("liveInterrupts") private var interrupts = true
   @AppStorage(LiveVoice.nearVoiceKey) private var nearVoiceOnly = true
   @AppStorage(LiveTalkKey.key) private var talkKey = LiveTalkKey.handsFree.rawValue
+  @AppStorage(LiveVoice.pushToLiveKey) private var pushToLive = false
   @AppStorage(VoiceActivity.Gate.sensitivityKey) private var sensitivity = 0.5
   @AppStorage(LiveVoice.pauseKey) private var pause = 1.1
   @AppStorage(LiveVoice.voiceProcessingKey) private var processesVoice = true
@@ -821,7 +833,10 @@ private struct VoiceSettings: View {
         Picker(selection: $talkKey) {
           ForEach(LiveTalkKey.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
-          titled("Listen", "Hands-free, Live listens all the time and sends what you say when you pause. Holding a key, Live hears you only while it's down and sends what you said when you let go, so nobody else sets it off. Outside EditR, the key needs EditR allowed in Accessibility. Applies the next time Live starts.")
+          titled("Listen", "Hands-free, Live listens all the time and sends what you say when you pause. With push to talk, Live hears you only while it's down and sends what you said when you let go, so nobody else sets it off. Outside EditR, the key needs EditR allowed in Accessibility. You can also right-click the microphone in Live.")
+        }
+        Toggle(isOn: $pushToLive) {
+          titled("Push to Live", "Keep Live ready without it listening. After \(Int(LiveVoice.restAfter)) seconds with nothing happening, it shrinks to a small button at the right of the screen and turns the microphone off. Press the button to talk again. You can also give it a shortcut in Settings › Computer Use › Shortcuts.")
         }
         Toggle(isOn: $nearVoiceOnly) {
           titled("Listen only to the voice nearest the Mac", "Hands-free, only speech clearly louder than the room starts Live, and a word or two on its own is dropped unless it's a command such as “stop” or “allow”. This keeps people talking nearby from setting Live off; speak at a normal level. Applies the next time Live starts.")

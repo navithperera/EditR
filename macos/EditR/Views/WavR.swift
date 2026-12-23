@@ -1043,11 +1043,14 @@ import SwiftUI
     desktopTurn = sequence
     return true
   }
-  @discardableResult func say(_ text: String, files: [ChatAttachment] = [], spoken: Bool = false, original: String? = nil) -> Bool {
+  @discardableResult func say(_ words: String, files: [ChatAttachment] = [], spoken: Bool = false, original: String? = nil) -> Bool {
+    // What the owner marked on the screen goes with their words, where they can see it in the chat.
+    let text = ScreenMarks.shared.attached(to: words, in: self)
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard live, !message.isEmpty || !files.isEmpty, text.utf8.count <= Self.messageLimit,
       files.count <= ChatFiles.maxPerMessage, fileBytes + files.reduce(0, { $0 + $1.size }) <= ChatFiles.maxPerChat
     else { return false }
+    ScreenMarks.shared.sent(in: self)
     settleSolo()
     if !automatic, !ModelRouting.shared.offline, computerUse == .off,
       !mentionNames.contains(where: { Self.mentions(message, $0) }),
@@ -1074,8 +1077,10 @@ import SwiftUI
       say(text, spoken: true)
       return
     }
-    append(sender: Self.ownerName, message: text, kind: .owner, quiet: true, spoken: true)
-    usr.hear(text)
+    let message = ScreenMarks.shared.attached(to: text, in: self)
+    ScreenMarks.shared.sent(in: self)
+    append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, spoken: true)
+    usr.hear(message)
   }
   /// A message from the owner's phone: while Computer Use works it reaches the working AI
   /// mid-task, as Live does; otherwise it's a message like any typed one.
@@ -1083,8 +1088,10 @@ import SwiftUI
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let usr = UsRSession.shared
     guard live, usr.isBusy, !message.isEmpty, message.utf8.count <= Self.messageLimit else { return say(message) }
-    append(sender: Self.ownerName, message: message, kind: .owner, quiet: true)
-    usr.hear(message, spoken: false)
+    let marked = ScreenMarks.shared.attached(to: message, in: self)
+    ScreenMarks.shared.sent(in: self)
+    append(sender: Self.ownerName, message: marked, kind: .owner, quiet: true)
+    usr.hear(marked, spoken: false)
     return true
   }
   /// Stops the AIs writing a reply now. Their sessions stay, so they carry on from the next message.

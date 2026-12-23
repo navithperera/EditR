@@ -5,7 +5,16 @@ import SwiftUI
 /// Accessibility permission is needed to open the prompt.
 @MainActor final class QuickAccess: ObservableObject {
   static let shared = QuickAccess()
-  enum Action: UInt32, CaseIterable { case computer = 1, capture = 2, talk = 3 }
+  enum Action: UInt32, CaseIterable { case computer = 1, capture = 2, talk = 3, live = 4
+    var title: String {
+      switch self {
+      case .computer: "Computer Use"
+      case .capture: "Quick capture"
+      case .talk: "Push to talk (dictate)"
+      case .live: "Push to Live"
+      }
+    }
+  }
   struct Chord: Identifiable {
     let key: Int
     let name: String
@@ -44,6 +53,8 @@ import SwiftUI
       Task { @MainActor in
         if action == .talk {
           if pressed { PushToTalk.shared.press() } else { PushToTalk.shared.release() }
+        } else if action == .live {
+          if pressed { LiveVoice.shared.pushed() }
         } else if pressed { QuickAccess.shared.open(action) }
       }
       return noErr

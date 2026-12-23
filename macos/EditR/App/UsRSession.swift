@@ -631,6 +631,12 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     paused = false
     record("Continued")
   }
+  /// The owner is clicking to mark something, which isn't taking over from the AI.
+  func ownerIsPointing(_ on: Bool) {
+    ignoreOwnerUntil = .now.addingTimeInterval(on ? 120 : 2)
+    ignorePointerUntil = .now.addingTimeInterval(on ? 120 : 6)
+    ownerActive = .distantPast
+  }
   // MARK: Borrowing the screen from background work
 
   /// The owner's setting to let background work take the screen for a moment when a step
@@ -787,7 +793,15 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     handsSessions = [:]
     acting = nil
     pointers = [:]
-    comeBack()
+    // Notes point at the app under EditR, so its windows wait until the owner clears them.
+    if ScreenNotes.shared.notes.isEmpty { comeBack() } else { waitForNotes() }
+  }
+  private func waitForNotes() {
+    ScreenNotes.shared.onEmpty = { [weak self] in
+      guard let self else { return }
+      ScreenNotes.shared.onEmpty = nil
+      if !self.isBusy { self.comeBack() }
+    }
   }
 
   private func receive(_ bytes: Data, on port: CFMessagePort) -> Data {
@@ -859,7 +873,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let shot = try await look()
       record("Took a screenshot for the AI")
       let what = worksInBackground ? "Screenshot of the window the AI works in" : "Screenshot"
-      return ["text": "\(what), \(shot.width)×\(shot.height) pixels. Give clicks in these pixels.", "picture": shot.jpeg.base64EncodedString()]
+      return ["text": "\(what), \(shot.width)×\(shot.height) pixels. Give clicks in these pixels." + ScreenNotes.shared.marks(in: shot), "picture": shot.jpeg.base64EncodedString()]
     case "list_apps":
       try await needScreen("List open apps")
       return ["text": "Open apps: " + UsRScreen.apps().joined(separator: ", ")]
@@ -873,13 +887,14 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       return ["text": mode == .tandem ? try await handsDo(args.string("task")) : try await `do`(args.string("task"))]
     case "open_app":
       return ["text": try await openApp(args.string("name"))]
+    case "annotate":
+      return ["text": try await annotate(args)]
+    case "clear_notes":
+      let number = Int(exactly: args.number("number").rounded()) ?? 0
+      if number > 0 { ScreenNotes.shared.remove(number) } else { ScreenNotes.shared.clearAINotes() }
+      return ["text": ScreenNotes.shared.summary]
     default:
-      guard let shot = lane.lastShot else { throw UsRScreen.Failure(message: "Take a screenshot first, so EditR knows where your points are.") }
-      guard lane.observationPID == (worksInBackground ? lane.workApp : frontApp()),
-        let observedAt = lane.observedAt, observedAt.duration(to: .now) < .seconds(90) else {
-        lane.lastShot = nil
-        throw UsRScreen.Failure(message: "The app changed or the screenshot expired. Take another screenshot.")
-      }
+      let shot = try freshShot()
       let point = shot.point(args.number("x"), args.number("y"))
       let action: UsRDriver.Action
       switch tool {
@@ -895,6 +910,77 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       }
       return ["text": try await act(action, at: point, shot: shot)]
     }
+  }
+
+  /// The last screenshot, while its points still mean what the AI saw.
+  private func freshShot() throws -> UsRScreen.Shot {
+    guard let shot = lane.lastShot else { throw UsRScreen.Failure(message: "Take a screenshot first, so EditR knows where your points are.") }
+    guard lane.observationPID == (worksInBackground ? lane.workApp : frontApp()),
+      let observedAt = lane.observedAt, observedAt.duration(to: .now) < .seconds(90) else {
+      lane.lastShot = nil
+      throw UsRScreen.Failure(message: "The app changed or the screenshot expired. Take another screenshot.")
+    }
+    return shot
+  }
+
+  /// Outlines something on the owner's screen, with a short note beside it. It touches nothing.
+  private func annotate(_ args: UsRArgs) async throws -> String {
+    guard ScreenNotes.enabled else { throw UsRScreen.Failure(message: "The owner turned off notes on the screen in Settings.") }
+    let text = try ScreenNotes.checked(args.string("text"))
+    let label = args.string("label").trimmingCharacters(in: .whitespacesAndNewlines)
+    try await needScreen("Put a note on the screen")
+    // The owner has to see what a note points at, so EditR moves aside even in the background.
+    await stepAside()
+    guard let pid = frontApp(), !worksInBackground || lane.workApp == nil || lane.workApp == pid else {
+      throw UsRScreen.Failure(message: "Notes only show on the app in front. Ask the owner to bring the app forward.")
+    }
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    let target: CGRect
+    if !label.isEmpty {
+      acting = laneTag + "Finding “\(label.prefix(60))”"
+      guard let found = try await locate(label, in: pid, on: screen) else {
+        throw UsRScreen.Failure(message: "Couldn't find one “\(label)” on the screen. Check the exact label, or take a screenshot and give x and y.")
+      }
+      target = found
+    } else {
+      guard args.has("x"), args.has("y") else { throw UsRScreen.Failure(message: "Give the exact label to point at, or x and y from the last screenshot.") }
+      let shot = try freshShot()
+      let point = shot.point(args.number("x"), args.number("y"))
+      let width = args.number("width") * shot.bounds.width / Double(max(shot.width, 1))
+      let height = args.number("height") * shot.bounds.height / Double(max(shot.height, 1))
+      if width > 0, height > 0 {
+        target = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+      } else {
+        target = ScreenNotes.control(at: point, in: pid) ?? CGRect(x: point.x - 20, y: point.y - 20, width: 40, height: 40)
+      }
+    }
+    let shown = target.intersection(screen)
+    guard screen.contains(CGPoint(x: target.midX, y: target.midY)), shown.width > 1, shown.height > 1 else {
+      throw UsRScreen.Failure(message: "Notes only show on the main display, and that isn't on it.")
+    }
+    try checkStopped()
+    // Looking took a moment: the owner may have switched apps since.
+    guard frontApp() == pid else { throw UsRScreen.Failure(message: "The app in front changed. Look again first.") }
+    let note = try ScreenNotes.shared.add(text, at: shown, author: laneName, pid: pid)
+    UsRBanner.shared.watch()
+    record("Put note \(note.number) on the screen")
+    return "Placed note \(note.number). " + ScreenNotes.shared.summary
+  }
+  /// The one thing on the screen called `label`: a control by its name, or else text read on this Mac.
+  private func locate(_ label: String, in pid: pid_t, on screen: CGRect) async throws -> CGRect? {
+    func only(_ candidates: [UsRTree.Candidate], shortest: Int) -> CGRect? {
+      guard let point = UsRTree.pick(candidates, key: label, shortest: shortest) else { return nil }
+      let want = UsRTree.normalized(label)
+      // pick answers with the middle of the outermost match, such as a button around its own text.
+      return candidates.filter { $0.names.contains { UsRTree.normalized($0) == want } }.map(\.frame)
+        .first { abs($0.midX - point.x) < 1 && abs($0.midY - point.y) < 1 }
+    }
+    let controls = await Task.detached { UsRTree.candidates(in: pid, within: screen) }.value
+    if let found = only(controls, shortest: 1) { return found }
+    // Two controls with that name: the text on the screen would be just as unclear.
+    if UsRTree.ambiguous(controls, key: label, shortest: 1) { return nil }
+    let shot = try await look(maxSide: 1600)
+    return only(await UsRObserver.labels(shot), shortest: 2)
   }
 
   private func openApp(_ name: String) async throws -> String {
@@ -1092,7 +1178,9 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           }
           if let end { pointers[lane.id] = (end, laneName) }
           try await borrowScreen(for: target.bundleID, doing: "drag") { try revalidate(); await UsRScreen.drag(from: point, to: end ?? point) }
-        case "scroll": UsRScreen.scroll(at: point, down: lines.down, right: lines.right, pid: pid)
+        case "scroll":
+          ScreenNotes.shared.scrolled()
+          UsRScreen.scroll(at: point, down: lines.down, right: lines.right, pid: pid)
         default: await UsRScreen.backgroundClick(at: point, pid: pid, button: action.button ?? "left", count: count)
         }
       } else {
@@ -1918,6 +2006,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     jobs.values.forEach { $0.task.cancel() }
     acting = nil
     pointers = [:]
+    ScreenMarks.shared.forget()
+    ScreenNotes.shared.clear()
     comeBack()
   }
 
@@ -1947,6 +2037,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       let stopKeys = event.type == .keyDown && event.keyCode == 53 && event.modifierFlags.contains([.control, .option])
       Task { @MainActor in
         let session = UsRSession.shared
+        if event.type == .scrollWheel { ScreenNotes.shared.scrolled() }
         if stopKeys {
           session.stop("You pressed ⌃⌥Esc.")
         } else if !ours, session.acting != nil, session.pending == nil, Date.now > session.ignoreOwnerUntil,
@@ -1980,6 +2071,7 @@ struct UsRArgs: Sendable {
       }
     }
   }
+  func has(_ key: String) -> Bool { strings[key] != nil || numbers[key] != nil || lists[key] != nil }
   func string(_ key: String) -> String { strings[key] ?? "" }
   func number(_ key: String) -> Double { numbers[key] ?? 0 }
   func strings(_ key: String) -> [String] { lists[key] ?? [] }

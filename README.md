@@ -4,7 +4,7 @@ EditR is a local-first Markdown memory vault for AI assistants. It runs on Apple
 
 | | Where | Status |
 |---|---|---|
-| **Mac** | `macos/` | Released (0.7.1), [Mac development checklist](docs/mac-verification.md) |
+| **Mac** | `macos/` | Released (0.7.2), [Mac development checklist](docs/mac-verification.md) |
 | **Windows** | `windows/`, [see below](#editr-on-windows-preview) | Preview, on the `feature/windows` branch |
 | **Android** | `android/`, [see below](#editr-for-android) | Companion app for the Mac and the Windows PC |
 
@@ -165,6 +165,12 @@ Give the finder explicit steps, one per line. In a test document with a Search f
     Scroll down until Downloads
 
 Wait and scroll look for a visible text label for up to ten observations. Keep quoted text on one line. The finder limits a sequence to 50 steps with a five-minute budget checked between steps. Check any **Unverified** result before repeating actions. Use Control–Option–Escape to stop.
+
+**Notes on the screen:** when Claude, Codex or Gemini drives, in Computer Use or Go Live, ask it to show you something, such as "Which of these settings should I change?". It can outline up to five things at once, each with a numbered note of up to 120 characters. Change the limit, or turn notes off, in Settings › Computer Use. Notes show on the main display only, over the app in front, and clicks go through them. If EditR hid its windows for the AI, they come back when the notes go: choose **Clear** at the bottom of the screen, switch apps or press ⌃⌥Esc. Scrolling or moving the window removes them too. EditR leaves notes out of the screenshots it gives AIs, but other apps' recordings and screen sharing can show them. Models on this Mac can't add notes.
+
+**Push to talk and Push to Live:** by default Live listens all the time. With push to talk it hears you only while you hold Right Option, Right Command or Fn; right-click the microphone in the Live bubble, or use **Listen** in the Live voice settings. **Push to Live** keeps Live on but out of the way: it shrinks to a small button at the right of the screen, with the microphone off, and pressing the button opens it again. Use the arrow in the Live bubble, or turn on the setting to have it shrink after 20 seconds with nothing happening. An AI that's still working carries on, with Stop on screen, and a reply that arrives waits behind a blue dot instead of being read aloud. You can give Push to Live a shortcut in Settings, which also starts Go Live when it's off.
+
+**Mark something yourself:** when you want to ask about something you can see, choose the pointing hand in the Live bubble, or **Mark Something on Screen…** in the chat's Computer Use menu. Click it, or drag a box around it. Then type a note and press Return; in Live you can just talk. Your marks are blue with letters, so you can say "what does A do?". Your message shows what was marked, such as "the button “Sync” in Safari", and the AI's next screenshot tells it where. Marking pauses the AI if it's working. Esc cancels. It works with Claude, Codex and Gemini as the driver, on the main display.
 
 **Show Computer Use diagnostics** reveals the local file `ComputerUse.log` in EditR’s Application Support folder. It records timestamps, process and run IDs, event types, resident memory and inference timings. It resets at about 256 KiB. It excludes prompts, pictures and control labels.
 

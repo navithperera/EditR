@@ -108,6 +108,27 @@ struct App {
     name: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct Annotation {
+    /// What the note says, in plain text of at most 120 characters. Leave out to only point.
+    text: Option<String>,
+    /// The exact label of the control or text on the screen to point at, such as "Wi-Fi".
+    label: Option<String>,
+    /// Without a label: x of the middle of the thing, in the last screenshot's pixels.
+    x: Option<f64>,
+    /// Without a label: y of the middle of the thing, in the last screenshot's pixels.
+    y: Option<f64>,
+    /// With x and y: how wide the outline is, in the last screenshot's pixels.
+    width: Option<f64>,
+    /// With x and y: how tall the outline is, in the last screenshot's pixels.
+    height: Option<f64>,
+}
+#[derive(Deserialize, JsonSchema)]
+struct ClearNotes {
+    /// The number of one note to remove. Leave out to remove them all.
+    number: Option<u8>,
+}
+
 /// The app's answer as tool content: text, and a screenshot when there is one.
 pub fn content(value: &Value) -> CallToolResult {
     if let Some(error) = value["error"].as_str() {
@@ -307,12 +328,45 @@ impl Computer {
     async fn list_apps(&self) -> CallToolResult {
         relay("list_apps", json!({})).await
     }
+    #[tool(
+        description = "Point something out to the owner: outline it on their screen, with a short numbered note beside it. Give its exact label, or x and y from the last screenshot. It clicks nothing. Only a few notes fit at once; the result says how many. Screenshots don't show them."
+    )]
+    async fn annotate(&self, Parameters(a): Parameters<Annotation>) -> CallToolResult {
+        relay("annotate", a.to_value()).await
+    }
+    #[tool(description = "Remove one note from the owner's screen by its number, or all of them.")]
+    async fn clear_notes(&self, Parameters(a): Parameters<ClearNotes>) -> CallToolResult {
+        relay("clear_notes", json!({"number": a.number.unwrap_or(0)})).await
+    }
 }
 
 impl Point {
     fn to_value(&self) -> Value {
         json!({"x": self.x, "y": self.y, "button": self.button.as_deref().unwrap_or("left"),
             "count": self.count.unwrap_or(1).clamp(1, 3)})
+    }
+}
+
+impl Annotation {
+    /// Only what was given, so the app can tell a missing point from one at 0, 0.
+    fn to_value(&self) -> Value {
+        let mut args = serde_json::Map::new();
+        for (key, text) in [("text", &self.text), ("label", &self.label)] {
+            if let Some(text) = text {
+                args.insert(key.into(), json!(text));
+            }
+        }
+        for (key, number) in [
+            ("x", self.x),
+            ("y", self.y),
+            ("width", self.width),
+            ("height", self.height),
+        ] {
+            if let Some(number) = number {
+                args.insert(key.into(), json!(number));
+            }
+        }
+        Value::Object(args)
     }
 }
 
@@ -581,10 +635,12 @@ mod tests {
             .map(|t| t.name.to_string())
             .collect();
         names.sort();
-        // The app's UsRMode.direct.tools and UsRMode.crew.tools list these same names.
+        // The app's UsRMode.direct.tools, UsRMode.crew.tools and ScreenNotes.tools list these names.
         assert_eq!(
             names,
             [
+                "annotate",
+                "clear_notes",
                 "click",
                 "crew_start",
                 "crew_wait",
@@ -658,7 +714,23 @@ mod tests {
                 .iter()
                 .any(|tool| tool.name == "chat_edit")
         );
-        assert_eq!(routes("").list_all().len(), 12);
+        assert_eq!(routes("").list_all().len(), 14);
+    }
+
+    #[test]
+    fn a_note_sends_only_what_it_was_given() {
+        let note = Annotation {
+            text: Some("Turn this on".into()),
+            label: Some("Wi-Fi".into()),
+            x: None,
+            y: None,
+            width: None,
+            height: None,
+        };
+        assert_eq!(
+            note.to_value(),
+            json!({"text": "Turn this on", "label": "Wi-Fi"})
+        );
     }
 
     #[test]
