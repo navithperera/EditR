@@ -51,9 +51,10 @@ fn tar(args: &[&std::ffi::OsStr]) -> Result<()> {
 pub fn create(s: &Store, folder: &Path, keep: usize) -> Result<Value> {
     let root = s.root()?.to_owned();
     ensure!(folder.is_dir(), "Choose a folder for snapshots first");
-    let folder = folder.canonicalize()?;
+    // Plain Windows paths: Git can't write to one that starts with `\\?\`.
+    let folder = platform::canonicalize(folder)?;
     ensure!(
-        !folder.starts_with(root.canonicalize()?),
+        !folder.starts_with(platform::canonicalize(&root)?),
         "Keep snapshots outside the memory folder"
     );
     let staging = folder.join(format!(".editr-snapshot-{}", uuid::Uuid::new_v4()));

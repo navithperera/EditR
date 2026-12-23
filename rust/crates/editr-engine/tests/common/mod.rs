@@ -22,7 +22,9 @@ impl Vault {
         let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::TempDir::new().unwrap();
         unsafe { std::env::set_var("EDITR_SUPPORT_DIR", dir.path().join("Support")) };
-        let root = dir.path().canonicalize().unwrap().join("Brain");
+        let root = editr_core::platform::canonicalize(dir.path())
+            .unwrap()
+            .join("Brain");
         fs::create_dir_all(&root).unwrap();
         if !name.is_empty() {
             copy(

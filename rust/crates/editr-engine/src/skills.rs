@@ -4,6 +4,7 @@
 //! custom-commands uses colon namespaces. Antigravity CLI plugins are user-global
 //! under ~/.gemini/config/plugins. No project discovery or shell interpolation.
 use anyhow::{Context, Result, bail, ensure};
+use editr_core::platform::canonicalize;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -298,10 +299,9 @@ impl Catalog {
                         };
                         if !safe(root)
                             || !root.starts_with(&plugins)
-                            || root
-                                .canonicalize()
+                            || canonicalize(root)
                                 .ok()
-                                .zip(plugins.canonicalize().ok())
+                                .zip(canonicalize(&plugins).ok())
                                 .is_none_or(|(p, b)| !p.starts_with(b))
                         {
                             continue;
@@ -369,8 +369,8 @@ fn expand(template: &str, args: &str, folders: &[PathBuf]) -> Result<Value> {
                     .iter()
                     .filter(|p| p.is_absolute())
                     .find_map(|p| {
-                        let base = p.canonicalize().ok()?;
-                        let file = base.join(value).canonicalize().ok()?;
+                        let base = canonicalize(p).ok()?;
+                        let file = canonicalize(&base.join(value)).ok()?;
                         if !file.starts_with(&base) {
                             return None;
                         }

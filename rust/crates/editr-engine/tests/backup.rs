@@ -25,6 +25,11 @@ fn snapshots_keep_the_newest_and_restore_with_history() {
 
     let first = call("backup create", json!({"folder": folder, "keep": 2}));
     assert_eq!(first["history"], true, "{first}");
+    // Git can't write to a Windows path that starts with `\\?\`.
+    assert!(
+        !first["file"].as_str().unwrap().starts_with(r"\\?\"),
+        "{first}"
+    );
     for _ in 0..2 {
         call("backup create", json!({"folder": folder, "keep": 2}));
     }

@@ -1,6 +1,9 @@
 //! On-demand owner-selected project indexes. No worker and no files in the project.
 use anyhow::{Context, Result, ensure};
-use editr_core::storage::{Store, hash};
+use editr_core::{
+    platform::canonicalize,
+    storage::{Store, hash},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
@@ -35,7 +38,7 @@ fn eligible(path: &Path) -> bool {
     )
 }
 pub fn index(s: &Store, root: &Path, query: &str) -> Result<Value> {
-    let actual = fs::canonicalize(root)?;
+    let actual = canonicalize(root)?;
     ensure!(
         root == actual && root.is_dir() && root.parent().is_some(),
         "Select a project folder"
@@ -49,7 +52,7 @@ pub fn index(s: &Store, root: &Path, query: &str) -> Result<Value> {
     }
     let home = crate::home_directory().context("Missing home")?;
     ensure!(
-        root != home && !intersects(&s.home.canonicalize()?),
+        root != home && !intersects(&canonicalize(&s.home)?),
         "Private folder"
     );
     for private in [
@@ -81,7 +84,7 @@ pub fn index(s: &Store, root: &Path, query: &str) -> Result<Value> {
             Err(e) if dir != root && matches!(e.kind(), PermissionDenied | NotFound) => continue,
             other => other?,
         };
-        ensure!(fs::canonicalize(&dir)? == dir, "The project folder changed");
+        ensure!(canonicalize(&dir)? == dir, "The project folder changed");
         for entry in entries {
             let entry = entry?;
             visited += 1;
@@ -122,7 +125,7 @@ pub fn index(s: &Store, root: &Path, query: &str) -> Result<Value> {
                 gone.remove(rel);
                 continue;
             }
-            ensure!(fs::canonicalize(&path)? == path, "The project file changed");
+            ensure!(canonicalize(&path)? == path, "The project file changed");
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };

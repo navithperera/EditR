@@ -1,7 +1,10 @@
 //! Owner-initiated desktop actions on a dedicated local worktree.
 //! This surface is never registered as an MCP tool.
 use anyhow::{Context, Result, bail, ensure};
-use editr_core::storage::{Store, hash};
+use editr_core::{
+    platform::canonicalize,
+    storage::{Store, hash},
+};
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -70,7 +73,7 @@ fn folder<'a>(s: &Store, path: &'a str) -> Result<&'a Path> {
         root.is_absolute()
             && root.parent().is_some()
             && root.is_dir()
-            && root.canonicalize()? == root,
+            && canonicalize(root)? == root,
         "Select a local folder"
     );
     ensure!(
@@ -80,7 +83,7 @@ fn folder<'a>(s: &Store, path: &'a str) -> Result<&'a Path> {
             .any(|v| root.starts_with(&v.path) || v.path.starts_with(root)),
         "Choose a folder outside your vaults"
     );
-    let support = s.home.canonicalize()?;
+    let support = canonicalize(&s.home)?;
     ensure!(
         !root.starts_with(&support) && !support.starts_with(root),
         "Private folder"
@@ -191,7 +194,10 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
     );
     ensure!(
         git(&target, &["symbolic-ref", "--short", "HEAD"])? == branch
-            && Path::new(&git(&target, &["rev-parse", "--git-common-dir"])?).canonicalize()?
+            && canonicalize(Path::new(&git(
+                &target,
+                &["rev-parse", "--git-common-dir"]
+            )?))?
                 == repo.join(".git"),
         "Worktree changed"
     );
@@ -211,7 +217,7 @@ pub fn run(s: &Store, cmd: &str, a: &Value) -> Result<Value> {
                 ensure!(
                     stored.symlink_metadata()?.is_file()
                         && file.starts_with(&target)
-                        && file.canonicalize()? == file
+                        && canonicalize(file)? == file
                         && file.is_file(),
                     "Check the changed file"
                 );

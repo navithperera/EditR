@@ -6,7 +6,7 @@ use std::{fs, process::Command};
 fn code_isolated_diff_and_cleanup() {
     let vault = Vault::open("", "approval");
     let tmp = tempfile::tempdir().unwrap();
-    let parent = tmp.path().canonicalize().unwrap();
+    let parent = editr_core::platform::canonicalize(tmp.path()).unwrap();
     let repo = parent.join("repo");
     fs::create_dir(&repo).unwrap();
     let git = |args: &[&str]| {

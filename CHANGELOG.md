@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
+
 ## 0.7.1
 
 - **Clean up and Tune your messages on the Mac.** Two buttons beside the message field tidy your rambling, or rewrite it the way the AI answering likes to be asked, with undo. Choose each one's model, edit the guides or load a system card, and run either on every message, in Settings › Chats.

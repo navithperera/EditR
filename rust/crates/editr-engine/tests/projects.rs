@@ -5,7 +5,7 @@ use serde_json::json;
 fn project_index_is_incremental() {
     let v = Vault::open("", "approval");
     let folder = tempfile::tempdir().unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = editr_core::platform::canonicalize(folder.path()).unwrap();
     let file = root.join("notes.md");
     std::fs::write(&file, "Meet in Halifax").unwrap();
     std::fs::write(root.join(".hidden.md"), "Halifax").unwrap();
