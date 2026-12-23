@@ -111,7 +111,7 @@ struct MemoryAtlas: View {
   private var controls: some View {
     HStack(spacing: 10) {
       if showsLayoutPicker {
-        AtlasLayoutPicker(layout: $layout).labelsHidden().frame(maxWidth: 400)
+        AtlasLayoutPicker(layout: $layout)
       } else {
         Button(action: openAtlasSettings) {
           Label(layout.rawValue, systemImage: layout.symbol)

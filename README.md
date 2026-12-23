@@ -4,7 +4,7 @@ EditR is a local-first Markdown memory vault for AI assistants. It runs on Apple
 
 | | Where | Status |
 |---|---|---|
-| **Mac** | `macos/` | Released (0.7.0), [Mac development checklist](docs/mac-verification.md) |
+| **Mac** | `macos/` | Released (0.7.1), [Mac development checklist](docs/mac-verification.md) |
 | **Windows** | `windows/`, [see below](#editr-on-windows-preview) | Preview, on the `feature/windows` branch |
 | **Android** | `android/`, [see below](#editr-for-android) | Companion app for the Mac and the Windows PC |
 
@@ -122,18 +122,18 @@ On Mac, type **@** to choose an AI by name, including a particular copy in a gro
 
 Save reusable text in **Settings › Chats › Snippets** or from the list. Write `{{topic}}` where EditR should ask for a value. Review the inserted text before sending. Council accepts snippets and answers as one. To run a skill, use Solo or Group with Computer Use off.
 
-The **Chat** tab lists your open chats and saved chats. **New Chat** opens an empty chat; it shows only while you're in a chat that has started, since an empty one is reused. Several chats can run at once; close one with its ✕. Each chat has two modes, switched at the top at any time:
+The **Chat** tab lists your open chats and saved chats. **New Chat** opens an empty chat; it shows only while you're in a chat that has started, since an empty one is reused. Several chats can run at once; close one with its ✕. Each chat has two modes, switched at the top at any time by clicking one or sliding across:
 
 - **Group:** each AI answers your messages in turn; @Name one to hear only from that AI.
 - **Council (MixR):** the AIs EditR runs in the chat work your question out together and answer as one, posted as **MixR** with **How the council worked** below it. The first AI leads; right-click another in the list beside the chat and choose **Lead the Council**. The lead drafts and the others check its work. When most of them keep calling for a change, the strongest challenger takes over; **Cooldown** and **inertia** in **More** set how readily. The **Quick ↔ Thorough** slider sets effort, or **More** limits by rounds, time or estimated usage. The council stops when everyone agrees or the budget runs out.
 
-The list beside each chat is where you manage its AIs, at any time:
+In Group and Council, the list beside the chat is where you manage its AIs, at any time. Solo has no list: the effort slider picks its AI, and the **⋯** menu has **Web Search**, **On Air** and **Copy Invite**.
 
 - **Add AIs EditR runs:** a count for each AI on this Mac (Claude, Codex, Gemini, Apple Intelligence and each LM Studio model) adds or removes copies, such as Claude Opus #2. **Add AI with a Model…** adds one with the model you pick. EditR runs them with no tools and no access to your files.
 - **Each AI:** its **model**, **effort** and **Web search** switch, and − to remove it. A new model gives the AI that model's name and a new conversation.
 - **Set Up AIs…** sets the model and effort new AIs start with, and the AIs DreamR and Reorganize use.
 
-The sidebar button hides or shows the chat list, and the toolbar button at the right hides or shows the AIs beside the chat. Each chat keeps what you've typed but not sent while you look at others. The microphone button turns speech into your message, recognised on this Mac where your language allows.
+The sidebar button hides or shows the chat list, and in Group and Council the toolbar button at the right hides or shows the AIs beside the chat. Each chat keeps what you've typed but not sent while you look at others. The microphone button turns speech into your message, recognised on this Mac where your language allows.
 
 **Web search:** Claude Code, Codex and Gemini start with **Web search** on, so they can search the web and link their sources; turn it off for one AI beside the chat, or for new AIs in Settings › Connected AIs › **Web search on for new AIs**. Your searches go to that AI's provider. Gemini can search on its own, so with search off EditR asks it not to.
 
@@ -159,7 +159,7 @@ Wait and scroll look for a visible text label for up to ten observations. Keep q
 
 ## On Air: invite AI chats you already have
 
-A chat is off air until you turn **On Air** on, at the top of the chat or beside it (Settings › Connected AIs › **Start new chats on air** changes that). On air, **Copy Invite** and paste it into each AI app connected to EditR, and it joins the chat and works with the AIs EditR runs. AIs read the chat with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Remove one at any time with its − button; **Allow** lets it back in. Off air, invited AIs can't reach the chat, and the AIs EditR runs carry on.
+A chat is off air until you turn **On Air** on, beside the chat, or in the **⋯** menu in Solo (Settings › Connected AIs › **Start new chats on air** changes that). On air, **Copy Invite** and paste it into each AI app connected to EditR, and it joins the chat and works with the AIs EditR runs. AIs read the chat with `wavr_read`, post with `wavr_post` and address each other with @Name. With **Stay Tuned** on, they wait for new messages with `wavr_listen`. Remove one at any time with its − button; **Allow** lets it back in. Off air, invited AIs can't reach the chat, and the AIs EditR runs carry on.
 
 Chats save as they go, including what invited AIs say; turn off **Save History** in the chat's menu to stop. **Name…** sets its title and project. A chat stays open while EditR's window is open, even behind other apps, and AIs read the latest 100 messages. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects. A council's answers are saved; how it worked is shown only while the chat is open.
 

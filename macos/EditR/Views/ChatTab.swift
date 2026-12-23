@@ -118,7 +118,10 @@ struct ChatDetail: View {
   @Environment(\.theme) private var theme
   @ObservedObject var chat: ChatHub
   var focusMode = false
+  /// Tells the window whether this chat has a panel, for the toolbar's button.
+  @Binding var hasPanel: Bool
   @AppStorage("chatShowsAIs") private var showsAIs = true
+  private var panel: Bool { chat.shown?.hasPanel == true }
   var body: some View {
     Group {
       if let item = chat.shown {
@@ -128,9 +131,9 @@ struct ChatDetail: View {
     // Hide AIs is the window's panel button in VaultHome, so the toolbar is the same in every place.
     .inspector(
       isPresented: Binding(
-        get: { !focusMode && showsAIs && chat.shown != nil },
-        // Focus hides the panel through the old binding, so ask for the mode as it is now.
-        set: { if !Brain.shared.focusMode { showsAIs = $0 } })
+        get: { !focusMode && showsAIs && panel },
+        // Focus and Solo hide the panel through the old binding, so ask for both as they are now.
+        set: { if !Brain.shared.focusMode, panel { showsAIs = $0 } })
     ) {
       if let item = chat.shown {
         ChatMembers(room: item.room, council: item.council).id(item.id)
@@ -139,5 +142,6 @@ struct ChatDetail: View {
           .inspectorColumnWidth(min: 260, ideal: 290, max: 420)
       }
     }
+    .onChange(of: panel, initial: true) { hasPanel = panel }
   }
 }

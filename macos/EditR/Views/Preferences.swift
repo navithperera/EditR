@@ -468,12 +468,12 @@ private struct ChatsSettings: View {
   var body: some View {
     Form {
       Section {
-        Picker(selection: $defaultMode) {
-          ForEach(ChatMode.ordinary) { Text($0.title).tag($0.rawValue) }
+        LabeledContent {
+          SlideSwitch(label: "New chats start in", options: ChatMode.ordinary,
+            selection: ChatMode(rawValue: defaultMode) ?? .solo, title: \.title) { defaultMode = $0.rawValue }
         } label: {
           titled("New chats start in", ChatMode(rawValue: defaultMode)?.summary ?? "")
         }
-        .pickerStyle(.segmented)
       } header: {
         Text("Mode")
       } footer: {
@@ -498,7 +498,7 @@ private struct ChatsSettings: View {
           titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
         }
         Toggle(isOn: $startsOnAir) {
-          titled("Start new chats on air", "On air, AI chats you already have can join a chat with its invite. Off, a new chat has only you and the AIs EditR runs until you turn On Air on beside it.")
+          titled("Start new chats on air", "On air, AI chats you already have can join a chat with its invite. Off, a new chat has only you and the AIs EditR runs until you turn On Air on.")
         }
       } header: {
         Text("New chats")
@@ -977,7 +977,7 @@ private struct AtlasSettings: View {
   @AppStorage("atlasOrbitReversed") private var orbitReversed = false
   var body: some View {
     Section("Atlas") {
-      AtlasLayoutPicker(layout: $layout, title: "Open Atlas in")
+      LabeledContent("Open Atlas in") { AtlasLayoutPicker(layout: $layout, title: "Open Atlas in") }
       Text(layout.hint).editrFont(.caption).foregroundStyle(.secondary)
     }
     Section {
@@ -1212,7 +1212,7 @@ struct MiniAtlas: View {
   let open: (String) -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      AtlasLayoutPicker(layout: $layout).labelsHidden()
+      AtlasLayoutPicker(layout: $layout)
       ZStack {
         if brain.notes.isEmpty {
           Text("No memories yet").foregroundStyle(.secondary)
@@ -1543,11 +1543,13 @@ private struct SoloLevelsSection: View {
         .help("How hard \(stop.name) thinks at this stop")
         Text(stop.effort.isEmpty ? "default" : stop.effort)
           .editrFont(.callout).foregroundStyle(.secondary)
-          .frame(width: 56, alignment: .leading)
+          // Wide enough for "persistent"; larger text shrinks to fit instead of breaking a word.
+          .lineLimit(1).minimumScaleFactor(0.7)
+          .frame(width: 84, alignment: .leading)
       }
     } else {
       Text("No effort setting").editrFont(.caption).foregroundStyle(.tertiary)
-        .frame(width: 194, alignment: .leading)
+        .frame(width: 222, alignment: .leading)
     }
   }
   private func set(_ index: Int, _ member: MixRMember) { update { $0[index] = member } }

@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - **Clean up and Tune your messages on the Mac.** Two buttons beside the message field tidy your rambling, or rewrite it the way the AI answering likes to be asked, with undo. Choose each one's model, edit the guides or load a system card, and run either on every message, in Settings › Chats.
+- Claude models no longer appear twice in model menus, GPT models are always written the same way, such as "GPT-6.3-Astra", and long effort names such as "persistent" stay on one line.
+- The Home button above the memory lists, and Approve All in the Review Queue, look like buttons.
+- Solo, Group and Council, and the Atlas views, are now sliding switches. Solo chats no longer show the list of AIs beside them; web search, On Air and the invite are in the ⋯ menu.
 - **Safer AI file edits on Mac.** An edited document keeps its permissions, access list and Finder tags, and read-only files are refused.
 - **Workflows stop at a failed step** on the Mac, so you can try it again, skip it or stop, instead of moving on.
 - **Brief network drops on the Mac** no longer end replies or take chats off air. A drop of more than five seconds does; Work offline still acts at once.

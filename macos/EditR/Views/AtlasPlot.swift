@@ -31,11 +31,7 @@ struct AtlasLayoutPicker: View {
   @Binding var layout: AtlasLayout
   var title = "Atlas view"
   var body: some View {
-    Picker(title, selection: $layout) {
-      ForEach(AtlasLayout.allCases, id: \.self) { item in
-        Label(item.rawValue, systemImage: item.symbol).tag(item)
-      }
-    }.pickerStyle(.segmented)
+    SlideSwitch(label: title, options: AtlasLayout.allCases, selection: layout, title: \.rawValue) { layout = $0 }
   }
 }
 

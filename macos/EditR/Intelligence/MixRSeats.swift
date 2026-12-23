@@ -78,7 +78,15 @@ enum MixRCatalog {
   nonisolated(unsafe) static var codexModels: [(slug: String, name: String, efforts: [String])] = []
   nonisolated(unsafe) static var codexOlderModels: [(slug: String, name: String, efforts: [String])] = []
   static func codexName(_ slug: String) -> String {
-    (codexModels + codexOlderModels).first { $0.slug == slug }?.name ?? slug
+    (codexModels + codexOlderModels).first { $0.slug == slug }?.name ?? codexTitle(slug)
+  }
+  /// A Codex model's name written one way, "GPT-6.3-Astra", whether from Codex's list, which
+  /// has "GPT-6.1 Terra" among hyphenated names, or from its id before that list has loaded.
+  nonisolated static func codexTitle(_ slug: String, listed: String? = nil) -> String {
+    if let listed, listed.replacingOccurrences(of: " ", with: "-").lowercased() != slug.lowercased() { return listed }
+    let words = slug.split(separator: "-")
+    guard words.first?.lowercased() == "gpt" else { return listed ?? slug }
+    return (["GPT"] + words.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }).joined(separator: "-")
   }
   /// Splits models into the newest of each line and the older ones, keeping their order. A line
   /// is the slug without its version: gpt-6.2-sol and gpt-6.1-sol are both gpt-*-sol.
@@ -547,8 +555,12 @@ struct ClaudeCatalog: Sendable {
         // Chosen by family, so it follows Claude Code's newest of that family.
         let family = runtime?["family"] as? String ?? ClaudeVersions.parse(id)?.family
         let slug = family.map { ClaudeVersions.families.contains($0) ? $0 : id } ?? id
-        main.append(Model(slug: slug, name: name, note: note, efforts: efforts))
-      } else {
+        // Claude Code can list one model twice. Menus show only the name, so the first stands for
+        // both; a different model of a family already listed keeps its own id.
+        guard !main.contains(where: { $0.name == name }) else { continue }
+        let taken = main.contains { $0.slug == slug }
+        main.append(Model(slug: taken ? id : slug, name: name, note: note, efforts: efforts))
+      } else if !overflow.contains(where: { $0.name == name }) {
         overflow.append(Model(slug: id, name: name, note: note, efforts: efforts))
       }
     }

@@ -1924,21 +1924,28 @@ struct ChatView: View {
           Text(status).lineLimit(1).truncationMode(.tail).contentTransition(.interpolate)
         }.editrFont(.callout).foregroundStyle(.secondary)
         // The mode and the chat's menu sit under the title so the title keeps its room. On Air
-        // is beside the chat, with the invite.
+        // is beside the chat, with the invite, or in the menu in Solo, which has no list beside it.
         HStack(spacing: 10) {
-          Picker("Mode", selection: Binding(get: { mode }, set: { new in
+          SlideSwitch(label: "Mode", options: ChatMode.visible(code: showCode), selection: opening, title: \.title) { new in
             if new == .code { choosingCode = true }
             else { withAnimation(reduced ? nil : theme.animation) { ChatMode.set(new, room, council) } }
-          })) {
-            ForEach(ChatMode.visible(code: showCode)) { Text($0.title).tag($0) }
           }
-          .pickerStyle(.segmented).labelsHidden().fixedSize()
+          .fixedSize()
           .disabled(council.running)
           .help("Solo: one AI answers, and the effort slider picks its model. Group: each AI answers in turn. Council: they work it out together and answer as one (MixR).")
           .disabled(room.computerUse != .off)
           if room.live {
             ComputerUseMenu(room: room, councilOn: council.on).disabled(room.workspace != nil)
             Menu {
+              if mode == .solo {
+                if let ai = room.soloMember, case .command(_, _, let effort, let search) = ai.engine {
+                  Toggle("Web Search", isOn: Binding(
+                    get: { search }, set: { room.update(ai.name, effort: effort, search: $0) }))
+                  Divider()
+                }
+                Toggle("On Air", isOn: Binding(get: { room.onAir }, set: { $0 ? room.goOnAir() : room.goOffAir() }))
+                Button("Copy Invite", systemImage: "person.badge.plus") { copyInvite() }
+              }
               Toggle("Stay Tuned", isOn: $room.stayTuned)
               Toggle("Save History", isOn: Binding(get: { room.autosave }, set: { room.keepHistory($0) }))
               Divider()
@@ -1949,7 +1956,7 @@ struct ChatView: View {
               Label("Chat options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Stay Tuned for invited AI chats, saving and the chat's name")
+            .help(mode == .solo ? "Web search, inviting AI chats, saving and the chat's name" : "Stay Tuned for invited AI chats, saving and the chat's name")
             Button {
               choosingFolders = true
             } label: {
@@ -1980,6 +1987,13 @@ struct ChatView: View {
   }
 
   /// The folders the AIs may read, each with its own × and Show in Finder.
+  private func copyInvite() {
+    room.goOnAir()
+    guard room.onAir else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(room.invite, forType: .string)
+  }
+
   private var sharedFolders: some View {
     HStack(spacing: 6) {
       Image(systemName: "eye").foregroundStyle(.orange)
@@ -2058,6 +2072,10 @@ struct ChatView: View {
     return title + " · " + (room.onAir ? "on air" : "off air") + " · " + saveStatus
   }
   private var mode: ChatMode { ChatMode.of(room, council) }
+  /// The mode shown in the switch: until a new chat has opened, the one it is about to start in.
+  private var opening: ChatMode {
+    room.live || council.on || ChatMode.forNewChats != .solo ? mode : .solo
+  }
   private var soloName: String {
     if let level = room.soloLevel { return ChatLevels.shared.name(at: level) }
     return room.soloMember?.name ?? "the AI"
@@ -2501,7 +2519,7 @@ struct SoloEffortSlider: View {
       Text(effort).foregroundStyle(.secondary)
     }
   }
-  /// The stop's model and its effort, such as "GPT-6.3 Astra · high".
+  /// The stop's model and its effort, such as "GPT-6.3-Astra · high".
   private func detail(_ level: Int?) -> String {
     guard let level else { return room.soloMember?.name ?? "Not on the slider" }
     let effort = levels.effort(at: level)

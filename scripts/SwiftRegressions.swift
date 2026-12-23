@@ -1433,12 +1433,20 @@ import SwiftUI
     // Newest of each line first; the rest under More Models.
     let codexSplit = MixRCatalog.newestFirst(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-luna"], slug: { $0 })
     precondition(codexSplit.newest == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] && codexSplit.older == ["gpt-6.2-astra", "gpt-6.1-sol", "gpt-5.6-luna"])
+    // Codex's names read one way, from its list or from the id before the list loads.
+    precondition(MixRCatalog.codexTitle("gpt-6.3-astra") == "GPT-6.3-Astra" && MixRCatalog.codexTitle("gpt-6.1-terra", listed: "GPT-6.1 Terra") == "GPT-6.1-Terra")
+    precondition(MixRCatalog.codexTitle("gpt-6", listed: "GPT-6 (preview)") == "GPT-6 (preview)" && MixRCatalog.codexTitle("codex-auto-review", listed: "Codex Auto Review") == "Codex Auto Review")
+    precondition(MixRMember(engine: .codex, model: "gpt-6.2-sol").baseName == "GPT-6.2-Sol")
     // Claude Code's own list: main models by family, older ones by id, with notes and efforts.
     let catalogJSON = #"{"catalog":{"config":{"models":[{"id":"claude-opus-5-5","name":"Opus 5.5","section":"main","runtime":{"family":"opus","effort_levels":["low","max"]}},{"id":"claude-fable-5-1","name":"Fable 5.1","section":"overflow","badge":{"message":"Requires usage credits"}},{"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","section":"overflow"}]}}}"#
     let catalog = ClaudeCatalog.parse(Data(catalogJSON.utf8))!
     precondition(catalog.main == [.init(slug: "opus", name: "Opus 5.5", note: nil, efforts: ["low", "max"])])
     precondition(catalog.overflow.map(\.slug) == ["claude-fable-5-1", "claude-haiku-4-5-20251001"] && catalog.overflow[0].note == "Requires usage credits")
     precondition(ClaudeCatalog.parse(Data("{}".utf8)) == nil)
+    // A model listed twice shows once; another model of the same family keeps its own id.
+    let twice = #"{"catalog":{"config":{"models":[{"id":"claude-opus-5-6","name":"Opus 5.6","section":"main"},{"id":"claude-opus-5-6[1m]","name":"Opus 5.6","section":"main"},{"id":"claude-opus-5-5","name":"Opus 5.5","section":"main"},{"id":"claude-opus-4-5","name":"Opus 4.5","section":"overflow"},{"id":"claude-opus-4-5[1m]","name":"Opus 4.5","section":"overflow"}]}}}"#
+    let once = ClaudeCatalog.parse(Data(twice.utf8))!
+    precondition(once.main.map(\.slug) == ["opus", "claude-opus-5-5"] && once.overflow.map(\.slug) == ["claude-opus-4-5"])
     precondition(ClaudeVersions.older.first == "claude-fable-5-1" && ClaudeVersions.older.contains("claude-opus-4-5") && ClaudeVersions.idTitle("claude-opus-4-5") == "Opus 4.5")
     precondition(ClaudeVersions.newer("5.10", than: "5.5") && !ClaudeVersions.newer("4.5", than: "5.5") && ClaudeVersions.newer("6", than: "5.5"))
     precondition(ClaudeVersions.modelIDs(#"{"type":"system","subtype":"init","model":"claude-opus-5-5"}"# + "\n" + #"{"type":"result","modelUsage":{"claude-haiku-5-5":{}}}"#) == ["claude-opus-5-5", "claude-haiku-5-5"])
@@ -1776,6 +1784,16 @@ import SwiftUI
     hub.close(secondRoom)
     hub.selected = firstRoom.id
     precondition(hub.room === firstRoom.room && !hub.anyLive)
+    // Solo has no list of AIs beside it; Group and Council do, and the switch follows the pointer.
+    firstRoom.mode = .solo
+    precondition(firstRoom.mode == .solo && !firstRoom.hasPanel)
+    firstRoom.mode = .council
+    precondition(firstRoom.hasPanel)
+    firstRoom.mode = .group
+    precondition(firstRoom.hasPanel)
+    let modeTrack = SlideTrack(count: 3, width: 74)
+    precondition(modeTrack.index(at: -20) == 0 && modeTrack.index(at: 80) == 1 && modeTrack.index(at: 900) == 2)
+    precondition(modeTrack.thumb(at: 0) == 0 && modeTrack.thumb(at: 111) == 74 && modeTrack.thumb(at: 900) == 148)
     hub.resume(content)
     precondition(hub.items.count == 2 && hub.current === fresh && hub.room.chatID == "chat-1")
     // Continuing a chat that's already open goes to it instead of opening it twice.

@@ -123,6 +123,11 @@ import SwiftUI
 }
 
 @MainActor extension ChatHub.Item {
+  /// Whether the chat's AIs are listed beside it. Solo has one AI, chosen with the effort slider,
+  /// so it has no list. A chat still opening goes by the mode new chats start in.
+  var hasPanel: Bool {
+    room.live ? mode != .solo : council.on || ChatMode.forNewChats != .solo
+  }
   /// No AIs, nothing said and nothing typed: a fresh chat that "New" can reuse. A chat with a
   /// draft counts as started, so New Chat opens another.
   var isUnused: Bool {

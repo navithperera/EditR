@@ -417,7 +417,7 @@ enum AICommand {
     return models.compactMap { m in
       guard m["visibility"] as? String == "list", let slug = m["slug"] as? String else { return nil }
       let efforts = (m["supported_reasoning_levels"] as? [[String: Any]] ?? []).compactMap { $0["effort"] as? String }
-      return (slug, m["display_name"] as? String ?? slug, efforts)
+      return (slug, MixRCatalog.codexTitle(slug, listed: m["display_name"] as? String), efforts)
     }
   }
 

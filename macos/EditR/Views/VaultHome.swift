@@ -16,6 +16,7 @@ struct VaultHome: View {
   @AppStorage("settingsPane") private var settingsPane = SettingsPane.general.rawValue
   /// Whether a chat shows its AIs beside it; shared with ChatDetail.
   @AppStorage("chatShowsAIs") private var chatShowsAIs = true
+  @State private var chatHasPanel = false
   @Environment(\.openSettings) private var openSettings
   @Environment(\.openWindow) private var openWindow
   /// True when the detail pane shows a note, which is the only place the details panel exists.
@@ -64,13 +65,13 @@ struct VaultHome: View {
               } label: {
                 Label("Home", systemImage: "chevron.backward")
               }
-              .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
+              .editrButton().padding(.horizontal, 12).padding(.bottom, 6)
               .help("Back to Home")
             }
             // Here rather than in the toolbar, so the toolbar stays the same in every place.
             if brain.area == .review && brain.proposals.count > 1 {
               Button("Approve All", systemImage: "checkmark.circle") { confirmApproveAll = true }
-                .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 4)
+                .editrButton().padding(.horizontal, 12).padding(.bottom, 6)
                 .help("Approve every change in the Review Queue")
             }
             areaList.frame(maxHeight: .infinity).clipped()
@@ -108,7 +109,7 @@ struct VaultHome: View {
         } detail: {
           Group {
           if brain.area == .chat {
-            ChatDetail(chat: brain.chat, focusMode: brain.focusMode)
+            ChatDetail(chat: brain.chat, focusMode: brain.focusMode, hasPanel: $chatHasPanel)
           } else if brain.area == .atlas {
             MemoryAtlas().id(vault.id)
           } else if brain.area == .review,
@@ -164,13 +165,13 @@ struct VaultHome: View {
             } label: {
               Label("Share with Other AIs", systemImage: "arrow.left.arrow.right")
             }.help("Share with other AIs: copy a summary of your memories, or bring in what another AI knows about you (⇧⌘B)")
-            if brain.area == .chat {
+            if brain.area == .chat, chatHasPanel {
               Button {
                 withAnimation(reduced ? nil : .default) { chatShowsAIs.toggle() }
               } label: {
                 Label(chatShowsAIs ? "Hide AIs" : "Show AIs", systemImage: "sidebar.right")
               }.help(chatShowsAIs ? "Hide the chat's AIs" : "Show the chat's AIs: who's here, models, effort and the invite")
-            } else if editingNote {
+            } else if brain.area != .chat, editingNote {
               Button {
                 inspector.toggle()
               } label: {

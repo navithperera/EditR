@@ -552,6 +552,8 @@ The Mac added these in 0.7.0; the plan is in `docs/0.7.0-plan.md`. The engine pa
 
 - [ ] Mac composer additions pending on Windows. Use the shared engine’s `skills list` and `skills prepare` with the chat’s folders, exact @ names and the owner’s Snippets.json. Keep the default launcher flags. Add phone command discovery and posting with the Android pass.
 
+- [ ] Port the sliding Solo / Group / Council and Atlas view switches, drawn for each style (`SlideSwitch.swift`), and hide the AIs panel and its button in Solo, with Web Search, On Air and Copy Invite in the ⋯ menu.
+
 1. **Engine on Windows**: toolchain, `cargo test`, clippy and fmt clean on Windows; paths, Git, files, cloud folders, Recycle Bin, hooks; named pipes for WavR, permissions and linked reads; MCP smoke tests; `verify-windows.ps1` (engine part); CI job. *You can try:* `editr-engine.exe mcp` in Claude Desktop and Claude Code on Windows.
 2. **App shell and look**: Tauri app, themes (styles, appearances, accent, fonts, Mica), icons and `.ico`, window, place switch, sidebar, first run, vault open/create/move, Home, note editor, search, Review Queue, Conflicts, Timeline, Settings (General, Editor, Memory Folder, AI Changes, Search, Atlas, Connected AIs setup and access levels), tray panel, installer. *You can try:* daily use of memories with connected AIs. *Done and installed (3 Dec 2026).*
 3. **Atlas**: Orbit with momentum and direction, Canopy, Clusters, Map, List, links, Contents outline, mini atlas. *Done and tried on test data (4 Dec 2026); Organize Branches and Suggest Sections wait for Phase 6.*
