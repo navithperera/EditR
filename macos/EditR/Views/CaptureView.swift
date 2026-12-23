@@ -13,7 +13,7 @@ struct ShortcutSettings: View {
           ForEach(QuickAccess.choices) { chord in Text("⌃⌥" + chord.name).tag(chord.key) }
         }
       }
-      Toggle("Send dictation to the prompt writer", isOn: $talkToWriter)
+      Toggle("Clean up what I say", isOn: $talkToWriter)
       Toggle("Speak replies in the selected chat", isOn: $speakReplies)
       Text("Hold Push to talk to dictate into the selected chat. Release to review the draft or press Escape to cancel.")
       Text("Try ⌃⌥Space for Computer Use. ⌃⌥Esc stops a run.").foregroundStyle(.secondary)

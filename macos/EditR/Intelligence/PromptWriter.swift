@@ -1,9 +1,15 @@
 import Foundation
 import FoundationModels
 
+/// Writes prompts from notes for connected phones.
 /// This path has no tool registry, filesystem callback, or chat transport.
 /// An Easy profile can supply a tool-free model here when profiles ship.
 enum PromptWriter {
+  /// It reads recent messages, so it stays on this Mac even when a cloud AI cleans up drafts.
+  static var localModel: String {
+    if case .local(let model) = DraftRewriter.Choice.saved(.clean) { return model }
+    return ""
+  }
   struct Input: Sendable {
     var notes: String
     var target: String
@@ -47,7 +53,7 @@ enum PromptWriter {
     let reply: String
     if model.isEmpty {
       guard case .available = SystemLanguageModel.default.availability else {
-        throw EngineFailure(message: "Apple Intelligence is unavailable. Choose a local prompt writer in Settings › Chats.")
+        throw EngineFailure(message: "Apple Intelligence is unavailable. Choose an LM Studio model in Settings › Chats › Clean up with.")
       }
       reply = try await AppleChatReply.generate(system: system, prompt: prompt, questions: questions)
     } else {
@@ -91,9 +97,16 @@ enum AppleChatReply {
     let session = LanguageModelSession(instructions: system)
     guard questions else { return try await session.respond(to: prompt).content }
     let reply = try await session.respond(to: prompt, generating: GuidedReply.self).content
-    guard !reply.questions.isEmpty else { return reply.text }
+    let text = plain(reply.text)
+    guard !reply.questions.isEmpty else { return text.isEmpty ? reply.text : text }
     let data = try JSONEncoder().encode(["questions": reply.questions])
-    return await joined(reply.text, card: String(decoding: data, as: UTF8.self))
+    return await joined(text, card: String(decoding: data, as: UTF8.self))
+  }
+
+  /// The model sometimes starts a card inside its words as well. Cards come only from `questions`.
+  static func plain(_ text: String) -> String {
+    guard let start = text.range(of: "```editr-question") else { return text }
+    return text[..<start.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   static func joined(_ text: String, card: String,

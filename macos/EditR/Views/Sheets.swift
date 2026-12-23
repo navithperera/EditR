@@ -231,7 +231,7 @@ struct SearchPalette: View {
     brain.mode == "direct" ? "Require approval for AI changes" : "Apply AI changes without approval"
   }
   private var commands: [EditRCommand] {
-    let extras = ["Write it for me", "Import AI Memories", "Open Memory Folder…", "Open Settings", changeMode]
+    let extras = ["Clean up message", "Tune message", "Import AI Memories", "Open Memory Folder…", "Open Settings", changeMode]
       .map { name in EditRCommand(id: name, title: name, shortcut: "") { perform(name) } }
     let hits = query.isEmpty ? [] : (search.result(for: query) ?? [])
     let notes = hits.map { h in
@@ -304,7 +304,7 @@ struct SearchPalette: View {
     Task { @MainActor in
       await Task.yield()
       switch command {
-      case "Write it for me":
+      case "Clean up message", "Tune message":
         brain.area = .chat
         let item = brain.chat.shown ?? brain.chat.open()
         brain.chat.selected = item.id
@@ -312,7 +312,9 @@ struct SearchPalette: View {
           item.room.newChat(members: [], saveHistory: true, onAir: WavRRoom.startsOnAir,
             solo: ChatMode.forNewChats == .solo && !item.council.on)
         }
-        item.room.writingPrompt = true
+        let target = item.room.tuneTarget(council: item.council.on)
+        if command == "Clean up message" { item.room.rewrite(.clean, with: { try await DraftRewriter.clean($0) }) }
+        else { item.room.rewrite(.tune, with: { try await TuneGuides.tune($0, target: target) }) }
       case "New Note": brain.sheet = .newNote
       case "Import AI Memories":
         brain.bridgeImport = true

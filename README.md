@@ -109,7 +109,12 @@ On Mac, **⌘K** finds actions, settings, chats, notes, models and commands. **�
 
 Settings › Computer Use offers two optional shortcuts. Quick capture lets you dictate, drop a selection or small text file, ask Solo, or save through the memory organizer. Computer Use opens a prompt for the frontmost app and runs with the on-device model. Press **⌃⌥Esc** to stop.
 
-On Mac, choose **Write it for me** beside the message, type **/prompt**, or find it in **⌘K**. Type or dictate notes, choose a recipient and ask for a draft. You can skip questions, edit, copy or send. Settings › Chats lets you choose Apple Intelligence or a local LM Studio model and opt into sending drafts automatically. The writer sees recent chat messages and file names. Choose Find memories for this draft to select up to three normal-access excerpts. When you send, the saved chat includes your original notes.
+On Mac, two buttons beside the message field rewrite what you typed or dictated, in place. Press the same button again to undo.
+
+- **Clean up** (the wand) tidies rambling: filler and repetition go, and what you asked for stays.
+- **Tune** (the stars) also rewrites it the way the AI about to answer likes to be asked, using a short guide for that AI. Edit the guides in **Settings › Chats › Tune guides**, or load a system card or prompting guide from a PDF or text file. A long file is shortened once, by Claude, Codex or Gemini, and the short version is kept.
+
+You can also type **/clean** or **/tune**, or use **⌘K**. **Settings › Chats › Messages** has the model for each, which can be Apple Intelligence, an LM Studio model, or an installed AI such as Claude Haiku that gets the message through its own service. **When I send a message** can run either one every time; short replies go as they are, sending again skips the wait, and if the rewrite fails your own words are sent. The rewriting model sees your message, the name of the AI and its guide, not the chat, files or memories. The chat keeps what you wrote under **What you wrote**. Small models can miss a change of mind, so check the result.
 
 An AI can ask a question with choices. Pick an option, enter your own answer or skip. In a group only the asking member is prompted to reply. Everyone on air can still read posted answers. Cards cannot approve actions.
 

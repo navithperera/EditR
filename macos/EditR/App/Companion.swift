@@ -688,7 +688,7 @@ import Security
       let request = PromptWriter.Input(notes: notes, target: target,
         recent: item.room.posts.suffix(6).map { "\($0.sender): \($0.message)" },
         fileNames: [], answers: answers, draft: String((p["draft"]?.string ?? "").prefix(4096)))
-      let result = try await PromptWriter.write(request, model: UserDefaults.standard.string(forKey: "promptWriter") ?? "",
+      let result = try await PromptWriter.write(request, model: PromptWriter.localModel,
         ask: p["ask"]?.bool != false)
       try checkSession(device, session, item)
       return ["draft": JSON(result.text), "question": try Self.value(result.question)]

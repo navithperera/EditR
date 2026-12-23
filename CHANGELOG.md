@@ -2,10 +2,11 @@
 
 ## Unreleased
 
+- **Clean up and Tune your messages on the Mac.** Two buttons beside the message field tidy your rambling, or rewrite it the way the AI answering likes to be asked, with undo. Choose each one's model, edit the guides or load a system card, and run either on every message, in Settings › Chats.
 - **Safer AI file edits on Mac.** An edited document keeps its permissions, access list and Finder tags, and read-only files are refused.
 - **Workflows stop at a failed step** on the Mac, so you can try it again, skip it or stop, instead of moving on.
 - **Brief network drops on the Mac** no longer end replies or take chats off air. A drop of more than five seconds does; Work offline still acts at once.
-- **Chat fixes on the Mac.** The message field takes its own row in narrow windows. Edit and Branch opens with your message in it, branches keep their numbers, and the AIs panel comes back after Focus. Write it for me writes the draft when a model's question can't be shown.
+- **Chat fixes on the Mac.** The message field takes its own row in narrow windows. Edit and Branch opens with your message in it, branches keep their numbers, and the AIs panel comes back after Focus.
 - **Helpers show while Codex works** in a continued conversation, and Claude helpers' full results are kept.
 - **Read-only terminal in Code mode** on the Mac, for looking around a worktree without leaving EditR.
 - **Jobs on the Mac** run once more when their folder changes during a run. A subfolder EditR can't open no longer stops a project from being searched, and an interrupted plugin install can be tried again.
@@ -13,7 +14,7 @@
 - **Safer chat history.** Pin a saved chat without opening it. Keep attachments when the history scan is incomplete. Restore conversation boundaries when reopening a chat.
 - **Auto routing.** Easy, Standard and Hard use the first, starting and last Solo choices.
 - **Mac hand-offs and jobs.** Choose which attachments travel with a hand-off. Jobs can use Auto. A failed Solo Auto request can try one other model. Chat access can share selected plugin reference text. Code mode keeps worktrees when Git could be hiding edits.
-- **Mac chat refinements.** Insert commands at the cursor, select memory excerpts for a draft, review workflows from a job or chat, and see directly requested replies in Focus. Recognize additional Claude plugin layouts and notify connected phones after long replies.
+- **Mac chat refinements.** Insert commands at the cursor, review workflows from a job or chat, and see directly requested replies in Focus. Recognize additional Claude plugin layouts and notify connected phones after long replies.
 - **Optional Code mode on Mac.** Give a chat a separate branch, review edits, open Terminal and preview a loopback site. Check staged changes before publishing. Turning Code mode off revokes folder access. Saved session paths are checked before reuse or cleanup.
 - **Plugins on Mac.** Review and enable prompt collections, workflow steps and job templates. Turn one off to remove its commands from chat and connected phones.
 - **Mac automation.** Schedule read-only chats, add project context, record and review steps and hold a shortcut to speak. A paired phone can trigger a phone job with a signed request.
@@ -24,7 +25,7 @@
 - **Mac folder access preview.** Choose per-AI document editing, review replacements in chat and restore recent edits during rewind. The default stays read only.
 - **Mac chat history.** Find messages, pin chats and messages, arrange projects, open a second window, edit a message in a new branch and rewind without losing the original.
 - **Mac quick access.** Search commands and chats with ⌘K, focus on a chat with ⌘⇧F or open files in Solo from Finder. Assign shortcuts for quick capture and on-device Computer Use.
-- **Questions and prompt writing on Mac.** Answer an AI’s questions in a card. Write it for me turns notes or dictation into an editable prompt.
+- **Questions on Mac.** Answer an AI’s questions in a card.
 - **Mac chat shortcuts.** Type @ to address an AI or / to choose a personal skill, change a member’s settings, or insert a saved snippet with blanks to fill in.
 
 ## 0.7.0

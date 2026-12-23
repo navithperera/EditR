@@ -118,7 +118,9 @@ import SwiftUI
   // Original notes are private to the desktop. Never include them in Post's
   // wire representation, the model transcript, or a connected AI's read.
   private(set) var originals: [Int: String] = [:]
-  @Published var writingPrompt = false
+  /// The draft's rewrite under way, and the last one, so it can be undone.
+  @Published var rewriting: (edit: DraftRewriter.Edit, task: Task<Void, Never>)?
+  @Published var rewritten: Rewrite?
   /// Files and pictures waiting to go with the owner's next message.
   @Published var pendingFiles: [ChatAttachment] = []
   /// Folders the AIs in this chat may read, read-only. Only paths are kept; nothing is copied.
@@ -702,7 +704,8 @@ import SwiftUI
     usage.removeAll()
     helpers.removeAll()
     waiting.removeAll()
-    writingPrompt = false
+    cancelRewrite()
+    rewritten = nil
     replying?.cancel()
     replying = nil
     computerRun?.cancel()
@@ -1035,8 +1038,8 @@ import SwiftUI
     append(sender: Self.ownerName, message: text, kind: .owner, answerTo: post.id)
     return true
   }
-  func sendFromComposer(_ text: String, files: [ChatAttachment]) -> Bool {
-    guard say(text, files: files) else { return false }
+  func sendFromComposer(_ text: String, files: [ChatAttachment], original: String? = nil) -> Bool {
+    guard say(text, files: files, original: original) else { return false }
     desktopTurn = sequence
     return true
   }
@@ -1900,7 +1903,6 @@ struct ChatView: View {
     .onChange(of: dictation.text) {
       room.draft = beforeSpeech.isEmpty ? dictation.text : beforeSpeech + " " + dictation.text
     }
-    .sheet(isPresented: $room.writingPrompt) { PromptWriterSheet(room: room, council: council) }
     .sheet(isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } })) {
       SaveChatSheet(ending: saving == true, room: room, library: library)
     }
@@ -2098,7 +2100,7 @@ struct ChatView: View {
                 Text(why).editrFont(.caption).foregroundStyle(.secondary)
               }
               if let original = room.originals[post.id] {
-                DisclosureGroup("Written from your notes") { Text(original).textSelection(.enabled) }
+                DisclosureGroup("What you wrote") { Text(original).textSelection(.enabled) }
               }
               if let outcome = council.outcomes[post.id] {
                 CouncilWork(outcome: outcome).padding(.leading, 36)
@@ -2171,21 +2173,8 @@ struct ChatView: View {
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
           if case .success(let urls) = result { attach(urls) }
         }
-        Button {
-          if dictation.listening { dictation.stop() }
-          room.writingPrompt = true
-        } label: {
-          Image(systemName: "wand.and.stars").foregroundStyle(.secondary)
-            .frame(width: 22, height: ComposerRow.height)
-        }
-        .buttonStyle(.plain).help("Write it for me").accessibilityLabel("Write it for me")
-        .disabled(room.computerUse != .off || council.running)
-        Menu {
-          Button("Commands and snippets") { openPicker("/") }
-          if !council.on { Button("Mention an AI") { openPicker("@") } }
-        } label: { Image(systemName: "text.badge.plus") }
-        .menuStyle(.borderlessButton).fixedSize().frame(height: ComposerRow.height)
-        .help("Insert a command, a snippet or an AI's name").accessibilityLabel("Insert into message")
+        rewriteButton(.clean)
+        rewriteButton(.tune)
         TextField(
           mode == .council ? "Ask the council…" : mode == .solo ? "Message \(soloName)…" : "Message or @mention",
           text: $room.draft, axis: .vertical)
@@ -2310,18 +2299,71 @@ struct ChatView: View {
     }
   }
 
+  private func rewriteButton(_ edit: DraftRewriter.Edit) -> some View {
+    let busy = room.rewriting?.edit == edit, undo = room.undoable?.edit == edit
+    let label =
+      busy ? "Stop" : undo ? "Undo"
+      : edit == .clean ? "Clean up your message" : "Tune for \(room.tuneTarget(council: council.on).label)"
+    return Button { rewrite(edit) } label: {
+      Group {
+        if busy { ProgressView().controlSize(.small) } else {
+          Image(systemName: undo ? "arrow.uturn.backward" : edit == .clean ? "wand.and.rays" : "sparkles")
+            .foregroundStyle(.secondary)
+        }
+      }.frame(width: 22, height: ComposerRow.height)
+    }
+    .buttonStyle(.plain).help(label).accessibilityLabel(label)
+    .disabled(room.rewriting != nil ? !busy : !dictation.listening
+      && room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
+
+  func rewrite(_ edit: DraftRewriter.Edit) {
+    if room.rewriting != nil { room.cancelRewrite(); return }
+    if room.undoable?.edit == edit { room.undoRewrite(); return }
+    guard dictation.listening else { start(edit); return }
+    let before = beforeSpeech, room = room, code = room.code
+    dictation.stop()
+    Task {
+      // The last words can arrive just after the microphone stops.
+      let words = await dictation.finalWords()
+      guard room.code == code else { return }
+      if !words.isEmpty { room.draft = before.isEmpty ? words : before + " " + words }
+      start(edit)
+    }
+  }
+
+  private func start(_ edit: DraftRewriter.Edit, then: (() -> Void)? = nil) {
+    switch edit {
+    case .clean: room.rewrite(.clean, with: { try await DraftRewriter.clean($0) }, then: then)
+    case .tune:
+      let target = room.tuneTarget(council: council.on)
+      room.rewrite(.tune, with: { try await TuneGuides.tune($0, target: target) }, then: then)
+    }
+  }
+
   private func send() {
     guard !council.running, room.draft.utf8.count <= WavRRoom.messageLimit else { return }
-    let files = room.pendingFiles
-    guard !room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
+    guard !room.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !room.pendingFiles.isEmpty else { return }
     if dictation.listening { dictation.stop() }
+    // Sending again while EditR rewrites sends the message as it is.
+    if room.rewriting != nil { room.cancelRewrite(); deliver(); return }
+    let snippet = room.snippetDraft
     if handleCommand() { return }
+    if let edit = DraftRewriter.automatic, !snippet, room.undoable == nil, DraftRewriter.worthRewriting(room.draft) {
+      start(edit) { deliver() }
+    } else { deliver() }
+  }
+
+  private func deliver() {
+    guard !council.running, room.draft.utf8.count <= WavRRoom.messageLimit else { return }
+    let files = room.pendingFiles, original = room.undoable?.before
     if council.on {
-      council.ask(room.draft, files: files)
-    } else if !room.sendFromComposer(room.draft, files: files) {
+      council.ask(room.draft, files: files, original: original)
+    } else if !room.sendFromComposer(room.draft, files: files, original: original) {
       return
     }
     room.draft = ""
+    room.rewritten = nil
     room.pendingFiles = []
     beforeSpeech = ""
   }

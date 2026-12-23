@@ -483,7 +483,7 @@ private struct ChatsSettings: View {
       SnippetSettings()
       PluginSettings()
       CodeSettings()
-      WriterSettings()
+      WriterSettings(mixr: Brain.shared.mixr)
       ChatAccessSettings()
       RoutingSettings()
       JobsSettings()

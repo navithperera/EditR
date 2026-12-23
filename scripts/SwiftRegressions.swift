@@ -848,6 +848,7 @@ import SwiftUI
     let parseCard: @Sendable (String) async throws -> QuestionCard.Parsed = {
       try await engine.run(["questions", "parse", "--content-stdin"], input: $0, as: QuestionCard.Parsed.self)
     }
+    precondition(AppleChatReply.plain("Three ideas\n```editr-question\n{") == "Three ideas" && AppleChatReply.plain("Hi") == "Hi")
     let goodCard = await AppleChatReply.joined("Hello", card: card("Where?"), parse: parseCard)
     let badCard = await AppleChatReply.joined("Hello", card: card(String(repeating: "x", count: 121)), parse: parseCard)
     precondition(goodCard.contains("editr-question") && badCard == "Hello")
@@ -855,6 +856,55 @@ import SwiftUI
     let wide = ComposerLayout.field(width: 700, buttons: [100, 200], spacing: 10)
     let narrow = ComposerLayout.field(width: 500, buttons: [100, 200], spacing: 10)
     precondition(wide.width == 380 && !wide.alone && narrow.width == 500 && narrow.alone)
+    // Clean up: in place, undoable, and never at the cost of newer typing or the recipient.
+    for saved in ["", "qwen/qwen3.5-9b", "ai:claude:opus", "ai:codex:"] {
+      precondition(DraftRewriter.Choice(saved).saved == saved)
+    }
+    precondition(DraftRewriter.Choice("ai:claude:opus") == .command(.claude, "opus"))
+    cardRoom.draft = "@Second um so like book a table"
+    cardRoom.rewrite(.clean, with: { text in precondition(text == "um so like book a table"); return "Book a table." })
+    await cardRoom.rewriting?.task.value
+    precondition(cardRoom.draft == "@Second Book a table." && cardRoom.undoable?.edit == .clean && cardRoom.rewriting == nil)
+    cardRoom.undoRewrite()
+    precondition(cardRoom.draft == "@Second um so like book a table" && cardRoom.undoable == nil)
+    // On send, a reply that can't be used must still let the message go, as it was written.
+    for bad in ["", "Ask @First instead.", String(repeating: "x", count: WavRRoom.messageLimit)] {
+      var went = false
+      cardRoom.rewrite(.tune, with: { _ in bad }, then: { went = true })
+      await cardRoom.rewriting?.task.value
+      precondition(went && cardRoom.draft == "@Second um so like book a table" && !cardRoom.issue.isEmpty)
+      cardRoom.issue = ""
+    }
+    var lateSend = false
+    cardRoom.rewrite(.tune, with: { _ in "Late" }, then: { lateSend = true })
+    cardRoom.draft = "Newer"
+    await cardRoom.rewriting?.task.value
+    precondition(cardRoom.draft == "Newer" && cardRoom.undoable == nil && !lateSend)
+    cardRoom.rewrite(.tune, with: { _ in "Cancelled" }, then: { lateSend = true })
+    let cancelledTask = cardRoom.rewriting?.task
+    cardRoom.cancelRewrite()
+    await cancelledTask?.value
+    precondition(cardRoom.draft == "Newer" && !lateSend && cardRoom.rewriting == nil)
+    cardRoom.draft = "um hello"
+    cardRoom.rewrite(.clean, with: { _ in "/clear" })
+    await cardRoom.rewriting?.task.value
+    precondition(cardRoom.draft == "um hello")
+    cardRoom.issue = ""
+    // Tune knows who will answer and uses that AI's guide.
+    precondition(cardRoom.tuneTarget(council: true).families.isEmpty)
+    cardRoom.draft = "@Second hello"
+    precondition(cardRoom.tuneTarget(council: false).families == [TuneGuides.Family(routingEngine)])
+    let opus = TuneTarget(engines: [.command(kind: .claude, model: "opus", effort: "high", search: false)])
+    precondition(opus.families == [.claude] && opus.detail.contains("high effort"))
+    let tuneText = TuneGuides.instructions("hi", target: opus)
+    precondition(tuneText.contains("- Give the reason behind a limit") && !tuneText.contains("long pasted material"))
+    precondition(TuneGuides.guide(for: opus, text: String(repeating: "x", count: 2000)).contains("long pasted material"))
+    let mixed = TuneTarget(engines: [.apple, .command(kind: .codex, model: "", effort: "", search: false)])
+    precondition(TuneGuides.guide(for: mixed) == TuneGuides.general)
+    precondition(!DraftRewriter.worthRewriting("yes, go on") && DraftRewriter.worthRewriting("please plan my trip to the coast"))
+    cardRoom.draft = ""
+    cardRoom.rewritten = nil
+    precondition(cardRoom.posts.isEmpty)
     let writerInput = PromptWriter.Input(notes: "Notes only", target: "First", recent: [],
       fileNames: ["plan.txt"], answers: [], draft: "")
     let requestText = PromptWriter.request(writerInput)

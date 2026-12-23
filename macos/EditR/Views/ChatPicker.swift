@@ -138,7 +138,8 @@ extension ChatView {
         rows.append(.init(title: "@" + name, detail: model + " · " + busy, member: true))
       }
     } else {
-      rows.append(.init(title: "/prompt", detail: "EditR · Write it for me"))
+      rows.append(.init(title: "/clean", detail: "EditR · Clean up your message"))
+      rows.append(.init(title: "/tune", detail: "EditR · Tune for \(room.tuneTarget(council: council.on).label)"))
       for flow in workflows.saved where !council.on && room.computerUse == .off {
         rows.append(.init(title: "/workflow " + flow.name, detail: "Review steps on this Mac", commandID: flow.command))
       }
@@ -200,13 +201,6 @@ extension ChatView {
     }
   }
 
-  func openPicker(_ symbol: String) {
-    room.prepareMembers()
-    guard let (left,right) = cursor.parts(room.draft) else { return }
-    let separator = left.isEmpty || left.last?.isWhitespace == true ? "" : " "
-    placeCursor(left + separator + symbol,right)
-  }
-
   private func pick(_ row: ChatPicker.Row) {
     guard let trigger, let (left, suffix) = cursor.parts(room.draft) else { return }
     let prefix = String(left.dropLast(trigger.count))
@@ -214,9 +208,9 @@ extension ChatView {
       placeCursor(prefix, suffix)
       room.workflowOffer = flow
       dismissedPicker = true
-    } else if row.title == "/prompt", row.snippet == nil {
+    } else if let edit = DraftRewriter.Edit(rawValue: String(row.title.dropFirst())), row.snippet == nil, !row.member {
       placeCursor(prefix, suffix)
-      room.writingPrompt = true
+      if room.rewriting == nil { rewrite(edit) }
     } else if let snippet = row.snippet {
       if snippet.variables.isEmpty { insertSnippet(prefix + snippet.text, suffix) }
       else { snippetSource = room.draft; snippetSuffix = suffix; snippetPrefix = prefix; fillingSnippet = snippet }
@@ -301,9 +295,9 @@ extension ChatView {
       room.draft = ""
       return true
     }
-    if call.name == "prompt" {
+    if let edit = DraftRewriter.Edit(rawValue: call.name) {
       room.draft = call.prefix + call.args
-      room.writingPrompt = true
+      rewrite(edit)
       return true
     }
     if let snippet = snippets.all.first(where: { $0.name == call.name }), call.args.isEmpty {

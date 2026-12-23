@@ -60,7 +60,7 @@ import Combine
         Brain.shared.chat.shown === item, !words.isEmpty else { return }
       let room = item.room
       room.draft = [room.draft, words].filter { !$0.isEmpty }.joined(separator: " ")
-      if UserDefaults.standard.bool(forKey: "talkToWriter") { room.writingPrompt = true }
+      if UserDefaults.standard.bool(forKey: "talkToWriter") { room.rewrite(.clean, with: { try await DraftRewriter.clean($0) }) }
     }
   }
 

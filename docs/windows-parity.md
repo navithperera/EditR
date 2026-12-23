@@ -548,7 +548,7 @@ The Mac added these in 0.7.0; the plan is in `docs/0.7.0-plan.md`. The engine pa
 
 - [ ] Port the shared palette to Ctrl+K, optional capture and Computer Use shortcuts with a reserved stop chord, file open and Focus.
 
-- [ ] Port the question card and prompt writer. Preserve answer_to and original on desktop round trips. Keep original notes out of phone responses and model prompts.
+- [ ] Port the question card and one-press Clean up and Tune of a draft (the Mac no longer has a prompt writer screen). Preserve answer_to and original on desktop round trips. Keep original notes out of phone responses and model prompts.
 
 - [ ] Mac composer additions pending on Windows. Use the shared engine’s `skills list` and `skills prepare` with the chat’s folders, exact @ names and the owner’s Snippets.json. Keep the default launcher flags. Add phone command discovery and posting with the Android pass.
 
