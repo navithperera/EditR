@@ -58,6 +58,7 @@ struct EditRApp: App {
   @ObservedObject private var brain = Brain.shared
   init() {
     BundledFonts.register()
+    UsRDriver.migrate()
     // Dusk was removed in 0.5.6. It was mostly dark, so anyone who chose it gets Midnight.
     if UserDefaults.standard.string(forKey: "appearance") == "Dusk" {
       UserDefaults.standard.set("Midnight", forKey: "appearance")

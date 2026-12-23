@@ -106,10 +106,11 @@
 			name = "Embed Rust engine";
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/editr-engine",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/editr-gemma",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "exec \"$SRCROOT/../scripts/build-rust.sh\"";
+			shellScript = "set -e\n\"$SRCROOT/../scripts/build-rust.sh\"\nexec \"$SRCROOT/../scripts/build-gemma.sh\"";
 		};
 /* End PBXShellScriptBuildPhase section */
 

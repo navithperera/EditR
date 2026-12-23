@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings › Models: the models in LM Studio, which are loaded, loading and unloading them,
-/// which load when EditR opens, deleting one, and the models the Fast and Medium executors use.
+/// which load when EditR opens and deleting one, and Gemma, which EditR runs itself.
 struct ModelsSettings: View {
   @ObservedObject private var models = LocalModels.shared
   @AppStorage(LocalModels.conserveKey) private var conserving = true
@@ -18,7 +18,12 @@ struct ModelsSettings: View {
         }
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
       } footer: {
-        Text("The Fast and Medium executors on this Mac use models from LM Studio: Holo 3.1 is recommended for both. Choose which in Settings › Computer Use.")
+        Text("Fast uses Gemma, which EditR runs itself. Medium uses a model from LM Studio, chosen in Settings › Computer Use: Holo 3.1 is recommended.")
+      }
+      Section {
+        GemmaRow(detailed: false)
+      } header: {
+        Text("In EditR")
       }
       Section {
         if !models.running {
@@ -81,8 +86,8 @@ private struct ModelRow: View {
         HStack(spacing: 6) {
           Text(model.name)
           if model.vision { Image(systemName: "eye").foregroundStyle(.secondary).help("Reads pictures") }
-          ForEach(UsRDriver.Local.allCases.filter { $0.pick(from: models.models.map(\.key)) == model.key }, id: \.self) {
-            Text($0.slot).editrFont(.caption).padding(.horizontal, 6).padding(.vertical, 1)
+          if UsRDriver.Local.holo.pick(from: models.models.map(\.key)) == model.key {
+            Text(UsRDriver.Local.holo.slot).editrFont(.caption).padding(.horizontal, 6).padding(.vertical, 1)
               .background(Capsule().fill(Color.orange.opacity(0.18)))
           }
         }
@@ -110,10 +115,67 @@ private struct ModelRow: View {
   }
 }
 
-/// The Fast or Medium executor: the model it uses, chosen from the vision models, and a way to get the
-/// recommended one.
+/// Gemma, the Fast executor: a way to download it, and whether it's in memory. EditR runs it, so
+/// it isn't among LM Studio's models.
+struct GemmaRow: View {
+  /// With what it does, for Settings › Computer Use.
+  var detailed = true
+  @ObservedObject private var gemma = Gemma.shared
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 10) {
+        if !detailed {
+          Circle().fill(gemma.loaded ? Color.green : Color.secondary.opacity(0.35)).frame(width: 8, height: 8)
+            .help(gemma.loaded ? "Loaded" : "Not loaded")
+        }
+        VStack(alignment: .leading, spacing: 2) {
+          Text(detailed ? UsRDriver.Local.gemma.slot : Gemma.name)
+          Text(detailed ? UsRDriver.Local.gemma.detail : status).editrFont(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer()
+        if detailed, Gemma.ready { Text(Gemma.name).foregroundStyle(.secondary) }
+        if !detailed, gemma.loaded { Button("Unload") { gemma.unload() } }
+      }
+      GemmaDownloadButton()
+      if !gemma.issue.isEmpty {
+        Label(gemma.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).editrFont(.callout)
+      }
+    }
+  }
+  private var status: String {
+    if !Gemma.supported { return "Needs macOS 27" }
+    if !Gemma.installed { return "Not downloaded" }
+    return (gemma.loaded ? "Loaded" : "Loads when Fast first needs it") + " · " + Gemma.downloadSize + " · Neural Engine"
+  }
+}
+
+/// Downloads Gemma and gets it ready, or says why this Mac can't.
+struct GemmaDownloadButton: View {
+  @ObservedObject private var gemma = Gemma.shared
+  var body: some View {
+    if !Gemma.supported {
+      Text("Gemma needs macOS 27. Medium works on this Mac.").editrFont(.caption).foregroundStyle(.secondary)
+    } else if let done = gemma.progress {
+      HStack(spacing: 8) {
+        ProgressView(value: done).frame(maxWidth: 220)
+        Text("Downloading \(Gemma.name)… \(Int(done * 100))%").editrFont(.caption).foregroundStyle(.secondary)
+      }
+    } else if gemma.preparing {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text("Getting it ready for the Neural Engine, up to half a minute…").editrFont(.caption).foregroundStyle(.secondary)
+      }
+    } else if !Gemma.installed {
+      Button("Download \(Gemma.name) (\(Gemma.downloadSize))", systemImage: "arrow.down.circle") { Task { await gemma.download() } }
+    }
+  }
+}
+
+/// The Medium executor: the model it uses, chosen from LM Studio's vision models, and a way to get
+/// the recommended one.
 struct LookerRow: View {
-  let local: UsRDriver.Local
+  private let local = UsRDriver.Local.holo
   @ObservedObject private var models = LocalModels.shared
   @State private var chosen = ""
   @State private var reasonsChanged = false
@@ -135,20 +197,18 @@ struct LookerRow: View {
           Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
-      if local == .medium {
-        Toggle(isOn: Binding(get: { local.reasons }, set: { local.setReasons($0); reasonsChanged.toggle() })) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text("This model reasons")
-            Text("On, the model plans its own steps from a task, in the computer_use format Mage-VL-Cowork uses. Off, it is told each step and finds where to click, as Holo does.")
-              .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          }
+      Toggle(isOn: Binding(get: { local.reasons }, set: { local.setReasons($0); reasonsChanged.toggle() })) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("This model reasons")
+          Text("On, the model plans its own steps from a task, in the computer_use format Mage-VL-Cowork uses. Off, it is told each step and finds where to click, as Holo does.")
+            .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
       if local.reasons, let current {
         EffortPicker(engine: UsREffort.lmStudio, model: current, title: "Effort", detail: "How long it thinks before each step, sent to LM Studio as reasoning effort.")
       }
       if !keys.contains(where: local.matches) {
-        DownloadButton(recommended: local.recommended)
+        DownloadButton(recommended: UsRDriver.Local.recommended)
       }
     }
   }
@@ -173,8 +233,8 @@ struct DownloadButton: View {
   }
 }
 
-/// The setup screen: checks for the Fast and Medium executors' models, and offers to download the
-/// recommended ones or use models already downloaded. It can be skipped.
+/// The setup screen: checks for Gemma and Medium's model, and offers to download them or use
+/// models already downloaded. It can be skipped.
 struct ModelSetup: View {
   static let seenKey = "modelSetupSeen"
   @ObservedObject private var models = LocalModels.shared
@@ -185,14 +245,13 @@ struct ModelSetup: View {
     let _ = chosen
     return VStack(alignment: .leading, spacing: 16) {
       Text("Set up Computer Use on this Mac").editrFont(.title2, weight: .semibold)
-      Text("Choose a local model in LM Studio for Computer Use. You can also set this up later in Settings › Models.")
+      Text("Get a model that finds things on the screen. You can also set this up later in Settings › Models.")
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      GemmaRow().frame(maxWidth: .infinity, alignment: .leading).editrCard()
       if !models.running {
         LMStudioStatus()
       } else {
-        ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
-          setupRow(local)
-        }
+        setupRow(.holo)
       }
       if !models.issue.isEmpty {
         Label(models.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).editrFont(.callout)
@@ -220,7 +279,7 @@ struct ModelSetup: View {
       }
       Text(local.detail).editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 12) {
-        if !keys.contains(where: local.matches) { DownloadButton(recommended: local.recommended) }
+        if !keys.contains(where: local.matches) { DownloadButton(recommended: UsRDriver.Local.recommended) }
         if !vision.isEmpty {
           Menu("Use a Model You Have") {
             ForEach(vision) { model in

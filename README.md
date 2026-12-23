@@ -141,9 +141,16 @@ The sidebar button hides or shows the chat list, and in Group and Council the to
 
 ### Computer Use
 
-Choose an executor in Settings › Computer Use. Fast uses the configured local finder, macOS Accessibility and local text recognition. **Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and sends one LM Studio request at a time. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
+Choose an executor in Settings › Computer Use.
 
-**Auto retry with Holo Medium** defaults to off. It is disabled while conserving memory. With that limit off, you can opt in to retry a conflicting label with a loaded local Holo 4B.
+- **Fast** is Gemma 4 E2B, tuned by [Skyfall](https://github.com/PycKamil/skyfall) to choose a control from a list. EditR runs it itself on the Neural Engine, in about a tenth of a second for most steps. It needs macOS 27 and a 3.2 GB download from Settings, plus about 1.3 GB that macOS adds when it prepares the model. It reads the names of controls, so it can't find one that has no name, and it stops rather than guess.
+- **Medium** is Holo 3.1 0.8B in LM Studio. It looks at the screen, so it also finds controls with no name, in about half a second. On macOS 26, use Medium.
+
+Both first look for the exact name through macOS Accessibility and local text recognition. The files for Gemma go in `~/.litert-lm`, which Skyfall also uses, so one copy serves both apps. Gemma quits after five minutes unused.
+
+**Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and runs one request at a time. EditR unloads Gemma before it uses an LM Studio model, and Gemma won't load while LM Studio has a model loaded. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
+
+**Let Fast ask Medium** defaults to off. It is disabled while conserving memory. With that limit off, you can opt in to have Holo look for what Gemma can't find by name; both then stay in memory.
 
 Give the finder explicit steps, one per line. In a test document with a Search field, try the following sequence.
 
@@ -165,7 +172,7 @@ Chats save as they go, including what invited AIs say; turn off **Save History**
 
 ## Security
 
-The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
+The app and its helpers run with Apple's Hardened Runtime. Gemma runs in a helper of its own, because Google's LiteRT-LM runtime isn't signed by EditR: only that helper may load it, after checking its SHA-256, and it runs with no network, no other programs and no writing outside model caches. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
 
 ## EditR for Android
 

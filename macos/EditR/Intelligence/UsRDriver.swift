@@ -1,124 +1,108 @@
 import Foundation
 
-/// UsR's driver: a small vision model in LM Studio that looks at the screen. A finder, such as
-/// Holo 3.1, is told each step and answers with where to click. A reasoning model plans its own
+/// UsR's driver: a small model on this Mac that finds things on the screen. A finder, Gemma or
+/// Holo 3.1, is told each step and answers with what or where to click. A reasoning model plans its own
 /// steps, in the turn format Mage-VL-Cowork introduced, and only ever gets the `computer_use`
 /// channel, never `bash`. Every action either picks goes through `UsRSession`, which applies the
 /// guard.
 enum UsRDriver {
-  /// The vision model on this Mac that looks and clicks in Hybrid and On-Device.
+  /// The model on this Mac that finds things and clicks in Hybrid and On-Device.
   enum Local: String, CaseIterable, Sendable {
-    /// Holo 3.1, 0.8B: quick and precise at finding things; about 0.6 GB.
+    /// Gemma 4 E2B, tuned by Skyfall: chooses from the names of the controls on the screen, in
+    /// about a sixth of a second. EditR runs it itself, on the Neural Engine (see `Gemma`).
+    case gemma
+    /// Holo 3.1, 0.8B, in LM Studio: looks at the picture, so it finds controls with no name, in
+    /// about half a second. The owner can say a model of their own in this slot reasons, which
+    /// makes it plan its own steps.
     case holo
-    /// Holo 3.1, 4B: the same finder, more reliable on small icons and crowded screens, but
-    /// about ten seconds a step; about 3 GB. The owner can say a model of their own in this slot
-    /// reasons, which makes it plan its own steps.
-    case medium
 
     /// How fast it is, which names it: Fast or Medium.
     var speed: String {
       switch self {
-      case .holo: "Fast"
-      case .medium: "Medium"
+      case .gemma: "Fast"
+      case .holo: "Medium"
       }
     }
-    /// What the owner calls it: the model it uses and its speed, such as “Holo (Fast)”, or
-    /// “qwen3.5-9b (Fast)” with another model chosen.
+    /// What the owner calls it: the model it uses and its speed, such as “Holo (Medium)”, or
+    /// “qwen3.5-9b (Medium)” with another model chosen.
     var title: String {
       if let chosen, !matches(chosen) { return Self.short(chosen) + " (\(speed))" }
       switch self {
-      case .holo: return "Holo (Fast)"
-      case .medium: return "Holo (Medium)"
+      case .gemma: return "Gemma (Fast)"
+      case .holo: return "Holo (Medium)"
       }
     }
     /// The slot in Settings, whichever model fills it: “Fast executor” or “Medium executor”.
     var slot: String { speed + " executor" }
     /// A model's name without its publisher, as in “qwen3.5-9b”.
     static func short(_ key: String) -> String { key.split(separator: "/").last.map(String.init) ?? key }
-    /// The model in LM Studio EditR recommends for it.
-    var model: String {
-      switch self {
-      case .holo: "Holo 3.1 0.8B"
-      case .medium: "Holo 3.1 4B"
-      }
-    }
-    var recommended: LocalModels.Recommended {
-      switch self {
-      case .holo: .init(name: "Holo 3.1 0.8B", source: "https://huggingface.co/mlx-community/Holo-3.1-0.8B-4bit", size: "645 MB")
-      case .medium: .init(name: "Holo 3.1 4B", source: "https://huggingface.co/mlx-community/Holo-3.1-4B-4bit", size: "3.0 GB")
-      }
-    }
+    /// The model in LM Studio EditR recommends for Medium.
+    static let recommended = LocalModels.Recommended(
+      name: "Holo 3.1 0.8B", source: "https://huggingface.co/mlx-community/Holo-3.1-0.8B-4bit", size: "645 MB")
+    /// Whether this Mac can run it.
+    var supported: Bool { self == .holo || Gemma.supported }
     /// Settings' key for the model chosen for it.
     var chosenKey: String { "usrModel." + rawValue }
-    /// The model chosen for it in Settings, by LM Studio key; nil for the recommended one.
-    /// Medium also reads the key Mage's slot used, so a model chosen there carries over.
+    /// The model chosen for it in Settings, by LM Studio key; nil for the recommended one. Fast
+    /// is always Gemma.
     var chosen: String? {
-      let defaults = UserDefaults.standard
-      let keys = self == .medium ? [chosenKey, Self.legacyKey] : [chosenKey]
-      for key in keys {
-        if let model = defaults.string(forKey: key), !model.isEmpty { return model }
-        if defaults.object(forKey: key) != nil { return nil }
-      }
-      return nil
+      guard self == .holo, let model = UserDefaults.standard.string(forKey: chosenKey), !model.isEmpty else { return nil }
+      return model
     }
     func choose(_ key: String?) { UserDefaults.standard.set(key ?? "", forKey: chosenKey) }
-    /// Its model among those in LM Studio: the chosen one, else the recommended one.
+    /// Its model: Gemma when it's ready, or for Medium the one among those in LM Studio that was
+    /// chosen, else the recommended one.
     func pick(from models: [String]) -> String? {
+      if self == .gemma { return Gemma.ready ? Gemma.key : nil }
       if let chosen, models.contains(chosen) { return chosen }
-      // The newest Holo for the slot; on a tie, the closest to the recommended size.
-      let target: Double = self == .holo ? 0.8 : 4
+      // A small Holo before a slow one, then the newest, then the closest to the recommended size.
       return models.filter(matches).max {
-        let (a, b) = (Self.holoVersion($0), Self.holoVersion($1))
-        if a != b { return a < b }
-        return abs((Self.holoSize($0) ?? 0) - target) > abs((Self.holoSize($1) ?? 0) - target)
+        let (a, b) = (Self.isSmallHolo($0), Self.isSmallHolo($1))
+        if a != b { return b }
+        let (old, new) = (Self.holoVersion($0), Self.holoVersion($1))
+        if old != new { return old < new }
+        return abs((Self.holoSize($0) ?? 0) - 0.8) > abs((Self.holoSize($1) ?? 0) - 0.8)
       }
     }
 
     // MARK: Whether the model reasons
 
-    static let legacyKey = "usrModel.mage"
     var reasonsKey: String { "usrReasons." + rawValue }
     /// Whether the model in this slot plans its own steps (a reasoning model) rather than being
     /// told each step and finding where to click. Only Medium can: Fast is always a finder.
-    /// An older version's Mage slot with a model of the owner's own was a reasoner.
-    var reasons: Bool {
-      guard self == .medium else { return false }
-      let defaults = UserDefaults.standard
-      if defaults.object(forKey: reasonsKey) != nil { return defaults.bool(forKey: reasonsKey) }
-      return defaults.string(forKey: Self.legacyKey).map { !$0.isEmpty } ?? false
-    }
+    var reasons: Bool { self == .holo && UserDefaults.standard.bool(forKey: reasonsKey) }
     func setReasons(_ value: Bool) { UserDefaults.standard.set(value, forKey: reasonsKey) }
-    /// Holo is told each step and finds where; a reasoning model plans the steps itself.
+    /// A finder is told each step and finds where; a reasoning model plans the steps itself.
     var finds: Bool { !reasons }
 
     /// What it does, in a sentence.
     var summary: String {
       if reasons { return "Looks, thinks and plans small tasks itself." }
       switch self {
-      case .holo: return "Does each step it's told, such as “click Send, then type hello”, in about half a second."
-      case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding things more reliably, in about ten seconds."
+      case .gemma: return "Does each step it's told, such as “click Send, then type hello”, by the names of controls, in a fraction of a second."
+      case .holo: return "Does each step it's told, such as “click Send, then type hello”, by looking at the screen, in about half a second."
       }
     }
+    /// What it does, for Settings.
     var detail: String {
       if reasons {
         return "Looks, thinks and plans small tasks itself, several seconds a step. The model must answer in the computer_use format Mage-VL-Cowork uses."
       }
       switch self {
-      case .holo: return "Does each step it's told, such as “click Send, then type hello”, finding things in about half a second. Holo 3.1 0.8B is recommended; any vision model that answers in 0–1000 coordinates works."
-      case .medium: return "Does each step it's told, such as “click Send, then type hello”, finding small icons and crowded screens more reliably, in about ten seconds. Holo 3.1 4B is recommended; any vision model that answers in 0–1000 coordinates works."
+      case .gemma: return "Does each step it's told, such as “click Send, then type hello”, choosing from the names of the controls on the screen in a fraction of a second. It runs on the Neural Engine and can't see controls that have no name; Medium can."
+      case .holo: return "Does each step it's told by looking at the screen, in about half a second, so it also finds controls that have no name. Holo 3.1 0.8B is recommended; any vision model that answers in 0–1000 coordinates works."
       }
     }
-    /// Whether an LM Studio model is this one: any Holo version, by size. Fast takes the small
-    /// ones (under 2B, such as Holo 3.1 0.8B) and Medium the mid-sized (2B to 10B, such as Holo
-    /// 3.1 4B or Holo 1.5 3B and 7B). The size must stand alone: "holo-3.1-0.8b-4bit" is 0.8B,
-    /// though "-4bit" holds "4b".
+    /// Whether an LM Studio model is this one: any Holo version up to 10B, for Medium. The size
+    /// must stand alone: "holo-3.1-0.8b-4bit" is 0.8B, though "-4bit" holds "4b".
     func matches(_ model: String) -> Bool {
-      guard let size = Self.holoSize(model) else { return false }
       switch self {
-      case .holo: return size < 2
-      case .medium: return size >= 2 && size <= 10
+      case .gemma: model == Gemma.key
+      case .holo: Self.holoSize(model).map { $0 <= 10 } ?? false
       }
     }
+    /// Holo 3.1 0.8B and its like: quick, and leaning a little left (see `holoFastCorrected`).
+    static func isSmallHolo(_ model: String) -> Bool { holoSize(model).map { $0 < 2 } ?? false }
     /// A Holo model's size in billions of parameters, or nil for any other model.
     static func holoSize(_ model: String) -> Double? {
       let id = model.lowercased()
@@ -129,22 +113,40 @@ enum UsRDriver {
     static func holoVersion(_ model: String) -> Double {
       model.lowercased().firstMatch(of: /holo[-_ ]?(\d+(?:\.\d+)?)/).flatMap { Double($0.1) } ?? 0
     }
-    /// Whether `model`, the one LM Studio has for this slot, is told each step rather than
-    /// planning. A Holo model always is: with reasoning carried over from Mage's slot but Mage
-    /// gone, Holo fills the slot and must not get Mage's prompt.
+    /// Whether `model`, the one this slot uses, is told each step rather than planning. Holo
+    /// always is, even in a slot marked as reasoning, and must not get a reasoner's prompt.
     func finds(using model: String) -> Bool { finds || Local.of(model) != nil }
     static func of(_ model: String) -> Local? { allCases.first { $0.matches(model) } }
-    /// A saved choice, including what older versions saved: Mage's slot is Medium now.
+    /// A saved choice, including what older versions saved: "mage" and "medium" are Medium.
     static func saved(_ raw: String?) -> Local? {
-      raw == "mage" ? .medium : raw.flatMap(Local.init(rawValue:))
+      raw == "mage" || raw == "medium" ? .holo : raw.flatMap(Local.init(rawValue:))
     }
+  }
+
+  static let migratedKey = "usrGemmaSlots"
+  /// Up to 0.7.0, Fast was Holo 0.8B ("holo") and Medium was Holo 4B or a model of the owner's own
+  /// ("medium", and "mage" before that). Fast is Gemma now and Holo 0.8B is Medium. Runs once:
+  /// someone on Fast stays on Fast if Gemma is ready, else keeps the Holo they had, and a model of
+  /// their own in Medium stays there with its setting for reasoning.
+  static func migrate(_ defaults: UserDefaults = .standard, gemmaReady: Bool = Gemma.ready) {
+    guard !defaults.bool(forKey: migratedKey) else { return }
+    defaults.set(true, forKey: migratedKey)
+    let key = Local.holo.chosenKey
+    let old = defaults.object(forKey: "usrModel.medium") != nil ? defaults.string(forKey: "usrModel.medium") : defaults.string(forKey: "usrModel.mage")
+    if let old, !old.isEmpty, Local.holoSize(old) == nil {
+      defaults.set(old, forKey: key)
+      let reasons = defaults.object(forKey: "usrReasons.medium") as? Bool ?? !(defaults.string(forKey: "usrModel.mage") ?? "").isEmpty
+      defaults.set(reasons, forKey: Local.holo.reasonsKey)
+    }
+    if gemmaReady, defaults.string(forKey: localKey) == "holo" { defaults.set(Local.gemma.rawValue, forKey: localKey) }
+    if gemmaReady, defaults.string(forKey: "handsFreeKind") == "holo" { defaults.set(Local.gemma.rawValue, forKey: "handsFreeKind") }
   }
   static let localKey = "usrLocalModel"
   /// Go Live's choice of model for its own session, without changing Settings.
   @MainActor static var localOverride: Local?
-  /// The model on this Mac, from Settings: Medium unless the owner chose another.
+  /// The model on this Mac, from Settings. Until the owner chooses, Fast when it's ready.
   @MainActor static var local: Local {
-    get { localOverride ?? Local.saved(UserDefaults.standard.string(forKey: localKey)) ?? .medium }
+    get { localOverride ?? Local.saved(UserDefaults.standard.string(forKey: localKey)) ?? (Gemma.ready ? .gemma : .holo) }
     set { UserDefaults.standard.set(newValue.rawValue, forKey: localKey) }
   }
   /// Screenshots a reasoning model keeps in the conversation, as Mage was trained.
@@ -307,7 +309,7 @@ enum UsRDriver {
 
   /// One answer from LM Studio. `effort` is sent as reasoning effort when set; models that don't
   /// think ignore it.
-  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7, effort: String = "", timeout: TimeInterval = 90, loadedOnly: Bool = false) async throws -> String {
+  static func ask(model: String, messages: [Message], maxTokens: Int = 1200, temperature: Double = 0.7, effort: String = "", timeout: TimeInterval = 90) async throws -> String {
     struct Body: Encodable {
       let model: String
       let messages: [Message]
@@ -327,7 +329,7 @@ enum UsRDriver {
     request.httpBody = try JSONEncoder().encode(Body(
         model: model, messages: messages, max_tokens: maxTokens, temperature: temperature, top_p: 0.8,
         reasoning_effort: effort.isEmpty ? nil : effort))
-    let (data, response) = try await LocalModels.shared.completion(request, model: model, loadedOnly: loadedOnly)
+    let (data, response) = try await LocalModels.shared.completion(request, model: model)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw UsRScreen.Failure(message: "LM Studio failed for \(model) (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Check the server and loaded models.")
     }
@@ -337,11 +339,16 @@ enum UsRDriver {
   /// The model LM Studio has for UsR: the one chosen in Settings, if it's there.
   @MainActor static func model() async -> String? { await model(for: local) }
   static func model(for local: Local) async -> String? {
-    local.pick(from: await LMStudio.models())
+    // Gemma isn't in LM Studio, so there's no need to ask it.
+    local.pick(from: local == .gemma ? [] : await LMStudio.models())
   }
-  /// What to do when the model on this Mac isn't in LM Studio.
+  /// What to do when the model on this Mac isn't there.
   @MainActor static var missing: String {
-    "\(local.title) needs a model in LM Studio: download \(local.model) or choose one in Settings › Computer Use."
+    switch local {
+    case .gemma where !Gemma.supported: "\(local.title) needs macOS 27. Choose Medium in Settings › Computer Use."
+    case .gemma: "\(local.title) isn't downloaded: get it in Settings › Computer Use, or choose Medium there."
+    case .holo: "\(local.title) needs a model in LM Studio: download \(Local.recommended.name) or choose one in Settings › Computer Use."
+    }
   }
 
   /// The conversation for the next turn: the task, earlier steps folded to their Action lines,

@@ -86,6 +86,20 @@ import Foundation
     reserved = true
   }
 
+  /// Runs something that uses Gemma, which EditR loads itself, outside LM Studio. In one-model
+  /// mode it waits its turn like any request, and never joins a model LM Studio has loaded.
+  func makingRoom<T: Sendable>(_ body: @MainActor () async throws -> T) async throws -> T {
+    guard Self.conserving else { return try await body() }
+    try await reserve()
+    defer { reserved = false }
+    // With LM Studio closed or its server off, there is nothing to ask and nothing in the way.
+    if let list = try? await inventory(), let other = list.models.first(where: { !$0.loaded_instances.isEmpty }) {
+      Gemma.shared.unload()
+      throw EngineFailure(message: "One-model mode is on, and LM Studio has \(other.key) loaded. Unload it in Settings › Models to use Gemma.")
+    }
+    return try await body()
+  }
+
   struct Inventory: Decodable {
     struct Entry: Decodable {
       struct Instance: Decodable { let id: String }
@@ -129,11 +143,12 @@ import Foundation
     return list
   }
 
-  private func prepare(_ key: String, loadedOnly: Bool = false) async throws {
+  private func prepare(_ key: String) async throws {
+    // EditR loaded Gemma itself, so it can put it away; it never unloads one of LM Studio's.
+    await Gemma.shared.unloadAndWait()
     let list = try await inventory()
     let before = Self.memory()
     guard try list.needsLoad(key, available: before.available) else { return }
-    guard !loadedOnly else { throw EngineFailure(message: "The selected model is no longer loaded.") }
     try Task.checkCancellation()
     let response = try await post("models/load", ["model": key], timeout: 300)
     let updated = try await inventory()
@@ -165,15 +180,11 @@ import Foundation
     return ((UInt64(stats.free_count) + UInt64(stats.inactive_count)) * UInt64(getpagesize()), stats.swapouts)
   }
 
-  func completion(_ request: URLRequest, model key: String, loadedOnly: Bool = false) async throws -> (Data, URLResponse) {
-    if loadedOnly && !Self.conserving {
-      guard let entry = try await inventory().models.first(where: { $0.key == key }),
-        !entry.loaded_instances.isEmpty else { throw EngineFailure(message: "The fallback model isn't available.") }
-    }
+  func completion(_ request: URLRequest, model key: String) async throws -> (Data, URLResponse) {
     guard Self.conserving else { return try await session.data(for: request) }
     try await reserve()
     defer { reserved = false }
-    try await prepare(key, loadedOnly: loadedOnly)
+    try await prepare(key)
     try Task.checkCancellation()
     return try await session.data(for: request)
   }
@@ -307,6 +318,10 @@ import Foundation
   /// step doesn't wait.
   func ensureLoaded(_ key: String) async {
     guard !Self.conserving else { return }
+    if key == Gemma.key {
+      try? await Gemma.shared.load()
+      return
+    }
     if models.isEmpty { await refresh() }
     guard let model = model(key), !model.isLoaded else { return }
     await load(key)

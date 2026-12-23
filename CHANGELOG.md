@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Gemma is the new Fast for Computer Use.** Gemma 4 E2B, tuned by Kamil Pyć's Skyfall, chooses the control a step means from the names on the screen, in about a tenth of a second, on the Neural Engine. EditR runs it itself, without LM Studio. Download it in Settings › Computer Use (3.2 GB); it needs macOS 27.
+- **Holo 3.1 0.8B is now Medium,** and Holo 4B, which took about ten seconds a step, is no longer recommended. If you used Fast, EditR moves you to Gemma when it's already on your Mac and otherwise keeps your Holo. A model of your own in Medium stays there.
+- **Fast can ask Medium** for what it can't find by name, if you allow more than one model in memory at a time.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1

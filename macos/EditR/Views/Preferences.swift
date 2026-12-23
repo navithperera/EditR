@@ -635,7 +635,7 @@ private struct ComputerUseSettings: View {
           Text("The chat's AI").tag(ChatDriver.ai)
           Text("None: the executor works alone").tag(ChatDriver.none).selectionDisabled(!chatExecutor.worksAlone)
         } label: {
-          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model on this Mac with Holo on this Mac. Set its effort beside it in the chat.")
+          titled("Driver", "The AI that plans and decides. In a chat, it's one of the chat's AIs: Claude, Codex or Gemini with any executor; Apple Intelligence or a model in LM Studio with an executor on this Mac. Set its effort beside it in the chat.")
         }
         executorPicker(
           Binding(get: { chatExecutor }, set: { setChat(driver: chatDriver == .none && !$0.worksAlone ? .ai : chatDriver, executor: $0) }),
@@ -675,15 +675,14 @@ private struct ComputerUseSettings: View {
         Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
       Section {
-        ForEach(UsRDriver.Local.allCases.reversed(), id: \.self) { local in
-          LookerRow(local: local)
-        }
+        GemmaRow()
+        LookerRow()
         Toggle(isOn: Binding(get: { !conserveMemory && autoGrounding }, set: { autoGrounding = $0 })) {
-          titled("Auto retry with Holo Medium", "If Fast finds a conflicting control twice, try an already loaded local Holo 4B. Leave off for Fast only.")
+          titled("Let Fast ask Medium", "When Gemma can't find something by name, Holo looks for it on the screen. Both stay in memory, about 3.5 GB together.")
         }
         .disabled(conserveMemory)
         if conserveMemory {
-          Text("Medium retries are off while Settings › Models limits EditR to one model.").font(.callout).foregroundStyle(.secondary)
+          Text("Off while Settings › Models keeps EditR to one model at a time.").font(.callout).foregroundStyle(.secondary)
         }
         Button("Show Computer Use diagnostics") {
           NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.write()])
@@ -692,9 +691,9 @@ private struct ComputerUseSettings: View {
         Text("Executors on this Mac")
       } footer: {
         if lmStudio.running || !lmStudio.checked {
-          Text("The model each uses in LM Studio. Load, download and delete models in Settings › Models.")
+          Text("Fast runs Gemma in EditR. Medium runs in LM Studio: load, download and delete its models in Settings › Models.")
         } else {
-          Text("LM Studio isn't answering, so EditR can't see its models. Open LM Studio and turn on its local server.")
+          Text("LM Studio isn't answering, so EditR can't see the models Medium can use. Open LM Studio and turn on its local server.")
             .foregroundStyle(.orange)
         }
       }

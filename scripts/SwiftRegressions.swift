@@ -9,6 +9,12 @@ import SwiftUI
 
 @main struct SwiftRegressions {
   @MainActor static func main() async throws {
+    // Before the home folder check: the real model is in the real one, and nothing else there is used.
+    if ProcessInfo.processInfo.environment["EDITR_TEST_GEMMA"] != nil {
+      do { try await gemmaCases() }
+      catch { print("Gemma check failed. \(error.localizedDescription)"); exit(1) }
+      return
+    }
     let fixtureHome = ProcessInfo.processInfo.environment["EDITR_HOOKS_HOME"]!
     precondition(ChatFolders.resolved(FileManager.default.homeDirectoryForCurrentUser)
       == ChatFolders.resolved(URL(fileURLWithPath: fixtureHome)), "Use an isolated Foundation home")
@@ -1112,9 +1118,9 @@ import SwiftUI
     precondition(UsRDriver.steps(in: "Press enter") == [QStep(kind: .keys, keys: ["return"])])
     // Model slots: "-4bit" isn't 4B, and a Holo model never gets a reasoner's prompt.
     typealias Slot = UsRDriver.Local
-    precondition(Slot.of("mlx-community/holo-3.1-0.8b-4bit") == .holo && !Slot.medium.matches("holo-3.1-0.8b-4bit"))
-    precondition(Slot.medium.matches("holo-3.1-4b-4bit") && Slot.medium.matches("Holo3.1-4B") && !Slot.holo.matches("holo-3.1-4b"))
-    precondition(Slot.medium.finds(using: "holo-3.1-4b-4bit") && Slot.holo.finds(using: "qwen3.5-9b"))
+    precondition(Slot.of("mlx-community/holo-3.1-0.8b-4bit") == .holo && Slot.isSmallHolo("holo-3.1-0.8b-4bit"))
+    precondition(Slot.holo.matches("holo-3.1-4b-4bit") && Slot.holo.matches("Holo3.1-4B") && !Slot.isSmallHolo("holo-3.1-4b"))
+    precondition(Slot.holo.finds(using: "holo-3.1-4b-4bit") && Slot.holo.finds(using: "qwen3.5-9b") && Slot.gemma.finds(using: Gemma.key))
     precondition(UsRDriver.holoPoint(#"{"x":825,"y":130}"#) == [825, 130] && UsRDriver.holoPoint("(798, 125)") == [798, 125])
     precondition(UsRDriver.holoPoint("I can't see it.") == nil && UsRDriver.holoPoint("[5000, 2]") == nil)
     precondition(UsRDriver.holoWhere("switch to dark mode").hasSuffix("Your target is: switch to dark mode"))
@@ -1124,7 +1130,9 @@ import SwiftUI
     precondition(LocalModels.trashable("../etc") == nil && LocalModels.trashable("solo") == nil && LocalModels.trashable(nil) == nil)
     precondition(LocalModels.trashable("nobody-here/NoSuchModel-\(UUID().uuidString)") == nil)
     let onDisk = ["holo-3.1-4b", "holo-3.1-0.8b", "qwen/qwen3.5-9b"]
-    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b" && UsRDriver.Local.medium.pick(from: onDisk) == "holo-3.1-4b")
+    precondition(UsRDriver.Local.holo.pick(from: onDisk) == "holo-3.1-0.8b", "Medium is the small Holo, even with the slow one there")
+    precondition(UsRDriver.Local.holo.pick(from: ["holo-3.1-4b"]) == "holo-3.1-4b", "Someone with only the bigger Holo keeps using it")
+    precondition(UsRDriver.Local.gemma.pick(from: onDisk) == nil && !Gemma.installed, "Tests never see this Mac's own copy of Gemma")
     // Chat files' copies that no chat names go once they are a day old.
     do {
       let shelf = FileManager.default.temporaryDirectory.appendingPathComponent("chatfiles-" + UUID().uuidString)
@@ -1161,11 +1169,12 @@ import SwiftUI
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     precondition(CheckUp.redact("index at \(home)/Notes/Priya Rao/x failed; app at \(home)/.local/bin/claude", vault: "\(home)/Notes/Priya Rao")
       == "index at <memory folder>/x failed; app at ~/.local/bin/claude")
-    // Other Holo versions fill the slots by size, and the newest wins.
-    precondition(UsRDriver.Local.medium.matches("Hcompany/Holo1.5-7B") && UsRDriver.Local.medium.matches("holo1.5-3b-mlx-4bit")
-      && !UsRDriver.Local.holo.matches("holo1.5-3b") && UsRDriver.Local.of("holo-2-30b-a3b") == nil && UsRDriver.Local.of("hologram-1b") == nil)
-    precondition(UsRDriver.Local.medium.pick(from: ["holo1.5-7b", "holo-3.1-4b-4bit", "holo1.5-3b"]) == "holo-3.1-4b-4bit")
-    precondition(UsRDriver.Local.medium.pick(from: ["holo1.5-7b", "holo1.5-3b"]) == "holo1.5-3b")
+    // Other Holo versions work for Medium: a small one first, then the newest.
+    precondition(UsRDriver.Local.holo.matches("Hcompany/Holo1.5-7B") && UsRDriver.Local.holo.matches("holo1.5-3b-mlx-4bit")
+      && UsRDriver.Local.of("holo-2-30b-a3b") == nil && UsRDriver.Local.of("hologram-1b") == nil)
+    precondition(UsRDriver.Local.holo.pick(from: ["holo1.5-7b", "holo-3.1-4b-4bit", "holo1.5-3b"]) == "holo-3.1-4b-4bit")
+    precondition(UsRDriver.Local.holo.pick(from: ["holo1.5-7b", "holo1.5-3b"]) == "holo1.5-3b")
+    precondition(UsRDriver.Local.holo.pick(from: ["holo-4-7b", "holo-3.1-0.8b"]) == "holo-3.1-0.8b")
     // Downloads check the disk first, and LM Studio says why its models are missing.
     precondition(DiskSpace.bytes("645 MB") == 645_000_000 && DiskSpace.bytes("3.0 GB") == 3_000_000_000)
     precondition(DiskSpace.shortfall("Holo", bytes: 3_000_000_000, free: 1_000_000_000)?.hasPrefix("Holo needs 3 GB") == true)
@@ -1173,36 +1182,102 @@ import SwiftUI
     precondition(LocalModels.status(running: false, installed: true, appOpen: true) == .serverOff
       && LocalModels.status(running: false, installed: true, appOpen: false) == .closed
       && LocalModels.status(running: false, installed: false, appOpen: false) == .notInstalled)
-    precondition(UsRDriver.Local.medium.pick(from: ["qwen/qwen3.5-9b"]) == nil)
+    precondition(UsRDriver.Local.holo.pick(from: ["qwen/qwen3.5-9b"]) == nil)
     UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
     precondition(UsRDriver.Local.holo.pick(from: onDisk) == "qwen/qwen3.5-9b")
     // A chosen model that was deleted falls back to the recommended one.
     precondition(UsRDriver.Local.holo.pick(from: ["holo-3.1-0.8b"]) == "holo-3.1-0.8b")
     precondition(!HandsFree.choices(installed: [], local: onDisk, apple: false, current: .command(.haiku)).contains(.lmStudio("qwen/qwen3.5-9b")))
     UsRDriver.Local.holo.choose(nil)
-    precondition(UsRDriver.Local.holo.chosen == nil && UsRDriver.Local.holo.recommended.source.hasSuffix("Holo-3.1-0.8B-4bit"))
-    precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && !UsRDriver.Local.holo.matches("holo-3.1-4b") && UsRDriver.Local.of("qwen3-8b") == nil)
-    precondition(UsRDriver.Local.medium.matches("mlx-community/Holo-3.1-4B-4bit") && !UsRDriver.Local.medium.matches("holo-3.1-0.8b"))
-    precondition(UsRDriver.Local.medium.recommended.source.hasSuffix("Holo-3.1-4B-4bit"))
+    precondition(UsRDriver.Local.holo.chosen == nil && UsRDriver.Local.recommended.source.hasSuffix("Holo-3.1-0.8B-4bit"))
+    precondition(UsRDriver.Local.holo.matches("holo-3.1-0.8b") && UsRDriver.Local.of("qwen3-8b") == nil && UsRDriver.Local.of(Gemma.key) == .gemma)
     // Whether the Medium model reasons: off for Holo, which is told each step; on for a model that plans its own.
-    let reasonsKeys = [UsRDriver.Local.medium.reasonsKey, UsRDriver.Local.medium.chosenKey, UsRDriver.Local.legacyKey]
-    for key in reasonsKeys { UserDefaults.standard.removeObject(forKey: key) }
-    precondition(!UsRDriver.Local.medium.reasons && UsRDriver.Local.medium.finds && UsRDriver.Local.holo.finds)
-    UsRDriver.Local.medium.setReasons(true)
-    precondition(UsRDriver.Local.medium.reasons && !UsRDriver.Local.medium.finds)
-    UsRDriver.Local.holo.setReasons(true)
-    precondition(!UsRDriver.Local.holo.reasons && UsRDriver.Local.holo.finds, "Fast is always a finder")
     UserDefaults.standard.removeObject(forKey: UsRDriver.Local.holo.reasonsKey)
-    UsRDriver.Local.medium.setReasons(false)
-    precondition(!UsRDriver.Local.medium.reasons)
-    // What an older version saved for Mage's slot carries over: Medium, reasoning, with its model.
-    UserDefaults.standard.removeObject(forKey: UsRDriver.Local.medium.reasonsKey)
-    UserDefaults.standard.set("some/reasoner", forKey: UsRDriver.Local.legacyKey)
-    precondition(UsRDriver.Local.medium.chosen == "some/reasoner" && UsRDriver.Local.medium.reasons)
-    UsRDriver.Local.medium.choose(nil)
-    precondition(UsRDriver.Local.medium.chosen == nil, "Choosing the recommended model overrides the old one")
-    precondition(UsRDriver.Local.saved("mage") == .medium && UsRDriver.Local.saved("holo") == .holo && UsRDriver.Local.saved(nil) == nil)
-    for key in reasonsKeys { UserDefaults.standard.removeObject(forKey: key) }
+    precondition(!UsRDriver.Local.holo.reasons && UsRDriver.Local.holo.finds && UsRDriver.Local.gemma.finds)
+    UsRDriver.Local.holo.setReasons(true)
+    precondition(UsRDriver.Local.holo.reasons && !UsRDriver.Local.holo.finds && UsRDriver.Local.holo.finds(using: "holo-3.1-0.8b"))
+    UsRDriver.Local.gemma.setReasons(true)
+    precondition(!UsRDriver.Local.gemma.reasons && UsRDriver.Local.gemma.finds, "Fast is always a finder")
+    for local in UsRDriver.Local.allCases { UserDefaults.standard.removeObject(forKey: local.reasonsKey) }
+    precondition(UsRDriver.Local.saved("mage") == .holo && UsRDriver.Local.saved("medium") == .holo && UsRDriver.Local.saved("holo") == .holo
+      && UsRDriver.Local.saved("gemma") == .gemma && UsRDriver.Local.saved(nil) == nil)
+    // Moving to Gemma as Fast and Holo 0.8B as Medium, once.
+    func migrated(_ old: [String: Any], ready: Bool) -> [String: Any] {
+      let suite = "com.editr.regression." + UUID().uuidString
+      let defaults = UserDefaults(suiteName: suite)!
+      defer { defaults.removePersistentDomain(forName: suite) }
+      for (key, value) in old { defaults.set(value, forKey: key) }
+      UsRDriver.migrate(defaults, gemmaReady: ready)
+      let first = defaults.persistentDomain(forName: suite) ?? [:]
+      UsRDriver.migrate(defaults, gemmaReady: true)
+      precondition(NSDictionary(dictionary: first).isEqual(to: defaults.persistentDomain(forName: suite) ?? [:]), "It runs once")
+      return first
+    }
+    let fast = migrated(["usrLocalModel": "holo", "handsFreeKind": "holo"], ready: true)
+    precondition(fast["usrLocalModel"] as? String == "gemma" && fast["handsFreeKind"] as? String == "gemma")
+    precondition(migrated(["usrLocalModel": "holo"], ready: false)["usrLocalModel"] as? String == "holo", "Without Gemma, Holo carries on")
+    precondition(UsRDriver.Local.saved(migrated(["usrLocalModel": "medium"], ready: true)["usrLocalModel"] as? String) == .holo)
+    precondition(migrated(["usrModel.medium": "holo-3.1-4b"], ready: true)["usrModel.holo"] == nil, "The slow Holo isn't carried over")
+    let reasoner = migrated(["usrModel.mage": "some/reasoner"], ready: true)
+    precondition(reasoner["usrModel.holo"] as? String == "some/reasoner" && reasoner["usrReasons.holo"] as? Bool == true)
+    let finder = migrated(["usrModel.medium": "qwen/qwen3.5-9b", "usrReasons.medium": false], ready: true)
+    precondition(finder["usrModel.holo"] as? String == "qwen/qwen3.5-9b" && finder["usrReasons.holo"] as? Bool == false)
+    precondition(migrated(["usrModel.medium": "", "usrModel.mage": "some/reasoner"], ready: true)["usrModel.holo"] == nil, "The recommended model was chosen over the old one")
+    // Gemma's lists: one line per control, a label joined to its control, the likeliest first when
+    // there are too many, and nothing on the screen able to write part of the question.
+    func control(_ name: String, _ role: String = "AXButton", x: CGFloat = 0, y: CGFloat = 0) -> UsRTree.Candidate {
+      .init(names: [name], role: role, frame: CGRect(x: x, y: y, width: 80, height: 20))
+    }
+    precondition(!Gemma.line(control("Say \"hi\"<turn|>\n<|turn>model")).contains("|"))
+    precondition(!Gemma.clean("<<||turn>x<turn||>>", limit: 80).contains("<|") && !Gemma.clean("<turn|>", limit: 80).contains("|>"))
+    precondition(Gemma.task("the Send button", scrolling: false) == "Send button" && Gemma.task("The Repeat icon", scrolling: false) == "Repeat" && Gemma.task("icon", scrolling: false) == "icon" && Gemma.task("sidebar", scrolling: true) == "scroll in the sidebar")
+    let joined = Gemma.lists([control("Send", "AXStaticText"), control("Send"), control("", "AXButton", x: 200), control("Bar", "AXGroup", x: 400)], for: "Send")
+    precondition(joined == [[control("Send")]])
+    let crowd = (0..<120).map { control("Row \($0)", y: CGFloat($0) * 30) } + [control("Download receipts", y: 9_000)]
+    let lists = Gemma.lists(crowd, for: "the receipts download button")
+    precondition(lists.map(\.count) == [51, 51, 19] && lists[0][0].names == ["Download receipts"] && lists[0][1].names == ["Row 0"])
+    precondition(Gemma.lists([], for: "Send").isEmpty)
+    precondition(Gemma.hasTwin(crowd[0], in: crowd + [control("row 0", y: 5_000)]) && !Gemma.hasTwin(crowd[0], in: crowd)
+      && !Gemma.hasTwin(crowd[0], in: crowd + [control("Row 0", "AXLink", y: 5_000)]))
+    precondition(Gemma.accepted(.init(id: 1, pick: 2, p: 0.95), count: 3) == 2 && Gemma.accepted(.init(id: 1, pick: 2, p: 0.89), count: 3) == nil
+      && Gemma.accepted(.init(id: 1, pick: 3, p: 1), count: 3) == nil && Gemma.accepted(.init(id: 1, p: 1), count: 3) == nil)
+    // Its files: only the exact bytes EditR expects are put in place, zipped or not.
+    do {
+      let shelf = FileManager.default.temporaryDirectory.appendingPathComponent("gemma-" + UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: shelf) }
+      try FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true)
+      let (arrived, home) = (shelf.appendingPathComponent("arrived"), shelf.appendingPathComponent("home"))
+      let whole = Data(repeating: 7, count: 5_000)
+      try whole.write(to: arrived)
+      let digest = try Gemma.digest(arrived)
+      try Gemma.install(arrived, as: .init(file: "plain", url: "", bytes: 5_000, sha256: digest), into: home)
+      try (whole as NSData).compressed(using: .zlib).write(to: arrived)
+      try Gemma.install(arrived, as: .init(file: "zipped", url: "", bytes: 5_000, sha256: digest, range: 0..<1), into: home)
+      let (plain, zipped) = (try Data(contentsOf: home.appendingPathComponent("plain")), try Data(contentsOf: home.appendingPathComponent("zipped")))
+      precondition(plain == whole && zipped == whole)
+      try Data("tampered".utf8).write(to: arrived)
+      precondition((try? Gemma.install(arrived, as: .init(file: "plain", url: "", bytes: 8, sha256: digest), into: home)) == nil)
+      let kept = try Data(contentsOf: home.appendingPathComponent("plain"))
+      precondition(kept == whole, "A wrong download never replaces a good file")
+    }
+    // The helper refuses a runtime that isn't the pinned one, before loading any of it.
+    if let helper = ProcessInfo.processInfo.environment["EDITR_GEMMA_HELPER"] {
+      let shelf = FileManager.default.temporaryDirectory.appendingPathComponent("gemma-" + UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: shelf) }
+      try FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true)
+      for piece in Gemma.libraries { try Data("not it".utf8).write(to: shelf.appendingPathComponent(piece.file)) }
+      let process = Process()
+      let pipe = Pipe()
+      process.executableURL = URL(fileURLWithPath: helper)
+      process.arguments = [shelf.path, shelf.appendingPathComponent("model").path, shelf.appendingPathComponent("cache").path]
+      process.standardInput = FileHandle.nullDevice
+      process.standardOutput = pipe
+      try process.run()
+      let said = pipe.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      let reply = try JSONDecoder().decode(Gemma.Reply.self, from: said)
+      precondition(process.terminationStatus == 1 && reply.error?.contains(Gemma.supported ? "isn't the version" : "macOS 27") == true)
+    }
     // Reply voice: a speech model's address, which must be on this Mac.
     var server = ReplyVoice.Server(address: "http://127.0.0.1:8880", model: "kokoro", voice: "af_heart")
     precondition(server.endpoint?.absoluteString == "http://127.0.0.1:8880/v1/audio/speech" && server.isLocal)
@@ -1248,21 +1323,23 @@ import SwiftUI
     precondition(SpeechEngine.pieces == nil)
     UserDefaults.standard.set(savedEngine, forKey: SpeechEngine.key)
     precondition(AppleTranscriber.buffer([0, 0.5, -0.5], as: nil)?.frameLength == 3)
-    precondition(UsRDriver.Local.holo.title == "Holo (Fast)" && UsRDriver.Local.medium.title == "Holo (Medium)" && UsRDriver.Local.holo.slot == "Fast executor" && UsRDriver.local == .medium)
+    precondition(UsRDriver.Local.gemma.title == "Gemma (Fast)" && UsRDriver.Local.holo.title == "Holo (Medium)" && UsRDriver.Local.gemma.slot == "Fast executor" && UsRDriver.local == .holo)
     UsRDriver.Local.holo.choose("qwen/qwen3.5-9b")
-    precondition(UsRDriver.Local.holo.title == "qwen3.5-9b (Fast)")
+    precondition(UsRDriver.Local.holo.title == "qwen3.5-9b (Medium)")
     UsRDriver.Local.holo.choose(nil)
     // Driver and executor make the mode: the driver itself is Direct, a model on this Mac Hybrid
     // or On-Device alone, a cloud model Tandem, a crew Crew.
     precondition(UsRExecutor.driver.mode(alone: false) == .direct && UsRExecutor.crew.mode(alone: false) == .crew)
-    precondition(UsRExecutor.local(.holo).mode(alone: false) == .hybrid && UsRExecutor.local(.holo).mode(alone: true) == .onDevice)
-    precondition(UsRExecutor.cloud(.haiku).mode(alone: false) == .tandem && !UsRExecutor.cloud(.haiku).worksAlone && UsRExecutor.local(.medium).worksAlone)
+    precondition(UsRExecutor.local(.gemma).mode(alone: false) == .hybrid && UsRExecutor.local(.gemma).mode(alone: true) == .onDevice)
+    precondition(UsRExecutor.cloud(.haiku).mode(alone: false) == .tandem && !UsRExecutor.cloud(.haiku).worksAlone && UsRExecutor.local(.holo).worksAlone)
     precondition(UsRExecutor.of(.direct) == .driver && UsRExecutor.of(.onDevice) == .local(UsRDriver.local) && UsRExecutor.of(.off) == nil)
-    precondition(UsRExecutor.of(.tandem) == .cloud(UsRSession.shared.hands) && UsRExecutor.local(.holo).title == "Holo (Fast) on this Mac" && UsRExecutor.local(.medium).title == "Holo (Medium) on this Mac")
+    precondition(UsRExecutor.of(.tandem) == .cloud(UsRSession.shared.hands) && UsRExecutor.local(.gemma).title == "Gemma (Fast) on this Mac" && UsRExecutor.local(.holo).title == "Holo (Medium) on this Mac")
     let executors = UsRExecutor.choices(installed: [.claude])
-    precondition(executors.first == .driver && executors.last == .crew && executors.contains(.local(.holo)) && executors.contains(.local(.medium)) && executors.contains(.cloud(.haiku)))
+    precondition(executors.first == .driver && executors.last == .crew && executors.contains(.local(.gemma)) && executors.contains(.local(.holo)) && executors.contains(.cloud(.haiku)))
     UsRDriver.localOverride = .holo
     precondition(UsRDriver.local == .holo && UsRDriver.missing.contains("Holo 3.1"))
+    UsRDriver.localOverride = .gemma
+    precondition(UsRDriver.missing.contains(Gemma.supported ? "isn't downloaded" : "macOS 27") && UsREffort.levels(UsREffort.lmStudio, Gemma.key).isEmpty)
     UsRDriver.localOverride = nil
     // Planners on this Mac get only the tools that send the model on this Mac.
     precondition(Set(UsRLocalDriver.tools).isSubset(of: Set(UsRMode.hybrid.tools)) && !UsRLocalDriver.tools.contains("click"))
@@ -1455,18 +1532,20 @@ import SwiftUI
       installed: [.claude], local: ["holo-3.1-4b", "holo-3.1-0.8b", "qwen3-8b", "text-embedding-nomic"], apple: true, current: .command(.haiku))
     let goLiveModels = goLive.map(\.name)
     precondition(goLiveModels.contains("Claude Opus 5.5") && goLiveModels.contains("Claude Fable 5.2") && goLiveModels.contains("Claude Haiku 5.5"))
-    precondition(!goLiveModels.contains("Claude Default") && goLive.contains(.local(.medium)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
+    precondition(!goLiveModels.contains("Claude Default") && !goLive.contains(.local(.gemma)) && goLive.contains(.local(.holo)) && goLive.contains(.lmStudio("qwen3-8b")) && goLive.contains(.apple))
     precondition(!goLive.contains(.lmStudio("text-embedding-nomic")) && !goLive.contains(.lmStudio("holo-3.1-4b")) && !goLive.contains(.lmStudio("holo-3.1-0.8b")))
     // Fast or Medium alone work On-Device; a planner on this Mac works in Hybrid.
-    precondition(HandsFree.Choice.local(.holo).mode == .onDevice && HandsFree.Choice.lmStudio("qwen3-8b").mode == .hybrid && HandsFree.Choice.apple.mode == .hybrid)
+    precondition(HandsFree.Choice.local(.gemma).mode == .onDevice && HandsFree.Choice.lmStudio("qwen3-8b").mode == .hybrid && HandsFree.Choice.apple.mode == .hybrid)
     precondition(HandsFree.Choice.command(.haiku).mode == .direct && HandsFree.modes.contains(.hybrid))
     // The choice is kept in Settings.
     HandsFree.choice = .lmStudio("qwen3-8b")
     precondition(HandsFree.choice == .lmStudio("qwen3-8b"))
     HandsFree.choice = .local(.holo)
     precondition(HandsFree.choice == .local(.holo))
+    HandsFree.choice = .local(.gemma)
+    precondition(HandsFree.choice == .local(.gemma))
     UserDefaults.standard.set("mage", forKey: "handsFreeKind")
-    precondition(HandsFree.choice == .local(.medium), "Older versions saved Mage; it is Medium now")
+    precondition(HandsFree.choice == .local(.holo), "Older versions saved Mage; it is Medium now")
     HandsFree.choice = .command(.init(kind: .claude, model: "opus", name: "Claude Opus"))
     precondition(HandsFree.choice == .command(.init(kind: .claude, model: "opus", name: "Claude Opus")))
     for key in ["handsFreeKind", "handsFreeModel", "handsFreeName"] { UserDefaults.standard.removeObject(forKey: key) }
@@ -1963,13 +2042,13 @@ extension SwiftRegressions {
     precondition(UsRDriver.steps(in: "Click Save unless offline").first?.kind == .unsupported)
     precondition(UsRDriver.steps(in: "Type “missing").first?.kind == .unsupported)
     precondition(UsRDriver.holoPoint(#"{"x":true,"y":300}"#) == nil)
-    precondition(UsRDriver.holoPoint(#"{"x":132, 207}"#) == [132, 207], "Holo Fast's usual shape")
+    precondition(UsRDriver.holoPoint(#"{"x":132, 207}"#) == [132, 207], "Holo 0.8B's usual shape")
     precondition(UsRScreen.pointerIsAt(CGPoint(x: 10, y: 10), now: CGPoint(x: 10.6, y: 9.5)))
     // A press replaces a click only where it does the same thing: never in a field, cell or text.
     precondition(UsRScreen.pressable.isDisjoint(with: ["AXTextField", "AXTextArea", "AXCell", "AXStaticText", "AXComboBox"]))
     precondition(UsRScreen.pressable.isSuperset(of: ["AXButton", "AXLink", "AXMenuItem", "AXCheckBox"]))
     precondition(!UsRScreen.pointerIsAt(CGPoint(x: 10, y: 10), now: CGPoint(x: 22, y: 10)) && !UsRScreen.pointerIsAt(.zero, now: nil))
-    // Holo Fast's left lean comes out of x; y is kept.
+    // Holo 0.8B's left lean comes out of x; y is kept.
     precondition(abs(UsRDriver.holoFastCorrected([100, 400])[0] - 113.9) < 0.1 && UsRDriver.holoFastCorrected([100, 400])[1] == 400)
     precondition(UsRDriver.holoFastCorrected([1000, 5]) == [1000, 5] && UsRDriver.holoFastCorrected([600, 5]) == [600, 5])
     precondition(UsRDriver.holoFastCorrected([0, 5])[0] > 20 && abs(UsRDriver.holoFastCorrected([299, 5])[0] - 298) < 2, "fades out by 300")
@@ -2048,6 +2127,59 @@ extension SwiftRegressions {
 
 
 extension SwiftRegressions {
+  /// The real Gemma, through the app's own code, on made-up screens. It never touches the desktop.
+  @MainActor static func gemmaCases() async throws {
+    typealias Control = UsRTree.Candidate
+    setvbuf(stdout, nil, _IOLBF, 0)
+    func screen(_ items: [(String, String)]) -> [Control] {
+      items.enumerated().map { .init(names: [$1.1], role: $1.0, frame: CGRect(x: 20 + $0 % 8 * 150, y: 20 + $0 / 8 * 40, width: 120, height: 28)) }
+    }
+    let mail = screen([
+      ("AXButton", "New Message"), ("AXButton", "Reply"), ("AXButton", "Forward"), ("AXButton", "Move to Bin"), ("AXTextField", "Search"),
+      ("AXCell", "Inbox"), ("AXCell", "Drafts"), ("AXCell", "Junk"), ("AXCheckBox", "Show images"), ("AXPopUpButton", "Sort by"),
+    ])
+    let settings = screen([
+      ("AXCell", "Wi-Fi"), ("AXCell", "Bluetooth"), ("AXCell", "Displays"), ("AXCell", "Sound"), ("AXCell", "Keyboard"), ("AXCell", "Privacy & Security"),
+      ("AXButton", "Add Printer…"), ("AXCheckBox", "Automatically adjust brightness"), ("AXPopUpButton", "Refresh rate"),
+    ])
+    let crowded = screen((1...110).map { ("AXLink", "Story \($0)") } + [("AXButton", "Sign In"), ("AXTextField", "Search the site")])
+    let cases: [(name: String, screen: [Control], request: String, want: String?)] = [
+      ("mail", mail, "the button to write a new email", "New Message"), ("mail", mail, "delete this message button", "Move to Bin"),
+      ("mail", mail, "the search box", "Search"), ("mail", mail, "the spam folder", "Junk"), ("mail", mail, "Drafts", "Drafts"),
+      ("mail", mail, "the print button", nil), ("mail", mail, "the volume slider", nil), ("mail", mail, "the shopping cart", nil),
+      ("settings", settings, "the wireless network settings", "Wi-Fi"), ("settings", settings, "the screen brightness checkbox", "Automatically adjust brightness"),
+      ("settings", settings, "the audio settings", "Sound"), ("settings", settings, "the privacy settings", "Privacy & Security"),
+      ("settings", settings, "the reply button", nil), ("settings", settings, "the play button", nil),
+      ("crowded", crowded, "the sign in button", "Sign In"), ("crowded", crowded, "the search field", "Search the site"), ("crowded", crowded, "Story 77", "Story 77"),
+      ("crowded", crowded, "the delete account button", nil),
+    ]
+    let clock = ContinuousClock()
+    let load = try await clock.measure { try await LocalModels.shared.makingRoom { try await Gemma.shared.load() } }
+    var (right, wrong, stopped) = (0, 0, 0)
+    var times: [Duration] = []
+    for item in cases {
+      var chosen: Control?
+      times.append(try await clock.measure { chosen = try await Gemma.shared.pick(item.request, from: item.screen) })
+      let got = chosen?.names.first
+      if got == item.want { right += 1 } else if got == nil { stopped += 1 } else { wrong += 1 }
+      if got != item.want { print("\(item.name): “\(item.request)” gave \(got ?? "nothing"), not \(item.want ?? "nothing")") }
+    }
+    // Stopping a step leaves it ready for the next one.
+    let cancelled = Task { try await Gemma.shared.pick("Drafts", from: mail) }
+    cancelled.cancel()
+    let nothing = try? await cancelled.value
+    precondition(nothing == nil)
+    let after = try await Gemma.shared.pick("the search box", from: mail)
+    precondition(after?.names == ["Search"])
+    await Gemma.shared.unloadAndWait()
+    precondition(!Gemma.shared.loaded)
+    let again = try await Gemma.shared.pick("the search box", from: mail)
+    precondition(again?.names == ["Search"], "It loads again when it's next needed")
+    await Gemma.shared.unloadAndWait()
+    print("Gemma: \(right) of \(cases.count) right, \(wrong) wrong, \(stopped) not found; loaded in \(load), median step \(times.sorted()[times.count / 2])")
+    precondition(wrong == 0, "Fast must stop rather than click something else")
+  }
+
   /// Synthetic local UI only. No screen capture or input events.
   @MainActor static func visualCases(_ count: Int) async throws {
     let labels = ["Downloads", "Settings", "Cancel", "Continue", "Search", "Documents", "Images", "History", "General"]
@@ -2056,7 +2188,7 @@ extension SwiftRegressions {
     if useFast {
       await LocalModels.shared.refresh()
       model = LocalModels.shared.models.first { $0.isLoaded && UsRDriver.Local.holo.matches($0.key) }?.key
-      guard model != nil else { throw UsRScreen.Failure(message: "No loaded local Holo Fast instance.") }
+      guard model != nil else { throw UsRScreen.Failure(message: "No loaded local Holo 3.1 0.8B.") }
     }
     var hits = 0
     let observer = UsRObserver()
@@ -2095,7 +2227,7 @@ extension SwiftRegressions {
       if let model {
         let reply = try await UsRDriver.ask(model: model,
           messages: [.init(role: "user", text: UsRDriver.holoWhere("Click " + label), pictures: [shot.jpeg])],
-          maxTokens: 40, temperature: 0, timeout: 15, loadedOnly: true)
+          maxTokens: 40, temperature: 0, timeout: 15)
         point = UsRDriver.holoPoint(reply).map { shot.point(normalized: $0[0], $0[1]) }
       } else {
         let labels = await observer.read(shot)

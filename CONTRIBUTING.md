@@ -137,8 +137,14 @@ Restart AI clients after installing so they load the new helper.
 
 On your own Mac, run `scripts/make-signing-identity.sh` once. It adds a self-signed "EditR Local Signing" certificate to the login keychain, and `make app` then signs EditR with it, so macOS keeps Screen Recording and Accessibility across installs. Without it, builds are ad-hoc signed and macOS asks again after each install. The certificate holds no personal details and its key stays in the keychain.
 
+## Gemma
+
+`macos/Helpers/editr-gemma.swift` runs Gemma in a process of its own, built by `scripts/build-gemma.sh` in the same Xcode phase as `editr-engine`. It alone has library validation off, so keep it small, keep its sandbox, and keep the SHA-256 pins in it and in `macos/EditR/Intelligence/Gemma.swift` in step. Its prompts are the ones the model was trained on.
+
+`EDITR_TEST_GEMMA=1 scripts/swift-regressions.sh` checks the real model through the app's code on made-up screens, in place of the normal suite. It needs macOS 27 and Gemma downloaded, and fails if Gemma chooses a wrong control. The normal suite never uses the downloaded copy.
+
 ## Computer Use regression tests
 
 Run `CARGO_NET_OFFLINE=true GRADLE_FLAGS=--offline make verify` with the required SDKs, toolchains, Gradle wrapper and dependencies already cached. For just the Mac regression tests, use `scripts/swift-regressions.sh` after building the engine. The tests exercise cancellation, pending approvals, rapid replacements, malformed replies, action limits and target matching.
 
-For a local visual benchmark, run `EDITR_VISUAL_CASES=500 scripts/swift-regressions.sh`. This selects the benchmark instead of the normal suite. Each image has nine synthetic controls with varying layout, appearance, font size and pixel scale. It scores the centre predicted by OCR against the requested rectangle. Set `EDITR_TEST_LOADED_FAST=1` as well to evaluate an already loaded Holo Fast on the same generated inputs through LM Studio on localhost. Neither benchmark posts events or captures the desktop. Report model and OCR scores separately. These measure targeting only. Application stability and complete workflows need separate testing.
+For a local visual benchmark, run `EDITR_VISUAL_CASES=500 scripts/swift-regressions.sh`. This selects the benchmark instead of the normal suite. Each image has nine synthetic controls with varying layout, appearance, font size and pixel scale. It scores the centre predicted by OCR against the requested rectangle. Set `EDITR_TEST_LOADED_FAST=1` as well to evaluate an already loaded Holo 3.1 0.8B on the same generated inputs through LM Studio on localhost. Neither benchmark posts events or captures the desktop. Report model and OCR scores separately. These measure targeting only. Application stability and complete workflows need separate testing.
