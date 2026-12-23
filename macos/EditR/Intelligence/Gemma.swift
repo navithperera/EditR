@@ -266,7 +266,7 @@ import Foundation
   private func start() async throws {
     guard Self.supported else { throw EngineFailure(message: "Gemma needs macOS 27. Use Medium on this Mac.") }
     guard Self.isWhole(Self.model, in: Self.modelFolder), let runtime = Self.runtimeFolders.first(where: Self.hasLibraries) else {
-      throw EngineFailure(message: "Gemma isn't downloaded. Get it in Settings › Computer Use.")
+      throw EngineFailure(message: "Gemma isn't downloaded. Get it in Settings › Models.")
     }
     guard LocalModels.headroom() >= Self.memoryBytes + 2 << 30 else {
       throw EngineFailure(message: "Too little free memory to load Gemma. Close unused apps first.")

@@ -61,7 +61,7 @@ enum CommandMatch {
     }
     add("capture", "Quick capture") { QuickAccess.shared.open(.capture) }
     add("computer", "Computer Use shortcut settings") {
-      UserDefaults.standard.set(SettingsPane.computerUse.rawValue, forKey: "settingsPane")
+      UserDefaults.standard.set(SettingsPane.shortcuts.rawValue, forKey: "settingsPane")
       settings()
     }
     for pane in SettingsPane.allCases {

@@ -346,8 +346,8 @@ enum UsRDriver {
   @MainActor static var missing: String {
     switch local {
     case .gemma where !Gemma.supported: "\(local.title) needs macOS 27. Choose Medium in Settings › Computer Use."
-    case .gemma: "\(local.title) isn't downloaded: get it in Settings › Computer Use, or choose Medium there."
-    case .holo: "\(local.title) needs a model in LM Studio: download \(Local.recommended.name) or choose one in Settings › Computer Use."
+    case .gemma: "\(local.title) isn't downloaded: get it in Settings › Models, or choose Medium in Settings › Computer Use."
+    case .holo: "\(local.title) needs a model in LM Studio: download \(Local.recommended.name) or choose one in Settings › Models."
     }
   }
 

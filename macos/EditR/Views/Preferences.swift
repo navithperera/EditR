@@ -3,7 +3,46 @@ import SwiftUI
 
 /// The sections of Settings, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general, editor, folder, changes, search, ais, usage, chats, history, computerUse, models, voice, phones, dreamr, checkUp
+  case general, editor, folder, changes, search, dreamr, ais, chats, models, usage, history, voice, computerUse, shortcuts, phones, checkUp
+
+  /// The sidebar's groups: the app, your memories, AIs, talking and using the Mac, and this Mac.
+  static let groups: [(title: String, panes: [SettingsPane])] = [
+    ("", [.general, .editor]),
+    ("Memories", [.folder, .changes, .search, .dreamr]),
+    ("AIs and Chats", [.ais, .chats, .models, .usage, .history]),
+    ("Live and Computer Use", [.voice, .computerUse, .shortcuts]),
+    ("This Mac", [.phones, .checkUp]),
+  ]
+  /// What each pane holds, by the names people look for, so the search box can find it.
+  var contents: [String] {
+    switch self {
+    case .general: ["Style", "Theme", "Light and dark appearance", "Accent colour", "Home layout", "Fonts", "Menu bar"]
+    case .editor: ["Open notes in", "Editor font", "Text size"]
+    case .folder: ["Where memories are saved", "Move your memories", "Snapshots", "Backup", "Private files and folders"]
+    case .changes: ["Ask me first", "Apply at once", "File imports with", "Undo history", "Protect note files", "Tidy up older notes"]
+    case .search: ["Search by meaning", "Open Atlas in", "Folder lines", "Orbit", "Momentum"]
+    case .dreamr: ["Dream Now", "Reorganize on a schedule", "Recent dreams"]
+    case .ais: ["Connect Claude, Codex or Gemini", "What each AI may do", "Permissions for AIs", "Setup codes", "AIs on the web"]
+    case .chats: ["New chats start in", "Solo, Group and Council", "Effort slider", "Web search", "On air", "Clean up and Tune messages", "Snippets", "Plugins", "Code mode", "Folder access", "Jobs and projects", "Workflows"]
+    case .models: ["Gemma", "Holo", "Fast and Medium", "LM Studio", "Download a model", "Load and unload", "Conserve memory"]
+    case .usage: ["Plan limits", "Tokens"]
+    case .history: ["Saved chats", "Go Live history", "Delete history"]
+    case .voice: ["Go Live", "Push to talk", "Push to Live", "Microphone sensitivity", "Pause before sending", "Read replies aloud", "Reply voice", "Speech recognition", "Echo cancellation", "Dictation"]
+    case .computerUse: ["Allow without asking", "Driver and executor", "Work in the background", "AI's pointer", "Notes on the screen", "Stop button", "Pace", "Crew", "Tidy what I say", "Diagnostics"]
+    case .shortcuts: ["Push to Live shortcut", "Push to talk (dictate)", "Quick capture", "Computer Use shortcut"]
+    case .phones: ["Pair a phone", "Other Macs"]
+    case .checkUp: ["Fix problems", "Memory use"]
+    }
+  }
+  /// The panes that match what's typed, each with the setting that matched, or "" for the pane itself.
+  static func matches(_ text: String) -> [(pane: SettingsPane, setting: String)] {
+    let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard !words.isEmpty else { return [] }
+    func fits(_ name: String) -> Bool { words.allSatisfy { name.localizedStandardContains($0) } }
+    return groups.flatMap(\.panes).flatMap { pane in
+      (fits(pane.title) ? [(pane, "")] : []) + pane.contents.filter(fits).map { (pane, $0) }
+    }
+  }
   var id: String { rawValue }
   var title: String {
     switch self {
@@ -18,7 +57,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .history: "History"
     case .computerUse: "Computer Use"
     case .models: "Models"
-    case .voice: "Voice"
+    case .voice: "Live & Voice"
+    case .shortcuts: "Shortcuts"
     case .phones: "Devices"
     case .dreamr: "Dream"
     case .checkUp: "Check Up"
@@ -38,6 +78,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .computerUse: "cursorarrow.rays"
     case .models: "cpu"
     case .voice: "waveform"
+    case .shortcuts: "command"
     case .phones: "laptopcomputer.and.iphone"
     case .dreamr: "moon.stars"
     case .checkUp: "stethoscope"
@@ -71,16 +112,33 @@ struct Preferences: View {
   private var currentPane: SettingsPane {
     pane == "atlas" ? .search : SettingsPane(rawValue: pane) ?? .general
   }
-  private func entries(_ panes: [SettingsPane]) -> some View {
-    ForEach(panes) { p in Label(p.title, systemImage: p.symbol).tag(p) }
-  }
+  @State private var find = ""
   var body: some View {
     NavigationSplitView {
       List(selection: Binding(get: { currentPane }, set: { pane = $0.rawValue })) {
-        entries([.general, .editor, .search, .checkUp])
-        Section("Memories") { entries([.folder, .changes, .dreamr]) }
-        Section("Connections") { entries([.ais, .usage, .chats, .history, .computerUse, .models, .voice, .phones]) }
-      }.navigationSplitViewColumnWidth(190)
+        if find.allSatisfy(\.isWhitespace) {
+          ForEach(SettingsPane.groups, id: \.title) { group in
+            let rows = ForEach(group.panes) { p in Label(p.title, systemImage: p.symbol).tag(p) }
+            if group.title.isEmpty { rows } else { Section(group.title) { rows } }
+          }
+        } else {
+          let found = SettingsPane.matches(find)
+          if found.isEmpty { Text("No settings match").foregroundStyle(.secondary) }
+          ForEach(found.map(Found.init)) { hit in
+            Button { pane = hit.pane.rawValue } label: {
+              Label {
+                VStack(alignment: .leading, spacing: 1) {
+                  Text(hit.setting.isEmpty ? hit.pane.title : hit.setting)
+                  if !hit.setting.isEmpty { Text(hit.pane.title).editrFont(.caption).foregroundStyle(.secondary) }
+                }
+              } icon: { Image(systemName: hit.pane.symbol) }
+              .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }.navigationSplitViewColumnWidth(205)
+        .searchable(text: $find, placement: .sidebar, prompt: "Find a setting")
         .scrollContentBackground(theme.isNative ? .automatic : .hidden)
         .background(theme.isNative ? Color.clear : theme.surface)
     } detail: {
@@ -98,6 +156,7 @@ struct Preferences: View {
         case .computerUse: ComputerUseSettings()
         case .models: ModelsSettings()
         case .voice: VoiceSettings()
+        case .shortcuts: Form { ShortcutSettings() }
         case .phones: PhoneSettings(server: brain.companion)
         case .dreamr: DreamSettings(dreamr: brain.dreamr, mixr: brain.mixr, reorganize: brain.reorganize)
         case .checkUp: CheckUpSettings()
@@ -113,13 +172,19 @@ struct Preferences: View {
         }
       }
     }
-    .frame(width: 780, height: 560)
+    .frame(width: 800, height: 580)
     .background(SettingsTitlebar())
     .toolbarBackgroundVisibility(theme.isNative ? .automatic : .hidden, for: .windowToolbar)
     .background(theme.isNative ? Color.clear : theme.canvas)
     .onChange(of: pane) { notice = "" }
     .task { await brain.refresh() }
   }
+}
+
+private struct Found: Identifiable {
+  let pane: SettingsPane, setting: String
+  init(_ hit: (pane: SettingsPane, setting: String)) { (pane, setting) = hit }
+  var id: String { pane.rawValue + "/" + setting }
 }
 
 /// A label with a one-line explanation under it, for toggles and pickers.
@@ -328,17 +393,12 @@ private struct ChangeSettings: View {
               : "Makes note files read-only, so other apps can't change them by accident. EditR can still edit them.")
         }.disabled(brain.vault?.is_cloud_synced == true)
       }
-      Section("Maintenance") {
+      Section {
         LabeledContent {
           Button("Tidy Up…") { Task { notice = await brain.tidyUp() } }
             .disabled(brain.vault == nil)
         } label: {
           titled("Tidy up older notes", "Puts loose profile facts under their categories, marks finished projects as completed, and re-files anything filed under a date (such as a journal day) into real categories, keeping each memory's date. Every change waits in the Review Queue for you.")
-        }
-        LabeledContent {
-          Button("Check Now") { Task { await brain.refresh() } }
-        } label: {
-          titled("Check for changes made outside EditR", "EditR notices changes to your notes by itself while its window is open.")
         }
       }
     }
@@ -399,6 +459,18 @@ private struct AISettings: View {
   var body: some View {
     Form {
       AIConnectionsSection()
+      AccessLevels()
+      PermissionSettings(notice: $notice)
+      Section {
+        LabeledContent {
+          Button("Copy Prompt") {
+            brain.copy(brain.prompt)
+            notice = "Prompt copied. Paste it into a chat with the AI."
+          }
+        } label: {
+          titled("AIs on the web", "For chat websites that can't connect: copy a prompt that asks the AI to share what it knows about you, then paste its reply into Add Memories.")
+        }
+      }
       Section {
         Picker("AI app", selection: $client) {
           ForEach(Self.clients, id: \.self) { Text($0) }
@@ -415,21 +487,9 @@ private struct AISettings: View {
           Spacer()
         }
       } header: {
-        Text("Setup codes")
+        Text("Set one up by hand")
       } footer: {
         Text("For any app that connects to MCP servers, or to set one up by hand. Connected AIs read and suggest changes to your memories through EditR, following the rules you set here and in AI Changes.")
-      }
-      AccessLevels()
-      PermissionSettings(notice: $notice)
-      Section {
-        LabeledContent {
-          Button("Copy Prompt") {
-            brain.copy(brain.prompt)
-            notice = "Prompt copied. Paste it into a chat with the AI."
-          }
-        } label: {
-          titled("AIs on the web", "For chat websites that can't connect: copy a prompt that asks the AI to share what it knows about you, then paste its reply into Add Memories.")
-        }
       }
     }
   }
@@ -474,26 +534,6 @@ private struct ChatsSettings: View {
         } label: {
           titled("New chats start in", ChatMode(rawValue: defaultMode)?.summary ?? "")
         }
-      } header: {
-        Text("Mode")
-      } footer: {
-        Text("Switch any chat between Solo, Group and Council at the top of the chat. Its messages stay.")
-      }
-      SoloLevelsSection()
-      SnippetSettings()
-      PluginSettings()
-      CodeSettings()
-      WriterSettings(mixr: Brain.shared.mixr)
-      ChatAccessSettings()
-      RoutingSettings()
-      JobsSettings()
-      WorkflowSettings()
-      Section {
-        Toggle(isOn: $limitFallback) {
-          titled("Use another stop when an AI is at its limit", "When Solo's AI has used up its plan's 5-hour or weekly limit, the nearest stop with another AI answers instead, and the chat says so. Limits come from Settings › Usage and from the AI's own errors.")
-        }
-      }
-      Section {
         Toggle(isOn: $searchesByDefault) {
           titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
         }
@@ -503,8 +543,22 @@ private struct ChatsSettings: View {
       } header: {
         Text("New chats")
       } footer: {
-        Text("Every chat is in one list, newest first. Click any chat to carry on where it stopped, with the same AIs. Computer Use and Live voice have their own panes.")
+        Text("Switch any chat between Solo, Group and Council at the top of the chat. Its messages stay.")
       }
+      SoloLevelsSection()
+      Section {
+        Toggle(isOn: $limitFallback) {
+          titled("Use another stop when an AI is at its limit", "When Solo's AI has used up its plan's 5-hour or weekly limit, the nearest stop with another AI answers instead, and the chat says so. Limits come from Settings › Usage and from the AI's own errors.")
+        }
+      }
+      RoutingSettings()
+      WriterSettings(mixr: Brain.shared.mixr)
+      SnippetSettings()
+      ChatAccessSettings()
+      CodeSettings()
+      PluginSettings()
+      JobsSettings()
+      WorkflowSettings()
     }
   }
 }
@@ -512,11 +566,12 @@ private struct ChatsSettings: View {
 /// How AIs use this Mac: the mode chats start in, the models, how they work, and what they may do
 /// without asking.
 private struct ComputerUseSettings: View {
+  /// Only the Go Live section, for Live & Voice; it shares the driver and executor pickers.
+  var goLiveOnly = false
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
-  @AppStorage(LocalModels.conserveKey) private var conserveMemory = true
+  @AppStorage("settingsPane") private var pane = SettingsPane.general.rawValue
   @AppStorage(SpokenTidying.key) private var tidy = ""
-  @AppStorage("usrAutoGrounding") private var autoGrounding = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   /// The executor's mode for new chats, kept while new chats are off.
   @AppStorage("usrExecutorMode") private var executorMode = UsRMode.direct.rawValue
@@ -617,8 +672,21 @@ private struct ComputerUseSettings: View {
     // Read so a new choice redraws the pickers. An .id on a Form section instead makes macOS draw
     // sections twice.
     let _ = changed
-    return Form {
-      ShortcutSettings()
+    return Group {
+      if goLiveOnly { goLive } else { Form { computerUse } }
+    }
+    .task {
+      installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
+      // Codex's and Gemini's model lists, for Go Live's driver.
+      if Brain.shared.mixr.tools.isEmpty { await Brain.shared.mixr.load() }
+      localModels = await LMStudio.models()
+      await LocalModels.shared.refresh()
+      handsFreeChoice = HandsFree.choice
+      changed += 1
+    }
+  }
+
+  @ViewBuilder private var computerUse: some View {
       Section {
         ComputerUsePermissions()
         Toggle(isOn: $allowsComputer) {
@@ -650,6 +718,84 @@ private struct ComputerUseSettings: View {
         Text("The driver plans; the executor looks at the screen and clicks. You can change both in any chat's Computer Use menu.")
       }
       Section {
+        Toggle(isOn: $usr.background) {
+          titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard, so you can keep working.")
+        }
+        Toggle(isOn: $borrowsScreen) {
+          titled("Borrow the screen when needed", "In the background, a step that needs the real pointer, such as a drag, takes the screen for a moment, then puts back your app and pointer. Off, those steps fail instead.")
+        }
+        .disabled(!usr.background)
+      } header: {
+        Text("While it works")
+      }
+      Section {
+        Toggle(isOn: $usr.showPointer) {
+          titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
+        }
+        Toggle(isOn: $addsNotes) {
+          titled("Let AIs add notes to the screen", "Claude, Codex or Gemini can outline something and put a short note beside it, in Computer Use and Go Live. Clicks go through notes. They go when you clear them, switch apps or press ⌃⌥Esc, or when what they point at moves.")
+        }
+        LabeledContent {
+          Stepper(value: $notesLimit, in: ScreenNotes.limits) { Text("\(notesLimit)").monospacedDigit() }.fixedSize()
+        } label: {
+          titled("Notes at once", "An AI has to remove a note before it adds another past this.")
+        }
+        .disabled(!addsNotes)
+        Picker(selection: $stopStyle) {
+          ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
+        }
+        UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
+      } header: {
+        Text("What you see")
+      }
+      Section {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
+            titled("Pace", "How much the driver hands the executor at once. More is faster, and the executor makes more of the choices. At every pace it stops at the first surprise, and every action is checked the same way.")
+            Spacer()
+            Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
+          }
+          StyledSlider(
+            value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), range: 0...4, step: 1,
+            purpose: .rate, origin: Double(UsRPace.balanced.level), label: "Pace", valueLabel: UsRPace(paceLevel).title,
+            low: .init(title: "Careful: one step at a time", symbol: "tortoise"),
+            high: .init(title: "Fast: the whole task at once", symbol: "hare"))
+          Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
+        }
+        LabeledContent {
+          CrewEditor().frame(maxWidth: 360)
+        } label: {
+          titled("Crew", "The workers when the executor is a crew. They work at the same time in the background, each in its own app; EditR starts only as many as fit in free memory.")
+        }
+        Picker(selection: $tidy) {
+          Text("Off").tag(SpokenTidying.off.rawValue)
+          if HandsFree.appleAvailable || tidy == SpokenTidying.apple.rawValue { Text("Apple Intelligence").tag(SpokenTidying.apple.rawValue) }
+          if Gemma.ready || tidy == SpokenTidying.gemma.rawValue { Text("Gemma").tag(SpokenTidying.gemma.rawValue) }
+        } label: {
+          titled("Tidy what I say", "In On-Device, takes out rambling and false starts before Fast or Medium starts. If you changed your mind partway, you see the steps before anything runs. Clear instructions run straight away.")
+        }
+      } header: {
+        Text("How the driver and executor work together")
+      }
+      Section {
+        LabeledContent {
+          Button("Open Models") { pane = SettingsPane.models.rawValue }
+        } label: {
+          titled("Models on this Mac", lmStudio.running || !lmStudio.checked
+            ? "Download, load and choose the Fast and Medium models." : "Medium needs LM Studio, which isn't answering. Fast runs without it.")
+        }
+        LabeledContent {
+          Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.write()]) }
+        } label: {
+          titled("Diagnostics", "Timings and event types only, never your words, pictures or what was clicked.")
+        }
+      }
+  }
+
+  @ViewBuilder private var goLive: some View {
+      Section {
         Picker(selection: Binding(get: { handsFreeChoice.isLocal ? nil : handsFreeChoice }, set: { setGoLive(driver: $0 ?? .local(UsRDriver.local), executor: goLiveExecutor) })) {
           ForEach(goLiveDrivers, id: \.self) { Text($0.name).tag(Optional($0)) }
           Divider()
@@ -677,97 +823,6 @@ private struct ComputerUseSettings: View {
       } footer: {
         Text("Go Live starts Computer Use with Live voice and steps EditR aside. Approvals and choices show in the bubble at the top of the screen: click, or say “allow”, “deny” or the option.")
       }
-      Section {
-        GemmaRow()
-        LookerRow()
-        Toggle(isOn: Binding(get: { !conserveMemory && autoGrounding }, set: { autoGrounding = $0 })) {
-          titled("Let Fast ask Medium", "When Gemma can't find something by name, Holo looks for it on the screen. Both stay in memory, about 3.5 GB together.")
-        }
-        .disabled(conserveMemory)
-        if conserveMemory {
-          Text("Off while Settings › Models keeps EditR to one model at a time.").font(.callout).foregroundStyle(.secondary)
-        }
-        Picker(selection: $tidy) {
-          Text("Off").tag(SpokenTidying.off.rawValue)
-          if HandsFree.appleAvailable || tidy == SpokenTidying.apple.rawValue { Text("Apple Intelligence").tag(SpokenTidying.apple.rawValue) }
-          if Gemma.ready || tidy == SpokenTidying.gemma.rawValue { Text("Gemma").tag(SpokenTidying.gemma.rawValue) }
-        } label: {
-          titled("Tidy what I say", "In On-Device, takes out rambling and false starts before Fast or Medium starts. If you changed your mind partway, you see the steps before anything runs. Clear instructions run straight away.")
-        }
-        Button("Show Computer Use diagnostics") {
-          NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.write()])
-        }
-      } header: {
-        Text("Executors on this Mac")
-      } footer: {
-        if lmStudio.running || !lmStudio.checked {
-          Text("Fast runs Gemma in EditR. Medium runs in LM Studio: load, download and delete its models in Settings › Models.")
-        } else {
-          Text("LM Studio isn't answering, so EditR can't see the models Medium can use. Open LM Studio and turn on its local server.")
-            .foregroundStyle(.orange)
-        }
-      }
-      Section {
-        VStack(alignment: .leading, spacing: 6) {
-          HStack {
-            titled("Pace", "How much the driver hands the executor at once. More is faster, and the executor makes more of the choices. At every pace it stops at the first surprise, and every action is checked the same way.")
-            Spacer()
-            Text(UsRPace(paceLevel).title).foregroundStyle(.secondary).monospacedDigit()
-          }
-          StyledSlider(
-            value: Binding(get: { Double(paceLevel) }, set: { paceLevel = Int($0.rounded()) }), range: 0...4, step: 1,
-            purpose: .rate, origin: Double(UsRPace.balanced.level), label: "Pace", valueLabel: UsRPace(paceLevel).title,
-            low: .init(title: "Careful: one step at a time", symbol: "tortoise"),
-            high: .init(title: "Fast: the whole task at once", symbol: "hare"))
-          Text(UsRPace(paceLevel).detail).editrFont(.caption).foregroundStyle(.secondary)
-        }
-        LabeledContent {
-          CrewEditor().frame(maxWidth: 360)
-        } label: {
-          titled("Crew", "The workers when the executor is a crew. They work at the same time in the background, each in its own app; EditR starts only as many as fit in free memory.")
-        }
-      } header: {
-        Text("Driver and executor together")
-      }
-      Section {
-        Toggle(isOn: $usr.background) {
-          titled("Work in the background", "The AI uses only the app it opened, without your pointer or keyboard, so you can keep working.")
-        }
-        Toggle(isOn: $borrowsScreen) {
-          titled("Borrow the screen when needed", "In the background, a step that needs the real pointer, such as a drag, takes the screen for a moment, then puts back your app and pointer. Off, those steps fail instead.")
-        }
-        .disabled(!usr.background)
-        Toggle(isOn: $usr.showPointer) {
-          titled("Show the AI's pointer", "An orange pointer with the AI's name shows where it's about to click.")
-        }
-        Toggle(isOn: $addsNotes) {
-          titled("Let AIs add notes to the screen", "Claude, Codex or Gemini can outline something and put a short note beside it, in Computer Use and Go Live. Clicks go through notes. They go when you clear them, switch apps or press ⌃⌥Esc, or when what they point at moves.")
-        }
-        LabeledContent {
-          Stepper(value: $notesLimit, in: ScreenNotes.limits) { Text("\(notesLimit)").monospacedDigit() }.fixedSize()
-        } label: {
-          titled("Notes at once", "An AI has to remove a note before it adds another past this.")
-        }
-        .disabled(!addsNotes)
-        Picker(selection: $stopStyle) {
-          ForEach(UsRStopStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-        } label: {
-          titled("How to stop", "What the banner shows while an AI uses your Mac. ⌃⌥Esc stops Computer Use whichever you choose.")
-        }
-        UsRStopPreview(style: UsRStopStyle(rawValue: stopStyle) ?? .both)
-      } header: {
-        Text("While it works")
-      }
-    }
-    .task {
-      installed = Set(await Task.detached { AICommand.installed() }.value.map(\.kind))
-      // Codex's and Gemini's model lists, for Go Live's driver.
-      if Brain.shared.mixr.tools.isEmpty { await Brain.shared.mixr.load() }
-      localModels = await LMStudio.models()
-      await LocalModels.shared.refresh()
-      handsFreeChoice = HandsFree.choice
-      changed += 1
-    }
   }
 }
 
@@ -781,6 +836,8 @@ private struct VoiceSettings: View {
   @AppStorage(LiveVoice.nearVoiceKey) private var nearVoiceOnly = true
   @AppStorage(LiveTalkKey.key) private var talkKey = LiveTalkKey.handsFree.rawValue
   @AppStorage(LiveVoice.pushToLiveKey) private var pushToLive = false
+  @AppStorage("talkToWriter") private var cleansDictation = false
+  @AppStorage("speakChatReplies") private var speaksChat = false
   @AppStorage(VoiceActivity.Gate.sensitivityKey) private var sensitivity = 0.5
   @AppStorage(LiveVoice.pauseKey) private var pause = 1.1
   @AppStorage(LiveVoice.voiceProcessingKey) private var processesVoice = true
@@ -789,54 +846,15 @@ private struct VoiceSettings: View {
   var body: some View {
     let model = SpeechEngine.parakeetFolder
     Form {
+      ComputerUseSettings(goLiveOnly: true)
       Section {
-        Picker(selection: $engine) {
-          Text(SpeechEngine.analyzer.title).tag(SpeechEngine.analyzer.rawValue).selectionDisabled(!AppleTranscriber.isAvailable)
-          Text(SpeechEngine.apple.title).tag(SpeechEngine.apple.rawValue)
-          Text(model.map { Parakeet.displayName($0) + " (on this Mac)" } ?? SpeechEngine.parakeet.title)
-            .tag(SpeechEngine.parakeet.rawValue)
-            .selectionDisabled(model == nil)
-        } label: {
-          titled("Recognise speech with", "For Live voice and the microphone button. All run on this Mac. Apple’s transcriber writes the most natural text, with punctuation and capitals, and is quick. Parakeet can be better with names and technical words.")
-        }
-        LabeledContent {
-          Button("Choose Folder…") { choose() }
-        } label: {
-          if let model {
-            titled("Parakeet model", model.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-          } else {
-            titled("Parakeet model", "None found. EditR uses a Parakeet Core ML model another app already downloaded, such as FluidVoice; it doesn't download one itself.")
-          }
-        }
-        if !problem.isEmpty { Text(problem).editrFont(.caption).foregroundStyle(.orange) }
-      } header: {
-        Text("Speech recognition")
-      } footer: {
-        if engine == SpeechEngine.parakeet.rawValue, model != nil {
-          Text("The first time after EditR opens, Parakeet takes a few seconds to load.")
-        }
-      }
-      ReplyVoiceSection()
-      Section {
-        Picker(selection: $replies) {
-          ForEach(LiveReplies.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-        } label: {
-          titled("Replies", "Read aloud, EditR says each reply's first few sentences; the rest stays in the chat. Silently, replies show in the bubble at the top of the screen, so EditR can stay behind your other windows.")
-        }
-        Toggle(isOn: $showsBubble) {
-          titled("Show Live at the top of the screen when EditR is behind", "The bubble at the top of the screen shows what EditR hears, the latest reply and anything waiting for you, with buttons to mute or end Live. Computer Use shows there too.")
-        }
-        .disabled(replies == LiveReplies.bubble.rawValue)
-        Toggle(isOn: $processesVoice) {
-          titled("Echo cancellation and noise suppression", "Apple's voice processing on the microphone: EditR doesn't hear its own replies, and background noise is turned down. Applies the next time Live starts.")
-        }
         Picker(selection: $talkKey) {
           ForEach(LiveTalkKey.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
         } label: {
           titled("Listen", "Hands-free, Live listens all the time and sends what you say when you pause. With push to talk, Live hears you only while it's down and sends what you said when you let go, so nobody else sets it off. Outside EditR, the key needs EditR allowed in Accessibility. You can also right-click the microphone in Live.")
         }
         Toggle(isOn: $pushToLive) {
-          titled("Push to Live", "Keep Live ready without it listening. After \(Int(LiveVoice.restAfter)) seconds with nothing happening, it shrinks to a small button at the right of the screen and turns the microphone off. Press the button to talk again. You can also give it a shortcut in Settings › Computer Use › Shortcuts.")
+          titled("Push to Live", "Keep Live ready without it listening. After \(Int(LiveVoice.restAfter)) seconds with nothing happening, it shrinks to a small button at the right of the screen and turns the microphone off. Press the button to talk again. You can also give it a shortcut in Shortcuts.")
         }
         Toggle(isOn: $nearVoiceOnly) {
           titled("Listen only to the voice nearest the Mac", "Hands-free, only speech clearly louder than the room starts Live, and a word or two on its own is dropped unless it's a command such as “stop” or “allow”. This keeps people talking nearby from setting Live off; speak at a normal level. Applies the next time Live starts.")
@@ -869,9 +887,61 @@ private struct VoiceSettings: View {
           titled("While Computer Use works, talk to", "The driver holds the plan, so it can change course and tell the model clicking. Talking to the model clicking is quicker for small fixes, and the driver hears what you said in its report.")
         }
       } header: {
-        Text("Live voice")
+        Text("Listening")
       } footer: {
         Text("Start Live with the waveform button beside a chat's message box. Say “pause”, “continue” or “stop” to control Computer Use at once.")
+      }
+      Section {
+        Picker(selection: $replies) {
+          ForEach(LiveReplies.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          titled("When an AI replies", "Read aloud, EditR says each reply's first few sentences; the rest stays in the chat. Silently, replies show in the bubble at the top of the screen, so EditR can stay behind your other windows.")
+        }
+        Toggle(isOn: $showsBubble) {
+          titled("Show Live at the top of the screen when EditR is behind", "The bubble at the top of the screen shows what EditR hears, the latest reply and anything waiting for you, with buttons to mute or end Live. Computer Use shows there too.")
+        }
+        .disabled(replies == LiveReplies.bubble.rawValue)
+      } header: {
+        Text("Replies")
+      }
+      ReplyVoiceSection()
+      Section {
+        Picker(selection: $engine) {
+          Text(SpeechEngine.analyzer.title).tag(SpeechEngine.analyzer.rawValue).selectionDisabled(!AppleTranscriber.isAvailable)
+          Text(SpeechEngine.apple.title).tag(SpeechEngine.apple.rawValue)
+          Text(model.map { Parakeet.displayName($0) + " (on this Mac)" } ?? SpeechEngine.parakeet.title)
+            .tag(SpeechEngine.parakeet.rawValue)
+            .selectionDisabled(model == nil)
+        } label: {
+          titled("Recognise speech with", "For Live voice and the microphone button. All run on this Mac. Apple’s transcriber writes the most natural text, with punctuation and capitals, and is quick. Parakeet can be better with names and technical words.")
+        }
+        LabeledContent {
+          Button("Choose Folder…") { choose() }
+        } label: {
+          if let model {
+            titled("Parakeet model", model.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+          } else {
+            titled("Parakeet model", "None found. EditR uses a Parakeet Core ML model another app already downloaded, such as FluidVoice; it doesn't download one itself.")
+          }
+        }
+        Toggle(isOn: $processesVoice) {
+          titled("Echo cancellation and noise suppression", "Apple's voice processing on the microphone: EditR doesn't hear its own replies, and background noise is turned down. Applies the next time Live starts.")
+        }
+        if !problem.isEmpty { Text(problem).editrFont(.caption).foregroundStyle(.orange) }
+      } header: {
+        Text("Microphone and speech recognition")
+      } footer: {
+        if engine == SpeechEngine.parakeet.rawValue, model != nil {
+          Text("The first time after EditR opens, Parakeet takes a few seconds to load.")
+        }
+      }
+      Section("Dictation") {
+        Toggle(isOn: $cleansDictation) {
+          titled("Clean up what I dictate", "After push to talk or the microphone button, tidies rambling before you review the draft.")
+        }
+        Toggle(isOn: $speaksChat) {
+          titled("Speak replies in the selected chat", "Reads replies aloud even when Live is off.")
+        }
       }
     }
   }
@@ -1364,6 +1434,7 @@ struct AccessLevels: View {
 /// A small picture of the banner's right end in the chosen stop style.
 private struct UsRStopPreview: View {
   let style: UsRStopStyle
+  @Environment(\.theme) private var theme
   var body: some View {
     HStack(spacing: 8) {
       Image(systemName: "cursorarrow.rays")
@@ -1376,15 +1447,15 @@ private struct UsRStopPreview: View {
           if style == .clickableHint { Image(systemName: "stop.circle.fill").font(.system(size: 13)) }
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(.white.opacity(0.2), in: Capsule())
+        .background(theme.barInk.opacity(0.1), in: theme.barButtonShape)
       }
       if style.showsButton {
         UsRStopLabel().scaleEffect(0.85)
       }
     }
-    .font(.system(size: 11)).foregroundStyle(.white)
+    .font(.system(size: 11)).foregroundStyle(theme.barInk)
     .padding(.horizontal, 12).frame(height: 36)
-    .background(Color.orange.gradient, in: Capsule())
+    .liveBar()
     .accessibilityHidden(true)
   }
 }

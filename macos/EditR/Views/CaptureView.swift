@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct ShortcutSettings: View {
-  @AppStorage("talkToWriter") private var talkToWriter = false
-  @AppStorage("speakChatReplies") private var speakReplies = false
   @ObservedObject private var access = QuickAccess.shared
   var body: some View {
     Section("Shortcuts") {
@@ -13,8 +11,6 @@ struct ShortcutSettings: View {
           ForEach(QuickAccess.choices) { chord in Text("⌃⌥" + chord.name).tag(chord.key) }
         }
       }
-      Toggle("Clean up what I say", isOn: $talkToWriter)
-      Toggle("Speak replies in the selected chat", isOn: $speakReplies)
       Text("Hold Push to talk to dictate into the selected chat. Release to review the draft or press Escape to cancel.")
       Text("Push to Live opens Live or shrinks it to the side, and starts Go Live when it's off.")
       Text("Try ⌃⌥Space for Computer Use. ⌃⌥Esc stops a run.").foregroundStyle(.secondary)

@@ -62,19 +62,20 @@ struct ScreenNotesView: View {
 /// The way out of the notes: how many there are, and a button that clears them.
 struct ScreenNotesBar: View {
   @ObservedObject var notes = ScreenNotes.shared
+  @Environment(\.theme) private var theme
   var body: some View {
     HStack(spacing: 10) {
-      Image(systemName: "text.bubble.fill").foregroundStyle(.white)
-      Text(notes.notes.count == 1 ? "1 note on screen" : "\(notes.notes.count) notes on screen").foregroundStyle(.white).bold()
+      Image(systemName: "text.bubble.fill").foregroundStyle(theme.barAccent)
+      Text(notes.notes.count == 1 ? "1 note on screen" : "\(notes.notes.count) notes on screen").foregroundStyle(theme.barInk).bold()
       Button { ScreenMarks.shared.forget(); notes.clear() } label: {
-        Text("Clear").font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
-          .padding(.horizontal, 12).padding(.vertical, 5).background(.white, in: Capsule()).contentShape(Capsule())
+        Text("Clear").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.barButton.ink)
+          .padding(.horizontal, 12).padding(.vertical, 5).background(theme.barButton.fill, in: theme.barButtonShape).contentShape(Rectangle())
       }
       .buttonStyle(.plain).help("Remove the notes. ⌃⌥Esc does too.")
     }
     .font(.system(size: 12))
     .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
-    .background(.orange, in: Capsule())
+    .liveBar()
     .fixedSize()
   }
 }

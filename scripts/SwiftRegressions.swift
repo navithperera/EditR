@@ -1567,6 +1567,17 @@ import SwiftUI
     LiveVoice.shared.wake()
     precondition(!LiveVoice.shared.resting && !LiveVoice.shared.listens)
     precondition(Set(QuickAccess.Action.allCases.map(\.title)).count == 4)
+    // Settings: every pane is in the sidebar once, and the search box finds settings by name.
+    let panes = SettingsPane.groups.flatMap(\.panes)
+    precondition(panes.count == SettingsPane.allCases.count && Set(panes) == Set(SettingsPane.allCases))
+    precondition(SettingsPane.matches("push to live").map(\.pane) == [.voice, .shortcuts] && SettingsPane.matches("gemma").first?.pane == .models)
+    precondition(SettingsPane.matches("  ").isEmpty && SettingsPane.matches("zzz").isEmpty && SettingsPane.matches("editor").first?.setting == "")
+    for pane in panes { precondition(!pane.contents.isEmpty && Set(pane.contents).count == pane.contents.count) }
+    // Retro's meter: flat when quiet, never past its tallest, and different from beat to beat.
+    precondition((0..<30).allSatisfy { PixelEqualizer.height(column: $0, columns: 30, level: 0, beat: 3) == 0 })
+    let loud = (0..<30).map { PixelEqualizer.height(column: $0, columns: 30, level: 1, beat: 3) }
+    precondition(loud.allSatisfy { (1...PixelEqualizer.tallest).contains($0) } && Set(loud).count > 2)
+    precondition(loud != (0..<30).map { PixelEqualizer.height(column: $0, columns: 30, level: 1, beat: 4) })
     // Hands-free: approvals answered by voice, and options in a reply become buttons.
     precondition(LiveVoice.approvalAnswer("Yes.", canAllowForChat: true) == .once)
     precondition(LiveVoice.approvalAnswer("Always", canAllowForChat: true) == .chat)

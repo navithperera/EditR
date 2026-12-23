@@ -228,7 +228,7 @@ private final class FloatingPanel: NSPanel {
       if restButton == nil {
         restButton = panel(NSSize(width: 58, height: 56), level: .statusBar)
         restButton?.hasShadow = false
-        restButton?.contentView = NSHostingView(rootView: LiveRestButton())
+        restButton?.contentView = NSHostingView(rootView: LiveRestButton().modifier(WindowTheme()))
       }
       let frame = screen.visibleFrame
       restButton?.setFrame(NSRect(x: frame.maxX - 58, y: frame.midY - 28, width: 58, height: 56), display: true)
@@ -239,7 +239,7 @@ private final class FloatingPanel: NSPanel {
     if full {
       if banner == nil {
         banner = panel(NSSize(width: 520, height: 44), level: .statusBar)
-        banner?.contentView = NSHostingView(rootView: UsRBannerView())
+        banner?.contentView = NSHostingView(rootView: UsRBannerView().modifier(WindowTheme()))
       }
       // Its size follows what it shows and the stop style chosen in Settings; it grows downward.
       let size = banner?.contentView?.fittingSize ?? NSSize(width: 520, height: 44)
@@ -281,7 +281,7 @@ private final class FloatingPanel: NSPanel {
     notes?.orderFrontRegardless()
     if notesBar == nil {
       notesBar = panel(NSSize(width: 240, height: 36), level: .statusBar)
-      notesBar?.contentView = NSHostingView(rootView: ScreenNotesBar())
+      notesBar?.contentView = NSHostingView(rootView: ScreenNotesBar().modifier(WindowTheme()))
     }
     let bar = notesBar?.contentView?.fittingSize ?? NSSize(width: 240, height: 36)
     notesBar?.setFrame(NSRect(x: visible.midX - bar.width / 2, y: visible.minY + 12, width: bar.width, height: bar.height), display: true)
@@ -317,28 +317,29 @@ enum UsRStopStyle: String, CaseIterable, Sendable {
 
 /// The keys that stop Computer Use, drawn as keycaps: ⌃ ⌥ esc.
 struct UsRStopKeys: View {
-  var tint: Color = .orange
+  @Environment(\.theme) private var theme
   var body: some View {
     HStack(spacing: 3) {
       ForEach(["⌃", "⌥", "esc"], id: \.self) { key in
         Text(key).font(.system(size: 11, weight: .semibold, design: .rounded))
-          .foregroundStyle(tint)
-          .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-          .background(.white, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+          .foregroundStyle(Color(atlasRGB: 0x2A2420))
+          .fixedSize().padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+          .background(.white, in: RoundedRectangle(cornerRadius: theme.style == .retro ? 0 : 4, style: .continuous))
           .shadow(color: .black.opacity(0.15), radius: 0, y: 1)
       }
     }
   }
 }
 
-/// The banner's Stop button: white on the orange, like the shortcut bubble.
+/// The banner's Stop button, in the bar's strongest colour.
 struct UsRStopLabel: View {
+  @Environment(\.theme) private var theme
   var body: some View {
     Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon)
-      .font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+      .font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.barButton.ink)
       .padding(.horizontal, 12).padding(.vertical, 6)
-      .background(.white, in: Capsule())
-      .contentShape(Capsule())
+      .background(theme.barButton.fill, in: theme.barButtonShape)
+      .contentShape(Rectangle())
   }
 }
 
@@ -352,6 +353,7 @@ private struct UsRBannerView: View {
   @AppStorage(UsRStopStyle.key) private var styleName = UsRStopStyle.both.rawValue
   @AppStorage(LiveTalkKey.key) private var talkKey = LiveTalkKey.handsFree.rawValue
   @State private var hovering = false
+  @Environment(\.theme) private var theme
   private var style: UsRStopStyle { UsRStopStyle(rawValue: styleName) ?? .both }
   /// Computer Use is working or asking, rather than Live alone.
   private var working: Bool { UsRBanner.computerShows(session) }
@@ -368,17 +370,17 @@ private struct UsRBannerView: View {
 
   private var bar: some View {
     HStack(spacing: 10) {
-      Image(systemName: working ? "cursorarrow.rays" : "waveform").foregroundStyle(.white)
+      Image(systemName: working ? "cursorarrow.rays" : "waveform").foregroundStyle(theme.barAccent)
       VStack(alignment: .leading, spacing: 1) {
         Text(headline).bold()
         Text(status).lineLimit(1).truncationMode(.tail).opacity(0.85)
       }
-      .foregroundStyle(.white).editrFont(.caption)
+      .foregroundStyle(theme.barInk).editrFont(.caption)
       .frame(width: 250, alignment: .leading)
       if voice.on {
         if voice.speaking {
           Button { voice.interruptSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
-            .buttonStyle(.plain).foregroundStyle(.white).help("Stop reading this reply aloud")
+            .buttonStyle(.plain).foregroundStyle(theme.barInk).help("Stop reading this reply aloud")
         }
         Button { if voice.resting { voice.wake() } else { voice.muted.toggle() } } label: {
           Image(systemName: voice.muted || voice.resting ? "mic.slash.fill" : "mic.fill")
@@ -389,16 +391,16 @@ private struct UsRBannerView: View {
             ForEach(LiveTalkKey.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
           }.pickerStyle(.inline)
         }
-        .buttonStyle(.plain).foregroundStyle(.white)
+        .buttonStyle(.plain).foregroundStyle(theme.barInk)
         .help(voice.muted ? "Listen again" : "Mute: stop listening for now; Live stays on. Right-click for push to talk")
         if let room = voice.room, ScreenMarks.works(in: room) {
           Button { ScreenMarks.shared.begin(room) } label: { Image(systemName: "hand.point.up.left.fill") }
-            .buttonStyle(.plain).foregroundStyle(.white).help("Mark something on the screen, then type or talk about it")
+            .buttonStyle(.plain).foregroundStyle(theme.barInk).help("Mark something on the screen, then type or talk about it")
         }
       }
       if voice.on, !voice.resting {
         Button { voice.rest() } label: { Image(systemName: "arrow.right.to.line") }
-          .buttonStyle(.plain).foregroundStyle(.white).help("Shrink Live to the side and turn the microphone off. Press the small button to talk again")
+          .buttonStyle(.plain).foregroundStyle(theme.barInk).help("Shrink Live to the side and turn the microphone off. Press the small button to talk again")
       }
       if working {
         if style.showsHint { hint }
@@ -408,26 +410,25 @@ private struct UsRBannerView: View {
         }
       } else if voice.on {
         Button { voice.stop() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }
-          .buttonStyle(.plain).foregroundStyle(.white).help("End Live voice")
+          .buttonStyle(.plain).foregroundStyle(theme.barInk).help("End Live voice")
       }
     }
     .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
     .frame(height: 44)
-    .background(Color.orange.gradient, in: Capsule())
+    .liveBar(level: voice.on ? (voice.listens ? voice.level : 0) : nil)
   }
 
   /// The bubble that says how to stop; a button too when the style says so.
   @ViewBuilder private var hint: some View {
     let bubble = HStack(spacing: 6) {
       UsRStopKeys()
-      Text("to stop").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+      Text("to stop").font(.system(size: 11, weight: .medium)).foregroundStyle(theme.barInk)
       if style == .clickableHint {
-        Image(systemName: "stop.circle.fill").font(.system(size: 15)).foregroundStyle(.white)
+        Image(systemName: "stop.circle.fill").font(.system(size: 15)).foregroundStyle(theme.barInk)
       }
     }
     .padding(.horizontal, 8).padding(.vertical, 5)
-    .background(.white.opacity(hovering && style == .clickableHint ? 0.35 : 0.2), in: Capsule())
-    .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+    .background(theme.barInk.opacity(hovering && style == .clickableHint ? 0.2 : 0.1), in: theme.barButtonShape)
     if style == .clickableHint {
       Button { session.stop() } label: { bubble }
         .buttonStyle(.plain).onHover { hovering = $0 }
@@ -478,7 +479,7 @@ private struct UsRBannerView: View {
         approval(pending)
       } else if let reply = voice.lastReply {
         VStack(alignment: .leading, spacing: 2) {
-          Text(reply.sender).editrFont(.caption).bold().foregroundStyle(.orange)
+          Text(reply.sender).editrFont(.caption).bold().foregroundStyle(theme.barAccent == theme.barInk ? theme.primary : theme.barAccent)
           Text(LocalizedStringKey(LiveVoice.forSpeech(reply.text, limit: 420))).editrFont(.callout).lineLimit(6)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -509,8 +510,7 @@ private struct UsRBannerView: View {
     }
     .padding(12)
     .frame(width: 500, alignment: .leading)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.45), lineWidth: 1))
+    .liveCard()
   }
 
   @ViewBuilder private func approval(_ pending: UsRSession.Approval) -> some View {

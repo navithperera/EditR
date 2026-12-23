@@ -30,11 +30,12 @@ import SwiftUI
 struct LiveRestButton: View {
   @ObservedObject var voice = LiveVoice.shared
   @State private var hovering = false
+  @Environment(\.theme) private var theme
   var body: some View {
     Button { voice.wake() } label: {
-      Image(systemName: "waveform").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+      Image(systemName: "waveform").font(.system(size: 17, weight: .semibold)).foregroundStyle(theme.barInk)
         .frame(width: hovering ? 52 : 40, height: 48)
-        .background(Color.orange.gradient, in: UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, style: .continuous))
+        .modifier(RestBackground())
         .overlay(alignment: .topLeading) {
           if voice.unread { Circle().fill(.blue).stroke(.white, lineWidth: 1.5).frame(width: 12, height: 12).offset(x: -3, y: -3) }
         }
@@ -49,6 +50,22 @@ struct LiveRestButton: View {
     .contextMenu {
       Button("Open Live") { voice.wake() }
       Button("End Live") { voice.stop() }
+    }
+  }
+}
+
+private struct RestBackground: ViewModifier {
+  @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  func body(content: Content) -> some View {
+    let radius: CGFloat = theme.style == .folio ? 8 : 16
+    let shape = UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: radius, style: .continuous)
+    switch theme.style {
+    case .native where !opaque: content.glassEffect(.regular.tint(.orange.opacity(0.3)), in: shape)
+    case .native: content.background(theme.canvas, in: shape).overlay(shape.strokeBorder(.orange, lineWidth: 1.5))
+    case .folio: content.background(theme.canvas, in: shape).overlay(shape.strokeBorder(theme.swatch, lineWidth: 1.5))
+    case .bloom: content.background(theme.primaryContainer, in: shape)
+    case .retro: content.background { PixelStripes().clipShape(PixelShape(squareTrailing: true)) }
     }
   }
 }

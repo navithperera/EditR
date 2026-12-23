@@ -5,6 +5,7 @@ import SwiftUI
 struct ModelsSettings: View {
   @ObservedObject private var models = LocalModels.shared
   @AppStorage(LocalModels.conserveKey) private var conserving = true
+  @AppStorage("usrAutoGrounding") private var autoGrounding = false
   @State private var atStartup = Set(LocalModels.atStartup)
   @State private var deleting: LocalModels.Model?
   @State private var settingUp = false
@@ -16,14 +17,24 @@ struct ModelsSettings: View {
           Text("EditR skips startup loads, checks available memory and runs one LM Studio request at a time. Unload the current model before switching. Other apps can still load models.")
             .font(.callout).foregroundStyle(.secondary)
         }
+        Toggle(isOn: Binding(get: { !conserving && autoGrounding }, set: { autoGrounding = $0 })) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Let Fast ask Medium")
+            Text(conserving ? "Needs more than one model in memory, so turn off the setting above first."
+              : "When Gemma can't find something by name, Holo looks for it on the screen. Both stay in memory, about 3.5 GB together.")
+              .editrFont(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .disabled(conserving)
         Button("Set Up Models…", systemImage: "wand.and.stars") { settingUp = true }
       } footer: {
-        Text("Fast uses Gemma, which EditR runs itself. Medium uses a model from LM Studio, chosen in Settings › Computer Use: Holo 3.1 is recommended.")
+        Text("Fast uses Gemma, which EditR runs itself. Medium uses a model from LM Studio, chosen below: Holo 3.1 is recommended.")
       }
       Section {
         GemmaRow(detailed: false)
+        LookerRow()
       } header: {
-        Text("In EditR")
+        Text("For Computer Use: Fast and Medium")
       }
       Section {
         if !models.running {
@@ -118,7 +129,7 @@ private struct ModelRow: View {
 /// Gemma, the Fast executor: a way to download it, and whether it's in memory. EditR runs it, so
 /// it isn't among LM Studio's models.
 struct GemmaRow: View {
-  /// With what it does, for Settings › Computer Use.
+  /// With what it does, for setting up models.
   var detailed = true
   @ObservedObject private var gemma = Gemma.shared
   @AppStorage(Gemma.Loading.key) private var loading = Gemma.Loading.auto.rawValue

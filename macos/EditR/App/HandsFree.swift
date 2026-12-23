@@ -144,7 +144,7 @@ import FoundationModels
         room.addSeat(.command(kind: driver.kind, model: driver.model, effort: driver.effort, search: false))
       }
       guard let member = room.members.last(where: isDriver) else {
-        issue = "\(driver.name) isn't available. Choose another AI for Go Live in Settings › Computer Use."
+        issue = "\(driver.name) isn't available. Choose another AI for Go Live in Settings › Live & Voice."
         return
       }
       room.driverID = member.id
