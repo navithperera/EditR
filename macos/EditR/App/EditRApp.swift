@@ -11,6 +11,8 @@ import SwiftUI
     Brain.shared.permissions.open()
     // Paired phones can connect whenever EditR runs, if the owner turned that on.
     Brain.shared.companion.open()
+    // Other apps on this Mac can use its models, if the owner turned that on.
+    IntelligenceAPI.shared.open()
     // Scheduled DreamR dreams run while EditR is open, in a window or the menu bar.
     Brain.shared.dreamr.startSchedule(Brain.shared)
     // The models the owner chose to have ready in LM Studio.

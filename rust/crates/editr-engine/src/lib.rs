@@ -51,6 +51,7 @@ pub mod overview;
 pub mod permissions;
 mod plugins;
 pub mod questions;
+pub mod recall;
 pub mod reorganize;
 mod route;
 pub mod secrets;

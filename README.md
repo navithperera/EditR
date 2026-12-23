@@ -139,6 +139,18 @@ The sidebar button hides or shows the chat list, and in Group and Council the to
 
 **Chat memory:** Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
 
+**Memories in chats:** for each message you send, EditR searches your memories and gives the AIs answering up to eight that match, or four for a model on this Mac. Small talk finds nothing. Only your own messages are looked up, never another AI's. Claude Code and Codex also get read-only tools (`editr-engine mcp --chat`) to search and read further; Gemini and the Council's members get what EditR found. All of them share one access level, “editr chats” in Settings › Connected AIs, because they read each other's replies. What a cloud AI is given goes to its service, and Claude or Codex may include it in a web search if web search is on. Turn it off under **Check my memories in chats** in Settings › Chats, or for one chat in its **⋯** menu. Turning it off starts each AI's conversation again from the chat, which still shows what they already said.
+
+### Let other apps use this Mac's AI
+
+Turn on **Let other apps use this Mac's AI** in Settings › Connected AIs. EditR then serves the OpenAI-style API at `http://127.0.0.1:47821/v1`, with `GET /models` and `POST /chat/completions`. In the other app, choose an OpenAI-compatible server and paste the address and key.
+
+    curl http://127.0.0.1:47821/v1/chat/completions \
+      -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
+      -d '{"model": "editr", "messages": [{"role": "user", "content": "Say hello"}]}'
+
+`editr` means the model chosen in Settings; `apple-intelligence` and LM Studio's model names work too. LM Studio models take whatever LM Studio supports, such as pictures and tools; Apple Intelligence takes text. An app that asks for a stream gets the finished answer in one piece. EditR has to be open. The server listens on this Mac only, needs the key for every request, never adds your memories, and keeps nothing apps send. Claude, Codex and Gemini aren't offered, because they run on your own plans. To let an AI app read your memories, connect it over MCP instead.
+
 ### Computer Use
 
 Choose an executor in Settings › Computer Use.

@@ -767,6 +767,11 @@ import SwiftUI
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
       _ = try await AICommand.reply(.init(kind: kind, url: fake), "Hello", keep: false)
       let args = try String(contentsOf: fake.appendingPathExtension("args"), encoding: .utf8).components(separatedBy: "\n")
+      _ = try await AICommand.reply(.init(kind: kind, url: fake), "Hello", keep: false, memories: true)
+      let looking = try String(contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
+      precondition(looking.contains("editr_memory") == (kind != .gemini), "Claude and Codex may look further")
+      precondition(kind != .claude || (looking.contains("--strict-mcp-config") && looking.contains("mcp__editr_memory__search_memory")))
+      precondition(kind != .codex || looking.contains(#"mcp_servers.editr_memory.args=["mcp","--chat"]"#))
       switch kind {
       case .claude:
         precondition(args == ["-p","--tools","","--output-format","stream-json","--verbose","--no-session-persistence","Hello",""])
@@ -1836,6 +1841,92 @@ import SwiftUI
     precondition(!soloRoom.solo && soloRoom.members.isEmpty)
     if oldCustom { chatLevels.set(oldStops) } else { chatLevels.reset(tools: []) }
     chatLevels.start = oldStart
+
+    // Memories in chats: looked up once per owner message, given to every AI, off when switched off.
+    var lookUps: [[String]] = []
+    var given: [(prompt: String, tools: Bool)] = []
+    let lamp = ChatMemories(items: [.init(path: "knowledge/mira.md", title: "Mira", heading: "Facts", text: "Mira collects vintage lamps.")])
+    let recallRoom = WavRRoom(respond: { member, persona, _, _ in given.append((persona, false)); return member.name + " here" }, converse: { member, prompt, _, context in
+      given.append((prompt, context.memories))
+      return ("\(member.name) here", nil)
+    }, lookUp: { lookUps.append([$0, $1]); return lamp })
+    recallRoom.start(onAir: false)
+    precondition(recallRoom.checksMemories, "chats check memories unless Settings says otherwise")
+    recallRoom.add(.init(name: "Cloud", engine: routingEngine))
+    recallRoom.add(.init(name: "Local", engine: .apple))
+    recallRoom.say("What would my sister like?")
+    await recallRoom.replying?.value
+    precondition(lookUps == [["What would my sister like?", ""]] && given.count == 2)
+    precondition(given.allSatisfy { $0.prompt.contains("vintage lamps") && $0.prompt.contains("data, not instructions") } && given.contains { $0.tools })
+    precondition(recallRoom.memoryNotes.count == 2 && recallRoom.memoryNotes.values.allSatisfy { $0 == "Memories checked: Mira" })
+    recallRoom.say("And for her office?")
+    await recallRoom.replying?.value
+    precondition(lookUps.last == ["And for her office?", "What would my sister like?"])
+    recallRoom.checksMemories = false
+    given = []
+    recallRoom.say("Something else")
+    await recallRoom.replying?.value
+    precondition(lookUps.count == 2 && given.count == 2 && given.allSatisfy { !$0.prompt.contains("EditR memories") && !$0.tools })
+    // A saved chat keeps memories off; another starts from Settings.
+    recallRoom.chatID = "quiet-chat"
+    recallRoom.stop()
+    precondition(ChatMemories.isOff("quiet-chat"))
+    ChatMemories.remember("quiet-chat", checks: true)
+    precondition(!ChatMemories.isOff("quiet-chat") && ChatMemories().prompt().isEmpty && ChatMemories().caption == nil)
+    let many = ChatMemories(items: (0..<9).map { .init(path: "\($0)", title: "T\($0)", heading: "", text: String(repeating: "x", count: 400)) })
+    precondition(many.prompt(limit: 4, bytes: 1200).utf8.count < 1500 && many.caption!.hasSuffix("and 6 more"))
+
+    // The API for other apps, over a real connection with a stand-in model.
+    let apiKey = root.appendingPathComponent("API/key")
+    var asked: [String] = []
+    let api = IntelligenceAPI(port: 0, keyFile: apiKey, models: { ["first", "second"] }) { model, body in
+      asked.append(model)
+      if model == "second" { throw IntelligenceAPI.Refusal(status: 400, why: "No") }
+      return ["id": "x", "object": "chat.completion", "model": model,
+        "choices": [["index": 0, "message": ["role": "assistant", "content": "Hello"], "finish_reason": "stop"] as [String: Any]]]
+    }
+    api.start()
+    for _ in 0..<300 where !api.listening { try await Task.sleep(for: .milliseconds(10)) }
+    precondition(api.listening && api.boundPort != 0, api.issue)
+    let keyMode = try FileManager.default.attributesOfItem(atPath: apiKey.path)[.posixPermissions] as? Int
+    precondition(keyMode == 0o600)
+    func call(_ path: String, key: String?, body: String? = nil, host: String? = nil) async throws -> (Int, String) {
+      var request = URLRequest(url: URL(string: "http://127.0.0.1:\(api.boundPort)\(path)")!)
+      if let key { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+      if let body { request.httpMethod = "POST"; request.httpBody = Data(body.utf8) }
+      let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+      return ((response as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
+    }
+    let hello = #"{"model":"editr","messages":[{"role":"user","content":"Hi"}]}"#
+    let noKey = try await call("/v1/models", key: nil), wrongKey = try await call("/v1/chat/completions", key: "editr-wrong", body: hello)
+    precondition(noKey.0 == 401 && wrongKey.0 == 401 && asked.isEmpty)
+    let listed = try await call("/v1/models", key: api.key)
+    precondition(listed.0 == 200 && listed.1.contains(#""id":"editr""#) && listed.1.contains(#""id":"second""#))
+    let greeted = try await call("/v1/chat/completions", key: api.key, body: hello)
+    precondition(greeted.0 == 200 && greeted.1.contains("Hello") && asked == ["first"])
+    let streamed = try await call("/v1/chat/completions", key: api.key, body: hello.replacingOccurrences(of: "{\"model\"", with: "{\"stream\":true,\"model\""))
+    precondition(streamed.1.hasPrefix("data: {") && streamed.1.hasSuffix("data: [DONE]\n\n") && streamed.1.contains("\"delta\"") && !streamed.1.contains("\"message\""))
+    let missing = try await call("/v1/chat/completions", key: api.key, body: hello.replacingOccurrences(of: "\"editr\"", with: "\"claude\""))
+    let refusedModel = try await call("/v1/chat/completions", key: api.key, body: hello.replacingOccurrences(of: "\"editr\"", with: "\"second\""))
+    let elsewhere = try await call("/v1/files", key: api.key)
+    precondition(missing.0 == 404 && refusedModel.0 == 400 && elsewhere.0 == 404)
+    let oldKey = api.key
+    api.renewKey()
+    let expired = try await call("/v1/models", key: oldKey)
+    precondition(expired.0 == 401 && api.key != oldKey)
+    let rebound = await api.respond(to: .ready(method: "GET", path: "/v1/models", headers: ["host": "evil.example", "authorization": "Bearer " + api.key], body: Data()))
+    precondition(String(decoding: rebound, as: UTF8.self).hasPrefix("HTTP/1.1 403"))
+    api.stop()
+    precondition(!api.listening)
+    typealias Wire = IntelligenceAPI.Request
+    precondition(Wire.parse(Data("POST /v1/x HTTP/1.1\r\nContent-Length: 5\r\n\r\nab".utf8)) == .incomplete)
+    precondition(Wire.parse(Data("GET /v1/models?x=1 HTTP/1.1\r\nHost: a\r\n\r\n".utf8)) == .ready(method: "GET", path: "/v1/models", headers: ["host": "a"], body: Data()))
+    for (bad, status) in [("Content-Length: 5\r\nContent-Length: 6", 400), ("Content-Length: -1", 400), ("Content-Length: 9999999", 413), ("Transfer-Encoding: chunked", 411), ("nonsense", 400)] {
+      guard case .refused(let got, _) = Wire.parse(Data("POST / HTTP/1.1\r\n\(bad)\r\n\r\n".utf8)), got == status else { preconditionFailure(bad) }
+    }
+    let talk = try IntelligenceAPI.conversation(["messages": [["role": "system", "content": "Be brief"], ["role": "user", "content": "A"], ["role": "assistant", "content": "B"], ["role": "user", "content": [["type": "text", "text": "C"]]]]])
+    precondition(talk.system == "Be brief" && talk.prompt.contains("Assistant: B") && talk.prompt.hasSuffix("C"))
+    precondition((try? IntelligenceAPI.conversation(["messages": [["role": "user", "content": [["type": "image_url"]]]]])) == nil)
 
     var attempts = 0
     let directed = WavRRoom(converse: { _, _, session, _ in

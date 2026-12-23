@@ -349,6 +349,7 @@ struct LMStudioSeat: MixRSeat {
     // The chat so far, as the council's context: Group replies, invited AIs and earlier answers.
     let context = room.posts.suffix(12).map { "\($0.sender): \($0.message.prefix(1500))" + WavRRoom.fileNote($0) }
       .joined(separator: "\n\n")
+    let earlier = room.posts.last { $0.kind == .owner }?.message ?? ""
     room.councilPost(sender: WavRRoom.ownerName, message: text, owner: true, attachments: files, original: original)
     // Council members run without tools, so shared folders reach them as lists of names.
     let question = text + ChatFiles.forTextModel(files) + ChatFolders.forTextModel(room.folders)
@@ -366,6 +367,10 @@ struct LMStudioSeat: MixRSeat {
         finish()
         return
       }
+      // The council's members run without tools, so they all get the memories EditR finds.
+      let memories = room.checksMemories ? await ChatMemories.find(text, earlier: earlier) : ChatMemories()
+      guard !Task.isCancelled else { return }
+      let context = context + (memories.items.isEmpty || !room.checksMemories ? "" : "\n" + memories.prompt())
       let council = MixRCouncil(
         seats: seats, budget: setup.budget, leadership: setup.leadership,
         onEvent: { event in self.live.append(event) })
@@ -377,7 +382,10 @@ struct LMStudioSeat: MixRSeat {
         outcome = await council.run(question: question, context: context)
       }
       if Task.isCancelled { return }
-      if let id = room.councilPost(sender: "MixR", message: outcome.answer) { outcomes[id] = outcome }
+      if let id = room.councilPost(sender: "MixR", message: outcome.answer) {
+        outcomes[id] = outcome
+        room.noteMemories(memories, on: id)
+      }
       finish()
     }
   }

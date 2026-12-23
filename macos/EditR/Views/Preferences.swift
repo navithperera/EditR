@@ -22,8 +22,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: ["Ask me first", "Apply at once", "File imports with", "Undo history", "Protect note files", "Tidy up older notes"]
     case .search: ["Search by meaning", "Open Atlas in", "Folder lines", "Orbit", "Momentum"]
     case .dreamr: ["Dream Now", "Reorganize on a schedule", "Recent dreams"]
-    case .ais: ["Connect Claude, Codex or Gemini", "What each AI may do", "Permissions for AIs", "Setup codes", "AIs on the web"]
-    case .chats: ["New chats start in", "Solo, Group and Council", "Effort slider", "Web search", "On air", "Clean up and Tune messages", "Snippets", "Plugins", "Code mode", "Folder access", "Jobs and projects", "Workflows"]
+    case .ais: ["Connect Claude, Codex or Gemini", "What each AI may do", "Permissions for AIs", "Setup codes", "AIs on the web", "Other apps", "OpenAI-compatible API", "API key"]
+    case .chats: ["New chats start in", "Solo, Group and Council", "Effort slider", "Check my memories", "Web search", "On air", "Clean up and Tune messages", "Snippets", "Plugins", "Code mode", "Folder access", "Jobs and projects", "Workflows"]
     case .models: ["Gemma", "Holo", "Fast and Medium", "LM Studio", "Download a model", "Load and unload", "Conserve memory"]
     case .usage: ["Plan limits", "Tokens"]
     case .history: ["Saved chats", "Go Live history", "Delete history"]
@@ -460,6 +460,7 @@ private struct AISettings: View {
     Form {
       AIConnectionsSection()
       AccessLevels()
+      IntelligenceAPISection(notice: $notice)
       PermissionSettings(notice: $notice)
       Section {
         LabeledContent {
@@ -519,10 +520,58 @@ private struct AISettings: View {
   }
 }
 
+/// The API other apps on this Mac use to reach its models.
+private struct IntelligenceAPISection: View {
+  @EnvironmentObject var brain: Brain
+  @ObservedObject private var api = IntelligenceAPI.shared
+  @AppStorage(IntelligenceAPI.enabledKey) private var on = false
+  @AppStorage(IntelligenceAPI.defaultModelKey) private var chosen = ""
+  @State private var models: [String] = []
+  @State private var renewing = false
+  @Binding var notice: String
+  var body: some View {
+    Section {
+      Toggle(isOn: Binding(get: { on }, set: { on = $0; if $0 { api.start() } else { api.stop() } })) {
+        titled("Let other apps use this Mac's AI", "Any app that lets you enter an OpenAI-compatible server can use Apple Intelligence and your LM Studio models through EditR, while EditR is open.")
+      }
+      if on {
+        LabeledContent {
+          Button("Copy") { brain.copy(api.address); notice = "Address copied. Paste it where the app asks for a base URL." }
+        } label: { titled("Address", api.address) }
+        LabeledContent {
+          HStack {
+            Button("Copy") { brain.copy(api.key); notice = "Key copied. Paste it where the app asks for an API key." }
+            Button("New Key…") { renewing = true }
+          }.disabled(api.key.isEmpty)
+        } label: { titled("Key", "Anyone with this key and access to this Mac can use its models. Give it only to apps you trust.") }
+        Picker(selection: $chosen) {
+          Text("The first available").tag("")
+          ForEach(models, id: \.self) { Text($0 == IntelligenceAPI.appleModel ? "Apple Intelligence" : $0).tag($0) }
+          if !chosen.isEmpty, !models.contains(chosen) { Text(chosen + " (not available)").tag(chosen) }
+        } label: { titled("Model for “editr”", "Apps can name a model from the list EditR gives them, or use “editr” for this one.") }
+        if let used = api.lastUsed {
+          LabeledContent("Last used") { Text("\(Text(used, style: .relative)) ago") }
+        }
+        if !api.issue.isEmpty { Label(api.issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+      }
+    } header: {
+      Text("Other apps")
+    } footer: {
+      Text("Only apps on this Mac can connect. EditR doesn't add your memories or keep what apps send. Claude, Codex and Gemini aren't offered here, because they run on your own plans.")
+    }
+    .task(id: on) { if on { models = await IntelligenceAPI.available() } }
+    .alert("Make a new key?", isPresented: $renewing) {
+      Button("New Key") { api.renewKey() }
+      Button("Cancel", role: .cancel) {}
+    } message: { Text("Apps using the current key stop working until you give them the new one.") }
+  }
+}
+
 /// How new chats open, and the models on Solo's effort slider.
 private struct ChatsSettings: View {
   @AppStorage("chatsStartOnAir") private var startsOnAir = false
   @AppStorage("aiWebSearchDefault") private var searchesByDefault = true
+  @AppStorage(ChatMemories.key) private var checksMemories = true
   @AppStorage("chatDefaultMode") private var defaultMode = ChatMode.solo.rawValue
   @AppStorage("soloLimitFallback") private var limitFallback = true
   var body: some View {
@@ -533,6 +582,9 @@ private struct ChatsSettings: View {
             selection: ChatMode(rawValue: defaultMode) ?? .solo, title: \.title) { defaultMode = $0.rawValue }
         } label: {
           titled("New chats start in", ChatMode(rawValue: defaultMode)?.summary ?? "")
+        }
+        Toggle(isOn: $checksMemories) {
+          titled("Check my memories in chats", "In Solo, Group and Council, EditR looks for memories that match each message you send and gives them to the AIs answering. Claude and Codex can also look further themselves. What they read goes to that AI's service; models on this Mac keep it here. Turn it off for one chat in its ⋯ menu. Choose what chats may see beside “editr chats” in Settings › Connected AIs.")
         }
         Toggle(isOn: $searchesByDefault) {
           titled("Web search on for new AIs", "Claude Code, Codex and Gemini that EditR runs can search the web and link their sources, unless you turn it off for one of them. Your searches go to that AI's provider.")
