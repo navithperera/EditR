@@ -515,6 +515,7 @@ private struct ComputerUseSettings: View {
   @AppStorage("usrAllowWithoutAsking") private var allowsComputer = false
   @AppStorage("usrAllowCommitting") private var allowsCommitting = false
   @AppStorage(LocalModels.conserveKey) private var conserveMemory = true
+  @AppStorage(SpokenTidying.key) private var tidy = ""
   @AppStorage("usrAutoGrounding") private var autoGrounding = false
   @AppStorage("usrDefaultMode") private var defaultMode = UsRMode.off.rawValue
   /// The executor's mode for new chats, kept while new chats are off.
@@ -683,6 +684,13 @@ private struct ComputerUseSettings: View {
         .disabled(conserveMemory)
         if conserveMemory {
           Text("Off while Settings › Models keeps EditR to one model at a time.").font(.callout).foregroundStyle(.secondary)
+        }
+        Picker(selection: $tidy) {
+          Text("Off").tag(SpokenTidying.off.rawValue)
+          if HandsFree.appleAvailable || tidy == SpokenTidying.apple.rawValue { Text("Apple Intelligence").tag(SpokenTidying.apple.rawValue) }
+          if Gemma.ready || tidy == SpokenTidying.gemma.rawValue { Text("Gemma").tag(SpokenTidying.gemma.rawValue) }
+        } label: {
+          titled("Tidy what I say", "In On-Device, takes out rambling and false starts before Fast or Medium starts. If you changed your mind partway, you see the steps before anything runs. Clear instructions run straight away.")
         }
         Button("Show Computer Use diagnostics") {
           NSWorkspace.shared.activateFileViewerSelecting([UsRDiagnostics.write()])

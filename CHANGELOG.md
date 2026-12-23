@@ -5,6 +5,12 @@
 - **Gemma is the new Fast for Computer Use.** Gemma 4 E2B, tuned by Kamil Pyć's Skyfall, chooses the control a step means from the names on the screen, in about a tenth of a second, on the Neural Engine. EditR runs it itself, without LM Studio. Download it in Settings › Computer Use (3.2 GB); it needs macOS 27.
 - **Holo 3.1 0.8B is now Medium,** and Holo 4B, which took about ten seconds a step, is no longer recommended. If you used Fast, EditR moves you to Gemma when it's already on your Mac and otherwise keeps your Holo. A model of your own in Medium stays there.
 - **Fast can ask Medium** for what it can't find by name, if you allow more than one model in memory at a time.
+- **Fast understands casual wording.** "Uh", "like" and "for me" no longer trip it, and "go to YouTube" opens the site. Gemma rewrites what EditR still can't read as steps, using only what you said, and shows you them before anything runs. It asks for clearer steps when you give it a goal; a driver such as Claude plans those.
+- **"Close YouTube"** closes the tab when that's what your browser is showing, instead of looking for an app called YouTube.
+- **Load Gemma yourself, or leave it on Auto.** Settings › Models has Load and Unload buttons, and a choice of Auto, which loads Gemma when Fast needs it and unloads it after five minutes unused, or Manual.
+- **Gemma loads without writing to the SSD.** macOS unpacked about 963 MB of temporary files on every load. They now go to a RAM disk that is removed once Gemma is ready. The first load after a download, or an update to Gemma's helper or macOS, still writes the compiled model once.
+- **See, delete or remake Gemma's converted copy.** macOS keeps a 1.2 GB copy of the model converted for the Neural Engine. Settings › Models shows whether it's there, with Delete, or Convert when it's missing. macOS also keeps a protected copy of its own, which EditR can't see or delete.
+- **Tidy what I say.** On-Device Computer Use can take rambling and false starts out of a request first, with Apple Intelligence or Gemma. If you changed your mind partway, you see the steps before anything runs. It starts off, in Settings › Computer Use.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1

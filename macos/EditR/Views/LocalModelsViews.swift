@@ -121,6 +121,7 @@ struct GemmaRow: View {
   /// With what it does, for Settings › Computer Use.
   var detailed = true
   @ObservedObject private var gemma = Gemma.shared
+  @AppStorage(Gemma.Loading.key) private var loading = Gemma.Loading.auto.rawValue
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 10) {
@@ -135,7 +136,28 @@ struct GemmaRow: View {
         }
         Spacer()
         if detailed, Gemma.ready { Text(Gemma.name).foregroundStyle(.secondary) }
-        if !detailed, gemma.loaded { Button("Unload") { gemma.unload() } }
+        if Gemma.ready, !gemma.preparing {
+          if gemma.loaded {
+            Button("Unload") { gemma.unload() }
+          } else if gemma.starting {
+            ProgressView().controlSize(.small)
+          } else {
+            Button("Load") { Task { await gemma.loadNow() } }
+          }
+        }
+      }
+      if Gemma.ready {
+        Picker(selection: $loading) {
+          ForEach(Gemma.Loading.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+        } label: {
+          Text("Load Gemma")
+          Text(loading == Gemma.Loading.manual.rawValue
+            ? "Only when you choose Load. It stays until you unload it, or a model in LM Studio needs the room."
+            : "When Fast first needs it, until it has been unused for five minutes.")
+            .editrFont(.caption).foregroundStyle(.secondary)
+        }
+        .onChange(of: loading) { gemma.loadingChanged() }
+        if !detailed { copy }
       }
       GemmaDownloadButton()
       if !gemma.issue.isEmpty {
@@ -143,10 +165,39 @@ struct GemmaRow: View {
       }
     }
   }
+  /// Whether macOS's converted copy is there, with Delete, or Convert when it's missing.
+  private var copy: some View {
+    HStack(spacing: 10) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Converted copy")
+        Group {
+          if gemma.converting {
+            Text("Converting for the Neural Engine, up to half a minute…")
+          } else if let size = gemma.copySize {
+            Text("On this Mac, \(size.formatted(.byteCount(style: .file))). It makes Gemma load in a second or two. Deleting it unloads Gemma.")
+          } else if gemma.copyChecked {
+            Text("Missing. Converting writes about 1.2 GB. Otherwise the next load does it.")
+          } else {
+            Text("Checking…")
+          }
+        }
+        .editrFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer()
+      if gemma.converting {
+        ProgressView().controlSize(.small)
+      } else if gemma.copySize != nil {
+        Button("Delete") { Task { await gemma.deleteCopy() } }.disabled(gemma.starting || gemma.preparing)
+      } else if gemma.copyChecked {
+        Button("Convert") { Task { await gemma.convert() } }.disabled(gemma.starting || gemma.preparing)
+      }
+    }
+    .task { await gemma.checkCopy() }
+  }
   private var status: String {
     if !Gemma.supported { return "Needs macOS 27" }
     if !Gemma.installed { return "Not downloaded" }
-    return (gemma.loaded ? "Loaded" : "Loads when Fast first needs it") + " · " + Gemma.downloadSize + " · Neural Engine"
+    return (gemma.loaded ? "Loaded" : "Not loaded") + " · " + Gemma.downloadSize + " · Neural Engine"
   }
 }
 

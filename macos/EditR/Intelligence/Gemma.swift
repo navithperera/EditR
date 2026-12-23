@@ -150,6 +150,65 @@ import Foundation
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
   }
 
+  // MARK: When it loads
+
+  /// Auto: when a step first needs it, until it has been unused for five minutes. Manual: only
+  /// when the owner loads it, until they unload it.
+  enum Loading: String, CaseIterable {
+    case auto, manual
+    static let key = "gemmaLoading"
+    static var saved: Loading { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .auto }
+    var title: String { self == .auto ? "Auto" : "Manual" }
+  }
+  /// The Load button.
+  func loadNow() async {
+    issue = ""
+    do { try await LocalModels.shared.makingRoom { try await self.load() } } catch { issue = error.localizedDescription }
+  }
+  /// Starts or stops the five minutes after the setting changes.
+  func loadingChanged() { if loaded { rest() } }
+
+  // MARK: The converted copy
+
+  /// The size of macOS's converted copy; nil when it's missing.
+  @Published private(set) var copySize: Int64?
+  /// Whether `copySize` has been read yet.
+  @Published private(set) var copyChecked = false
+  /// The Convert button is working.
+  @Published private(set) var converting = false
+  private var deletingCopy = false
+
+  func checkCopy() async {
+    let helper = Self.helper.lastPathComponent
+    copySize = await Task.detached(priority: .userInitiated) { GemmaCopy.size(for: helper) }.value
+    copyChecked = true
+  }
+  /// Unloads Gemma, which has the copy open, and deletes it.
+  func deleteCopy() async {
+    guard !deletingCopy, !converting, !starting else { return }
+    guard waiting.isEmpty else { issue = "Gemma is busy. Try again when it has finished."; return }
+    deletingCopy = true
+    issue = ""
+    await unloadAndWait()
+    let helper = Self.helper.lastPathComponent
+    do { try await Task.detached(priority: .userInitiated) { try GemmaCopy.delete(for: helper) }.value } catch {
+      issue = "Couldn't delete the converted copy: \(error.localizedDescription)"
+    }
+    deletingCopy = false
+    await checkCopy()
+  }
+  /// Loading is what makes macOS convert the model. Gemma doesn't stay loaded afterwards.
+  func convert() async {
+    guard !converting, !deletingCopy else { return }
+    converting = true
+    defer { converting = false }
+    let wasLoaded = loaded
+    await loadNow()
+    if !wasLoaded, waiting.isEmpty { await unloadAndWait() }
+    await checkCopy()
+    if copySize == nil, issue.isEmpty { issue = "macOS didn't keep a converted copy. Gemma still works, but loads slowly." }
+  }
+
   // MARK: The helper
 
   private struct Request: Encodable, Sendable {
@@ -170,7 +229,7 @@ import Foundation
   private var input: FileHandle?
   private var waiting: [Int: CheckedContinuation<Reply, any Error>] = [:]
   private var lastID = 0
-  private var starting = false
+  @Published private(set) var starting = false
   private var idle: Task<Void, Never>?
   private let writing = DispatchQueue(label: "com.editr.gemma.write")
   /// Unused this long, the helper quits and its memory (about 1.1 GB) goes back to the Mac.
@@ -188,6 +247,7 @@ import Foundation
   /// Starts the helper unless it's running. Call inside `LocalModels.makingRoom`. A step that is
   /// stopped stops waiting, but the load finishes, so the next step doesn't start it over.
   func load() async throws {
+    while deletingCopy { try await Task.sleep(for: .milliseconds(20)) }
     if !loaded, !starting {
       starting = true
       Task {
@@ -211,6 +271,25 @@ import Foundation
     guard LocalModels.headroom() >= Self.memoryBytes + 2 << 30 else {
       throw EngineFailure(message: "Too little free memory to load Gemma. Close unused apps first.")
     }
+    // The files macOS unpacks while loading stay in memory, off the SSD.
+    guard let folder = GemmaScratch.folder else { throw EngineFailure(message: "macOS gave Gemma no temporary folder.") }
+    let scratch = try await Task.detached(priority: .userInitiated) { try GemmaScratch.attach(at: folder) }.value
+    do { try await launch(runtime) } catch {
+      await Task.detached { GemmaScratch.detach(scratch, from: folder) }.value
+      throw error
+    }
+    await Task.detached(priority: .userInitiated) { GemmaScratch.detach(scratch, from: folder) }.value
+    guard process != nil else { throw EngineFailure(message: "Gemma stopped.") }
+    guard LocalModels.headroom() >= 1 << 30 else {
+      unload()
+      throw EngineFailure(message: "Memory ran low, so EditR unloaded Gemma. Close unused apps first.")
+    }
+    loaded = true
+    rest()
+    Task { await checkCopy() }
+  }
+
+  private func launch(_ runtime: URL) async throws {
     let process = Process()
     let (stdin, stdout) = (Pipe(), Pipe())
     process.executableURL = Self.helper
@@ -243,12 +322,6 @@ import Foundation
       stop(process, error)
       throw EngineFailure(message: error)
     }
-    guard LocalModels.headroom() >= 1 << 30 else {
-      unload()
-      throw EngineFailure(message: "Memory ran low, so EditR unloaded Gemma. Close unused apps first.")
-    }
-    loaded = true
-    rest()
   }
 
   /// Quits the helper, which gives its memory back at once.
@@ -282,6 +355,7 @@ import Foundation
 
   private func rest() {
     idle?.cancel()
+    guard Loading.saved == .auto else { return }
     idle = Task { [weak self] in
       try? await Task.sleep(for: .seconds(Self.idleSeconds))
       if !Task.isCancelled { self?.unload() }
@@ -319,6 +393,9 @@ import Foundation
     }
   }
   private func answer(_ request: Request, within seconds: Double) async throws -> Reply {
+    if Loading.saved == .manual, !loaded, !starting {
+      throw EngineFailure(message: "Gemma isn't loaded. Load it in Settings › Models, or set Load Gemma to Auto.")
+    }
     try await load()
     idle?.cancel()
     defer { if loaded { rest() } }
@@ -383,6 +460,18 @@ import Foundation
     try await LocalModels.shared.makingRoom {
       try await self.answer(Request(op: "ask", text: Self.clean(question, limit: 2_000), image: picture.base64EncodedString()), within: 60).text ?? ""
     }
+  }
+
+  func tidy(_ question: String) async throws -> String {
+    try await LocalModels.shared.makingRoom { try await self.answer(Request(op: "ask", text: question), within: 20).text ?? "" }
+  }
+
+  /// The owner's loosely worded request as steps, or nil when Gemma can't, or adds something.
+  func rewrite(_ task: String) async throws -> [UsRDriver.Step]? {
+    let reply = try await LocalModels.shared.makingRoom {
+      try await self.answer(Request(op: "ask", text: UsRDriver.rewritePrompt(Self.clean(task, limit: 400))), within: 20).text ?? ""
+    }
+    return UsRDriver.rewritten(reply, of: task)
   }
 
   /// The step as Gemma is asked it: what to find, with no "click". On 110 made-up targets (23

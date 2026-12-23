@@ -553,9 +553,7 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     let usr = UsRSession.shared
     // An approval is waiting: "allow" or "deny" answers it, hands-free.
     if let pending = usr.pending {
-      let forChat: Bool
-      if case .confirm = pending.kind { forChat = false } else { forChat = true }
-      if let answer = Self.approvalAnswer(said, canAllowForChat: forChat) {
+      if let answer = Self.approvalAnswer(said, canAllowForChat: !pending.once) {
         usr.respond(answer)
         return
       }

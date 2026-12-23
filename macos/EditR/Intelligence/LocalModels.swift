@@ -319,6 +319,7 @@ import Foundation
   func ensureLoaded(_ key: String) async {
     guard !Self.conserving else { return }
     if key == Gemma.key {
+      guard Gemma.Loading.saved == .auto else { return }
       try? await Gemma.shared.load()
       return
     }

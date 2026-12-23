@@ -19,7 +19,7 @@ struct Problem: Error { let message: String }
 
 struct Request: Decodable {
   let id: Int
-  /// "pick" chooses from `lines`; "ask" answers `text` about `image`.
+  /// "pick" chooses from `lines`; "ask" answers `text`, about `image` if there is one.
   let op: String
   var lines: [String]?
   var text: String?
@@ -226,7 +226,7 @@ final class Conversation {
     }
   }
 
-  static func ask(_ runtime: Runtime, text: String, image: String, tokens: Int32) throws -> String {
+  static func ask(_ runtime: Runtime, text: String, image: String?, tokens: Int32) throws -> String {
     typealias SetFlag = @convention(c) (Runtime.Handle, Bool) -> Int32
     typealias SetNumber = @convention(c) (Runtime.Handle, Int32) -> Int32
     typealias SetHandle = @convention(c) (Runtime.Handle, Runtime.Handle) -> Int32
@@ -249,8 +249,8 @@ final class Conversation {
     let options = try runtime.make("conversation_optional_args_create")
     defer { runtime.delete("conversation_optional_args_delete", options) }
     try runtime.check(runtime.symbol("conversation_optional_args_set_max_output_tokens", as: SetNumber.self)(options, tokens), "conversation")
-    let message = try JSONSerialization.data(
-      withJSONObject: ["role": "user", "content": [["type": "image", "blob": image], ["type": "text", "text": text]]], options: [.sortedKeys])
+    let picture = image.map { [["type": "image", "blob": $0]] } ?? []
+    let message = try JSONSerialization.data(withJSONObject: ["role": "user", "content": picture + [["type": "text", "text": text]]], options: [.sortedKeys])
     let stream = Stream(runtime)
     // Released only once the conversation is gone: the runtime may call back after sending returns.
     let box = Unmanaged.passRetained(stream)
@@ -335,6 +335,10 @@ extension String {
     return String(cString: path)
   }
 }
+/// Temporary files go in a folder of the helper's own, where EditR has put a RAM disk while the
+/// model loads (GemmaScratch.swift). Without it they'd go to the SSD, so it doesn't run at all.
+typealias NameFolder = @convention(c) (UnsafePointer<CChar>) -> Bool
+let ownFolder = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_set_user_dir_suffix").map { unsafeBitCast($0, to: NameFolder.self)("editr-gemma") } ?? false
 /// Where macOS keeps compiled GPU programs for this user.
 let cacheFolder: String = {
   var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
@@ -360,6 +364,7 @@ do {
   guard ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 0, patchVersion: 0)) else {
     throw Problem(message: "Gemma needs macOS 27.")
   }
+  guard ownFolder else { throw Problem(message: "This version of macOS gave Gemma no temporary folder of its own.") }
   try FileManager.default.createDirectory(atPath: arguments[3], withIntermediateDirectories: true)
   let cache = arguments[3].realPath
   try shutIn(cache: cache)
@@ -378,7 +383,7 @@ while let line = readLine() {
         let (pick, p) = try picker.pick(request.text ?? "", from: request.lines ?? [])
         answer(Reply(id: request.id, pick: pick, p: p))
       case "ask":
-        answer(Reply(id: request.id, text: try Conversation.ask(picker.runtime, text: request.text ?? "", image: request.image ?? "", tokens: 300)))
+        answer(Reply(id: request.id, text: try Conversation.ask(picker.runtime, text: request.text ?? "", image: request.image, tokens: 300)))
       default:
         throw Problem(message: "Unknown request.")
       }

@@ -479,7 +479,7 @@ enum UsRDriver {
   /// or numbered lines. Lines that aren't actions ("Done when: …", "Goal: …") are left out.
   static func steps(in task: String) -> [Step] {
     var result: [Step] = []
-    for line in lines(task) where !line.contains(notActions) {
+    for line in lines(task).map(plain) where !line.isEmpty && !line.contains(notActions) {
       // Split only outside paired quotes. Keep contractions and literal punctuation.
       var quote: Character?
       var part = ""
@@ -526,9 +526,10 @@ enum UsRDriver {
   /// One step: typing into a named field clicks it first.
   static func step(_ raw: String) -> [Step] {
     // "Can you scroll down please?" is "scroll down": politeness and a final ? or ! say nothing.
-    var said = raw.replacing(/^(?:please|(?:can|could|would)\s+you(?:\s+please)?|now|and)\s+/.ignoresCase(), with: "")
+    var said = raw.replacing(/^(?:(?:please|(?:can|could|would)\s+you|i\s+(?:want|need)\s+you\s+to|i['’]d\s+like\s+you\s+to|go\s+ahead\s+and|just|now|and)\s+)+/.ignoresCase(), with: "")
       .replacing(/(?:\s*,?\s+please)?\s*[?!]+$/.ignoresCase(), with: "")
       .trimmingCharacters(in: .whitespaces)
+    if said.contains(/^(?:open|launch|go|visit|switch|scroll|close|quit)\b/.ignoresCase()) { said = said.replacing(/\s+for\s+me\.?$/, with: "") }
     if said.isEmpty { said = raw }
     let lower = said.lowercased()
     func after(_ prefixes: [String]) -> String? {

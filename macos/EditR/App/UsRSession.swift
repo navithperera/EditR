@@ -337,6 +337,8 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       case app(UsRGuard.Target, UsRGuard.Level)
       /// One action that may send something or be hard to undo.
       case confirm(String)
+      /// Gemma's reading of a loosely worded request, before any of it runs.
+      case steps(String)
     }
     let id = UUID()
     let kind: Kind
@@ -347,6 +349,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       case .screen: "Let AIs see your screen?"
       case .app(let target, let level): "Let AIs \(level == .full ? "use" : "click in") \(target.appName)?"
       case .confirm: "Allow this action?"
+      case .steps: "Is this what you mean?"
       }
     }
     var message: String {
@@ -356,6 +359,15 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       case .app(_, let level):
         level == .full ? "It could click, type and press keys in it." : "It could click and scroll in it, but not type."
       case .confirm(let what): what
+      case .steps(let request): "You said: “\(request)”. Nothing has run yet."
+      }
+    }
+    var isSteps: Bool { if case .steps = kind { true } else { false } }
+    /// Whether the answer is only yes or no, with nothing to allow for the whole chat.
+    var once: Bool {
+      switch kind {
+      case .confirm, .steps: true
+      case .screen, .app: false
       }
     }
   }
@@ -1374,10 +1386,48 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// against the control there; if that is named something else, Holo looks again at a closer,
   /// full-size crop. The planner, or the owner, decides the steps.
   private func quick(_ task: String, model: String, approvedStep: UsRDriver.Step? = nil) async throws -> String {
+    let said = task
+    var task = task
+    var checkFirst = false
+    let tidier = SpokenTidying.saved
+    // Rambling comes out first, when the owner has asked for that. A driver's hand-off never needs it.
+    if approvedStep == nil, ports.isEmpty, tidier != .off, SpokenTidying.needed(said) {
+      acting = "Tidying what you said"
+      let corrects = SpokenTidying.corrects(said)
+      var tidied: String?
+      var problem = ""
+      do { tidied = try await tidier.tidy(said) } catch { problem = " " + error.localizedDescription }
+      try checkStopped()
+      try Task.checkCancellation()
+      if let tidied {
+        task = tidied
+        checkFirst = corrects
+      } else if corrects {
+        return "Blocked. You seemed to change your mind, and EditR couldn't tell what to keep. Say it again in one go.\(problem)"
+      }
+    }
     var steps = ArraySlice(approvedStep.map { [$0] } ?? UsRDriver.steps(in: task))
     guard !steps.isEmpty else { return "Blocked. Say a step, such as Click the Send button." }
     if let bad = steps.first(where: { $0.kind == .unsupported }) {
-      return "Blocked. Please rephrase this step: \(bad.target ?? "")"
+      // Only the owner's own words: a planner is told to rephrase, which it does better.
+      guard model == Gemma.key, ports.isEmpty, UsRDriver.canRewrite(task) else {
+        return "Blocked. Please rephrase this step: \(bad.target ?? "")"
+      }
+      acting = "Working out the steps"
+      let read = try await Gemma.shared.rewrite(task)
+      try checkStopped()
+      guard let read else {
+        return "Blocked. Fast couldn't turn that into steps. Say each step, such as “Open Firefox, then click Sign In”, or choose a driver such as Claude to plan it."
+      }
+      steps = ArraySlice(read)
+      checkFirst = true
+    }
+    if checkFirst {
+      let list = steps.enumerated().map { "\($0.offset + 1). \(UsRDriver.describe($0.element))" }.joined(separator: "\n")
+      guard await ask(.init(kind: .steps(String(said.prefix(200))), step: list, picture: nil)) != .deny else {
+        return "Stopped. You said no to these steps, and nothing was done."
+      }
+      try checkStopped()
     }
     var budget = UsRExecution()
     var done: [String] = []
@@ -1436,14 +1486,21 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           done.append("Found “\(label)”.")
           continue
         case .quit:
+          // "Close YouTube" is the tab in front when that's what it shows and no such app is open.
+          if approvedStep == nil, let site = step.target, let pid = worksInBackground ? lane.workApp : frontApp(),
+            !NSWorkspace.shared.runningApplications.contains(where: { $0.activationPolicy == .regular && UsRTree.normalized($0.localizedName ?? "") == UsRTree.normalized(site) }),
+            let app = NSRunningApplication(processIdentifier: pid), let bundle = app.bundleIdentifier, Self.browsers.contains(bundle),
+            UsRDriver.isShowing(site, title: UsRScreen.windowTitle(in: pid), browser: app.localizedName ?? "") {
+            steps.insert(.init(kind: .keys, keys: ["cmd", "w"]), at: steps.startIndex)
+            continue
+          }
           done.append(try await quitApp(step.target ?? ""))
           continue
         case .search:
           // Only a browser's address bar searches; elsewhere ⌘L means something else.
           let pid = worksInBackground ? lane.workApp : frontApp()
           let app = pid.flatMap(NSRunningApplication.init(processIdentifier:))
-          let browsers = Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).compactMap { Bundle(url: $0)?.bundleIdentifier })
-          guard let bundle = app?.bundleIdentifier, browsers.contains(bundle), !(step.text ?? "").isEmpty else {
+          guard let bundle = app?.bundleIdentifier, Self.browsers.contains(bundle), !(step.text ?? "").isEmpty else {
             return ended("Blocked. Searching needs a browser in front. Say “Open Firefox” first.")
           }
           steps.insert(contentsOf: [
@@ -1463,6 +1520,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
             continue
           }
           if approvedStep != nil { return ended("Blocked. App not found.") }
+          if let site = step.target.flatMap({ UsRDriver.sites[UsRTree.normalized($0)] }) {
+            steps.insert(.init(kind: .visit, text: site), at: steps.startIndex)
+            continue
+          }
           fallthrough
         case .click, .doubleClick, .rightClick, .scroll:
           let shot = try await look()
@@ -1580,6 +1641,11 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       return ended(ports.isEmpty ? "Unverified. Please check: \(check)" : "Unverified. Check with usr_look: \(check)")
     }
     return ended(verified ? "Completed." : "Unverified. Steps issued. Check the result before continuing.")
+  }
+
+  /// The apps that open web pages.
+  private static var browsers: Set<String> {
+    Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).compactMap { Bundle(url: $0)?.bundleIdentifier })
   }
 
   /// Where a step's target is on the screen, with a note for the report, or why it wasn't found.

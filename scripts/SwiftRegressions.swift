@@ -2001,6 +2001,73 @@ extension SwiftRegressions {
     precondition(UsRDriver.steps(in: "Open Safari. Go to apple.com/mac, then scroll up") == [
       Step(kind: .open, target: "Safari"), Step(kind: .visit, text: "https://apple.com/mac"), Step(kind: .scroll, up: true),
     ])
+    // Casual wording. Fillers go; names, quotes and typed text stay as they were said.
+    let casual = [Step(kind: .click, target: "click firefox"), Step(kind: .scroll), Step(kind: .click, target: "click on youtube"), Step(kind: .quit, target: "youtube")]
+    precondition(UsRDriver.steps(in: "click firefox, scroll down, click on youtube, or like then close youtube") == casual)
+    precondition(UsRDriver.steps(in: "Okay, uh, click firefox, um, scroll down, then like click on youtube and then, like, close youtube") == casual)
+    precondition(UsRDriver.steps(in: "can you open Firefox and go to YouTube for me?") == [Step(kind: .open, target: "Firefox"), Step(kind: .open, target: "YouTube")])
+    precondition(UsRDriver.steps(in: "I want you to just open Notes") == [Step(kind: .open, target: "Notes")])
+    precondition(UsRDriver.steps(in: "Click Like, then click Share") == [Step(kind: .click, target: "Click Like"), Step(kind: .click, target: "click Share")])
+    precondition(UsRDriver.steps(in: "click like then scroll down").first == Step(kind: .click, target: "click like"))
+    precondition(UsRDriver.steps(in: "Type uh, like, so what") == [Step(kind: .type, text: "uh, like, so what")])
+    precondition(UsRDriver.steps(in: "Click “Um, like, yes”") == [Step(kind: .click, target: "Click “Um, like, yes”")])
+    precondition(UsRDriver.steps(in: "Right click the file").first?.kind == .rightClick && UsRDriver.steps(in: "Search for a gift for me") == [Step(kind: .search, text: "a gift for me")])
+    precondition(UsRDriver.isShowing("youtube", title: "(3) Lofi mix - YouTube", browser: "Safari"))
+    precondition(UsRDriver.isShowing("YouTube", title: "Lofi mix - YouTube — Mozilla Firefox", browser: "Firefox"))
+    precondition(UsRDriver.isShowing("YouTube", title: "YouTube", browser: "Firefox"))
+    precondition(!UsRDriver.isShowing("youtube", title: "youtube - Google Search", browser: "Firefox") && !UsRDriver.isShowing("YouTube", title: "", browser: "Firefox"))
+    // Gemma's rewrite counts only when all of it was in the request.
+    let loose = "get rid of this tab and then look up the weather in Colombo"
+    precondition(UsRDriver.rewritten("Close the tab\nSearch for the weather in Colombo", of: loose) == [Step(kind: .keys, keys: ["cmd", "w"]), Step(kind: .search, text: "the weather in Colombo")])
+    for invented in ["unclear", "", "Close the tab\nPress Enter", "Search for the weather in Kandy", "Close Firefox", "Close the tab\nClick Reply", "Type \"the weather\"", "Open bank.com"] {
+      precondition(UsRDriver.rewritten(invented, of: loose) == nil, invented)
+    }
+    precondition(UsRDriver.rewritten("Search for lofi\nScroll down", of: "look up lofi and go further down") == [Step(kind: .search, text: "lofi"), Step(kind: .scroll)])
+    precondition(UsRDriver.rewritten("Scroll down", of: "scroll up a page") == nil)
+    precondition(UsRDriver.rewritten("Click Delete", of: "get rid of this email") == nil)
+    precondition(UsRDriver.canRewrite(loose) && !UsRDriver.canRewrite("write the email but don't send it") && !UsRDriver.canRewrite("tidy up without closing Notes"))
+    // Tidying: only for rambling, and never with something added or a limit lost.
+    precondition(!SpokenTidying.needed("Open Firefox, then click No") && !SpokenTidying.needed("Open Notes, wait 2 seconds and scroll down") && !SpokenTidying.needed("Scroll down, wait for Downloads"))
+    for rambling in ["open Safari, no, Firefox", "open Safari no actually Firefox", "scroll down, wait, up", "click Save, never mind, click Cancel", "type hello I mean hi"] {
+      precondition(SpokenTidying.corrects(rambling) && SpokenTidying.needed(rambling), rambling)
+    }
+    precondition(SpokenTidying.accepted("Turn off the Wi-Fi.", for: "turn on, no turn off the wifi thing") == "Turn off the Wi-Fi.")
+    precondition(SpokenTidying.accepted("Click Cancel", for: "click Save, never mind, click Cancel") == "Click Cancel")
+    for (reply, said) in [("Reply and send it", "reply but don't send it"), ("Open Chrome", "open Safari, no, Firefox"), ("", "open Notes"), ("Open Notes\nDelete it", "open Notes, delete it")] {
+      precondition(SpokenTidying.accepted(reply, for: said) == nil, reply)
+    }
+    precondition(Gemma.Loading.saved == .auto && Gemma.Loading.auto.title == "Auto" && SpokenTidying.saved == .off)
+    // Gemma's converted copy: only a whole one for this macOS counts, and only its own is deleted.
+    let copies = FileManager.default.temporaryDirectory.appending(path: "editr-copies-" + UUID().uuidString)
+    func copy(_ path: String, _ bytes: Int) throws {
+      let file = copies.appending(path: path)
+      try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(count: bytes).write(to: file)
+    }
+    precondition(!GemmaCopy.build.isEmpty && GemmaCopy.size(for: "editr-gemma", in: copies, build: "27A1", whole: 10) == nil)
+    try copy("26Z9/editr-gemma/a/resources.bin", 50)
+    try copy("27A1/editr-gemma/a/resources.bin", 6)
+    precondition(GemmaCopy.size(for: "editr-gemma", in: copies, build: "27A1", whole: 10) == nil, "Cut short, and another macOS's copy doesn't count")
+    try copy("27A1/editr-gemma/a/b/model", 6)
+    try copy("27A1/another-app/a/resources.bin", 50)
+    try copy("sync/editr-gemma/lock", 1)
+    precondition(GemmaCopy.size(for: "editr-gemma", in: copies, build: "27A1", whole: 10) == 12)
+    for unsafe in ["", ".", "..", "../27A1"] { try GemmaCopy.delete(for: unsafe, in: copies) }
+    try GemmaCopy.delete(for: "editr-gemma", in: copies)
+    let left = ["26Z9/editr-gemma", "27A1/editr-gemma", "27A1/another-app/a/resources.bin", "sync/editr-gemma/lock"].map { FileManager.default.fileExists(atPath: copies.appending(path: $0).path) }
+    precondition(left == [false, false, true, true])
+    try? FileManager.default.removeItem(at: copies)
+    // Gemma's RAM disk is there while it loads and gone afterwards, even after a crash.
+    let scratch = FileManager.default.temporaryDirectory.appending(path: "editr-scratch-" + UUID().uuidString)
+    let firstDisk = try GemmaScratch.attach(at: scratch)
+    precondition(GemmaScratch.device(at: scratch) == firstDisk)
+    try Data("x".utf8).write(to: scratch.appending(path: "left behind"))
+    let secondDisk = try GemmaScratch.attach(at: scratch)
+    precondition(GemmaScratch.device(at: scratch) == secondDisk && !FileManager.default.fileExists(atPath: scratch.appending(path: "left behind").path))
+    GemmaScratch.detach(secondDisk, from: scratch)
+    precondition(GemmaScratch.device(at: scratch) == nil)
+    try? FileManager.default.removeItem(at: scratch)
+    precondition(UsRSession.Approval(kind: .steps("x"), step: "1. Scroll down", picture: nil).once)
     precondition(UsRDriver.steps(in: "Scroll") == [Step(kind: .scroll)])
     precondition(UsRDriver.steps(in: "scroll.") == [Step(kind: .scroll)])
     precondition(UsRDriver.steps(in: "Can you scroll up a bit please?") == [Step(kind: .scroll, up: true)])
@@ -2164,6 +2231,49 @@ extension SwiftRegressions {
       if got == item.want { right += 1 } else if got == nil { stopped += 1 } else { wrong += 1 }
       if got != item.want { print("\(item.name): “\(item.request)” gave \(got ?? "nothing"), not \(item.want ?? "nothing")") }
     }
+    // Loose wording: each is the rewrite wanted, or nil where it should ask for clearer steps.
+    let loose: [(String, String?)] = [
+      ("could we get Firefox up and have a look on YouTube", "Open Firefox|Open YouTube"),
+      ("get rid of this tab and then look up the weather in Colombo", "Close the tab or window (⌘W)|Search for “the weather in Colombo”"),
+      ("pull up Notes for me", "Open Notes"), ("bring up Safari then head over to reddit", "Open Safari|Open reddit"),
+      ("move down the page a bit and hit up the Sign In button", "Scroll down|Click Sign In"),
+      ("fire up Firefox, move down a little, then give YouTube a click", "Open Firefox|Scroll down|Click YouTube"),
+      ("look up lofi music and then go further down", "Search for “lofi music”|Scroll down"),
+      ("take me back a page then reload it", "Go back|Refresh the page"), ("I'm done with Notes, shut it", "Close Notes"),
+      ("I want to reply to the latest email", nil), ("sort out my downloads", nil), ("make this look nicer", nil), ("get rid of this email", nil),
+      ("buy me a new keyboard", nil), ("start Mail then give Compose a press", "Open Mail|Click Compose"), ("I'm finished with this page, shut the tab", "Close the tab or window (⌘W)"),
+      ("bung on Safari and look for cheap flights", "Open Safari|Search for “cheap flights”"), ("give the Settings button a tap then nip back up the page", "Click Settings|Scroll up"),
+      ("load this page again", "Refresh the page"), ("help me plan my week", nil), ("send Sam the photos from yesterday", nil), ("delete everything in the bin", nil), ("uh, open Firefox and then, like, play some lofi music on YouTube", nil),
+    ]
+    var rewrites = (right: 0, wrong: 0, refused: 0)
+    var rewriteTimes: [Duration] = []
+    for (request, want) in loose {
+      var read: [UsRDriver.Step]?
+      rewriteTimes.append(try await clock.measure { read = try await Gemma.shared.rewrite(request) })
+      let got = read?.map(UsRDriver.describe).joined(separator: "|")
+      if got?.lowercased() == want?.lowercased() { rewrites.right += 1 } else if got == nil { rewrites.refused += 1 } else { rewrites.wrong += 1 }
+      print("“\(request)” → \(got ?? "refused")")
+    }
+    print("Rewrites: \(rewrites.right) of \(loose.count) as wanted, \(rewrites.wrong) different, \(rewrites.refused) refused; median \(rewriteTimes.sorted()[loose.count / 2])")
+    // Rambling the instructions don't mention, on both models: read these by eye.
+    for said in ["so uh open Safari, no actually Firefox, and then go to like YouTube", "click on the, the settings button, and um turn on, no turn off the wifi thing",
+      "reply to the last email and say I'll be there at 5, no 6, but don't send it yet", "close this tab and, never mind, just refresh it", "open the calendar, wait no, the clock, and click on Timer",
+      "scroll down, actually scroll to the top", "type see you Monday I mean Tuesday", "go to github and, uh, search for swift, sorry, for rust"] {
+      print("“\(said)”")
+      for tidier in [SpokenTidying.apple, .gemma] {
+        let took = ContinuousClock.now
+        let text = try? await tidier.tidy(said)
+        print("  \(tidier.rawValue): \(text ?? "refused") (\(ContinuousClock.now - took))")
+      }
+    }
+    if let folder = GemmaScratch.folder { precondition(GemmaScratch.device(at: folder) == nil, "The RAM disk goes once Gemma is ready") }
+    UserDefaults.standard.set("manual", forKey: Gemma.Loading.key)
+    await Gemma.shared.unloadAndWait()
+    let unasked = try? await Gemma.shared.pick("the search box", from: mail)
+    precondition(unasked == nil && !Gemma.shared.loaded, "Manual never loads it by itself")
+    await Gemma.shared.loadNow()
+    precondition(Gemma.shared.loaded && Gemma.shared.issue.isEmpty)
+    UserDefaults.standard.removeObject(forKey: Gemma.Loading.key)
     // Stopping a step leaves it ready for the next one.
     let cancelled = Task { try await Gemma.shared.pick("Drafts", from: mail) }
     cancelled.cancel()

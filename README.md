@@ -146,7 +146,11 @@ Choose an executor in Settings › Computer Use.
 - **Fast** is Gemma 4 E2B, tuned by [Skyfall](https://github.com/PycKamil/skyfall) to choose a control from a list. EditR runs it itself on the Neural Engine, in about a tenth of a second for most steps. It needs macOS 27 and a 3.2 GB download from Settings, plus about 1.3 GB that macOS adds when it prepares the model. It reads the names of controls, so it can't find one that has no name, and it stops rather than guess.
 - **Medium** is Holo 3.1 0.8B in LM Studio. It looks at the screen, so it also finds controls with no name, in about half a second. On macOS 26, use Medium.
 
-Both first look for the exact name through macOS Accessibility and local text recognition. The files for Gemma go in `~/.litert-lm`, which Skyfall also uses, so one copy serves both apps. Gemma quits after five minutes unused.
+Fast takes casual wording too. EditR drops fillers such as "uh" itself. When it still can't read a request, Gemma rewrites it as steps and the card at the top of the screen shows them; nothing runs until you choose Run. A step that isn't in your own words is refused, and so is a request with a condition such as "don't", "unless" or "before". For a goal such as "reply to the latest email", choose a driver.
+
+**Tidy what I say**, off by default, has Apple Intelligence or Gemma take rambling out of an On-Device request first. Apple Intelligence did better in our small tests. If you corrected yourself, the card shows the steps first.
+
+Both first look for the exact name through macOS Accessibility and local text recognition. The files for Gemma go in `~/.litert-lm`, which Skyfall also uses, so one copy serves both apps. On Auto, Gemma loads when it is first needed and quits after five minutes unused; on Manual, only you load and unload it. The temporary files macOS unpacks at each load, about 963 MB, go to a RAM disk that is removed once Gemma is ready. Settings › Models also shows whether macOS's converted copy of the model (about 1.2 GB) is there, and can delete it or make it again.
 
 **Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and runs one request at a time. EditR unloads Gemma before it uses an LM Studio model, and Gemma won't load while LM Studio has a model loaded. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
 

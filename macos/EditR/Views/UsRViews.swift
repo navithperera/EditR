@@ -450,7 +450,7 @@ private struct UsRBannerView: View {
 
   @ViewBuilder private func approval(_ pending: UsRSession.Approval) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(pending.step).editrFont(.callout).lineLimit(3)
+      Text(pending.step).editrFont(.callout).lineLimit(pending.isSteps ? nil : 3)
       Text(pending.message).editrFont(.caption).foregroundStyle(.secondary).lineLimit(3)
       if let data = pending.picture, let image = NSImage(data: data) {
         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 150)
@@ -459,8 +459,8 @@ private struct UsRBannerView: View {
       HStack {
         Button("Deny", role: .cancel) { session.respond(.deny) }
         Spacer()
-        if case .confirm = pending.kind {
-          Button("Allow") { session.respond(.once) }.buttonStyle(.borderedProminent)
+        if pending.once {
+          Button(pending.isSteps ? "Run" : "Allow") { session.respond(.once) }.buttonStyle(.borderedProminent)
         } else {
           Button("Allow Once") { session.respond(.once) }
           Button("Allow in This Chat") { session.respond(.chat) }.buttonStyle(.borderedProminent)
@@ -473,7 +473,7 @@ private struct UsRBannerView: View {
   private var instructions: String {
     if let pending = session.pending {
       guard voice.on else { return "Choose below. Computer Use waits for your answer." }
-      if case .confirm = pending.kind { return "Say “allow” or “deny”, or click." }
+      if pending.once { return "Say “allow” or “deny”, or click." }
       return "Say “allow”, “always” for this chat, or “deny”, or click."
     }
     if working {
