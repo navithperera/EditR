@@ -60,7 +60,7 @@ pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>>
     let limit = if name.starts_with("com.editr.usr.") && payload["tool"] == "chat_edit" {
         599_999
     } else {
-        16_384
+        editr_channel::max_request(name)
     };
     ensure!(bytes.len() <= limit, "Message too large");
     // The borrowed byte buffers live throughout these synchronous calls. CFDataCreate copies its input.
@@ -171,7 +171,7 @@ pub fn send_open(name: &str, payload: Value, wait: f64) -> Result<Option<Value>>
     use editr_channel::Error;
     let bytes = serde_json::to_vec(&payload)?;
     ensure!(
-        bytes.len() <= editr_channel::MAX_REQUEST,
+        bytes.len() <= editr_channel::max_request(name),
         "Message too large"
     );
     let wait = std::time::Duration::from_secs_f64(wait.max(0.0));

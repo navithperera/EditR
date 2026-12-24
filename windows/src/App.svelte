@@ -9,8 +9,10 @@
   import { chats } from "./lib/chats.svelte";
   import { local } from "./lib/local.svelte";
   import { permissions } from "./lib/permissions.svelte";
+  import { asks } from "./lib/asks.svelte";
   import { dreamer, followMemoryAI, reorganizer } from "./lib/memoryAI.svelte";
   import PermissionCards from "./components/permissions/PermissionCards.svelte";
+  import AskCards from "./components/asks/AskCards.svelte";
   import { count } from "./lib/format";
   import type { IconName } from "./lib/icons";
   import { look } from "./lib/look.svelte";
@@ -178,6 +180,7 @@
       await brain.start();
       await chats.follow();
       await permissions.follow();
+      await asks.follow();
       await followMemoryAI();
       await local.start();
       started = true;
@@ -285,7 +288,7 @@
     {/snippet}
   </TitleBar>
 
-  <div class="requests"><PermissionCards /></div>
+  <div class="requests"><PermissionCards /><AskCards /></div>
 
   {#if brain.settingsOpen}
     <Settings />

@@ -40,11 +40,14 @@ def run(binary, directory):
                  clientInfo=dict(name="EditR verification", version="1")), 1)
             send("notifications/initialized", {})
             names = {t["name"] for t in send("tools/list", {}, 2)["tools"]}
-            assert len(names) == 16 and {"wavr_start_chat","wavr_read","wavr_post","wavr_listen","wavr_file"} <= names
+            assert len(names) == 18 and {"wavr_start_chat","wavr_read","wavr_post","wavr_listen","wavr_file","ask_models","ask_ai"} <= names
             blocked = send("tools/call", dict(name="wavr_start_chat", arguments={"room":"invalid","sender":"test","title":"Test","request_id":"bad"}), 61)
             assert blocked["isError"]
             unavailable = send("tools/call", dict(name="wavr_read", arguments={"room": "invalid"}), 6)
             assert unavailable.get("isError")
+            question = {"message": "Hello", "sender": "Smoke test", "request_id": "bad"}
+            refused = send("tools/call", dict(name="ask_ai", arguments=question), 62)
+            assert refused["isError"] and "UUID" in refused["content"][0]["text"]
             overview = tool("get_brain_overview")
             assert {"protocol", "preferences", "memory_map"} <= set(overview)
             assert "AGENTS.md" not in overview and "profile/core.md" not in overview
@@ -87,4 +90,4 @@ def run(binary, directory):
         assert child.returncode == 0
 with tempfile.TemporaryDirectory() as tmp:
     run(sys.argv[1], Path(tmp))
-print("MCP stdio passed: initialize, sixteen tools, review, live vault switching, JSON-only stdout")
+print("MCP stdio passed: initialize, eighteen tools, review, live vault switching, JSON-only stdout")

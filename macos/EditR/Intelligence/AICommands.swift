@@ -142,7 +142,7 @@ enum AICommand {
     _ tool: Tool, _ prompt: String, model: String? = nil, effort: String? = nil, webSearch: Bool = false,
     keep: Bool, resume: Session? = nil, seconds: Double = 300, files: [ChatAttachment] = [], folders: [URL] = [],
     computer: UsRMode = .off, pluginSkill: Bool = false, editToken: String? = nil,
-    references: [String] = [], referenceOnly: Bool = false
+    references: [String] = [], referenceOnly: Bool = false, alone: Bool = false
   ) async throws -> (text: String, session: Session?) {
     guard await !ModelRouting.shared.offline else { throw Failure("Offline. Choose a local model.") }
     if let resume, !Session.valid(resume.folder) { throw Failure("Start a new conversation in an empty folder.") }
@@ -187,6 +187,8 @@ enum AICommand {
       arguments = ["-p", "--tools", claudeTools(webSearch: webSearch, files: staged != nil, folders: !folders.isEmpty)]
       // Its events, not only the answer, so the plan's 5-hour and weekly use can be read too.
       arguments += ["--output-format", "stream-json", "--verbose"]
+      // Alone: without the owner's own MCP servers, EditR's memories among them.
+      if alone { arguments.append("--strict-mcp-config") }
       // Computer Use: EditR's computer server for this turn only, through a port the app
       // opens now and closes after. Its tools are pre-approved here because the app's guard
       // asks the owner itself; no other MCP server is loaded.
@@ -219,6 +221,7 @@ enum AICommand {
       // Codex's top-level --search applies only to its interactive mode; `exec` reads the
       // web_search setting instead, so search is set explicitly, on or off, for every run.
       arguments += ["-c", codexSearch(webSearch)]
+      if alone { arguments += codexServers(codexConfig()).flatMap { ["-c", "mcp_servers.\($0).enabled=false"] } }
       // Computer Use: the server for this run only, with its tools pre-approved; the app's guard asks the owner.
       if let token = endpoint { arguments += codexComputer(token: token, tools: tools, edits: editToken != nil, brokerMode: brokerMode).flatMap { ["-c", $0] } }
       if let model, !model.isEmpty { arguments += ["-m", model] }
@@ -300,6 +303,25 @@ enum AICommand {
     guard keep else { return (text, nil) }
     if let resume { return (text, resume) }
     return (text, newID.map { Session(id: $0, folder: folder) })
+  }
+
+  /// Codex's own settings file, or nothing when there is none.
+  static func codexConfig() -> String {
+    let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
+    return (try? String(contentsOf: path, encoding: .utf8)) ?? ""
+  }
+  /// The MCP servers Codex's settings name, for switching each off in one run: an empty
+  /// `mcp_servers` table on its command line adds to the settings and turns nothing off. Codex
+  /// can't take a quoted name there, so those stay, and `exec` never approves their tools.
+  static func codexServers(_ config: String) -> [String] {
+    let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+    let names = config.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+      let line = line.trimmingCharacters(in: .whitespaces)
+      guard line.hasPrefix("[mcp_servers.") else { return nil }
+      let name = String(line.dropFirst(13).prefix { $0 != "]" && $0 != "." })
+      return !name.isEmpty && name.unicodeScalars.allSatisfy(plain.contains) ? name : nil
+    }
+    return Set(names).sorted()
   }
 
   /// Claude Code's tools for a turn: web search when asked, and Read when there are files.

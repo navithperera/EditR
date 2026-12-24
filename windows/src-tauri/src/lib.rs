@@ -90,6 +90,10 @@ fn settings_save(
     if let Some(center) = handle.try_state::<std::sync::Arc<ai::permissions::Center>>() {
         center.set_auto(settings.get("explainAutomatically") == Some(&Value::Bool(true)));
     }
+    if let Some(asks) = handle.try_state::<std::sync::Arc<ai::asks::Center>>() {
+        let (on, allowed) = ai::app::asks_settings(&settings);
+        asks.configure(&ai::asks::port(), on, allowed);
+    }
     for (label, other) in handle.webview_windows() {
         if label != window.label() {
             let _ = other.emit("settings-changed", &settings);
@@ -719,6 +723,8 @@ pub fn run() {
             ai::app::permission_dismiss,
             ai::app::permission_explain,
             ai::app::permissions_configure,
+            ai::app::asks_list,
+            ai::app::asks_decide,
             ai::reorganize::reorganize_view,
             ai::reorganize::reorganize_prepare,
             ai::reorganize::reorganize_backups,
@@ -814,6 +820,30 @@ pub fn run() {
             center.set_auto(settings.get("explainAutomatically") == Some(&Value::Bool(true)));
             center.open(&ai::permissions::port());
             handle.manage(center);
+            // Connected apps, such as Spectralyzer, can ask the owner's AIs once the owner lets them.
+            let (target, lister, runner) = (handle.clone(), handle.clone(), handle.clone());
+            let asks = ai::asks::Center::new(
+                tauri::async_runtime::handle().inner().clone(),
+                std::sync::Arc::new(move || ai::app::ask_choices(&lister.state())),
+                std::sync::Arc::new(move |job| Box::pin(ai::app::answer_app(runner.clone(), job))),
+                move |notice| match notice {
+                    ai::asks::Notice::Changed => {
+                        let _ = target.emit("asks-changed", ());
+                    }
+                    ai::asks::Notice::Submitted => {
+                        if let Some(main) = target.get_webview_window("main") {
+                            let _ = main
+                                .request_user_attention(Some(tauri::UserAttentionType::Critical));
+                        }
+                    }
+                    ai::asks::Notice::Allowed(apps) => {
+                        set_setting(&target, "askAllowedApps", apps.into());
+                    }
+                },
+            );
+            let (on, allowed) = ai::app::asks_settings(&settings);
+            asks.configure(&ai::asks::port(), on, allowed);
+            handle.manage(asks);
             let enabled = settings.get("companionEnabled") == Some(&Value::Bool(true));
             handle.manage(companion);
             // Phones reach the chats and the permission requests through the server.

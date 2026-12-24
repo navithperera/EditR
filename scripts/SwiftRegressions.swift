@@ -1075,6 +1075,8 @@ import SwiftUI
     precondition(sent.last?.pictures == [picture(9)] && sent.first?.role == "system")
     precondition(UsRDriver.messages(task: "T", steps: [], now: picture(1)).count == 2)
     // Quick: EditR reads each step's action from the words; Holo only says where.
+    try await askRegressions()
+    precondition(AICommand.codexServers("[mcp_servers.editr]\n[mcp_servers.editr.env]\n  [mcp_servers.my-notes]\n[mcp_servers.\"two words\"]\n[other]") == ["editr", "my-notes"])
     try await computerUseRegressions()
     typealias QStep = UsRDriver.Step
     precondition(UsRDriver.steps(in: "Click the Send button") == [QStep(kind: .click, target: "Click the Send button")])

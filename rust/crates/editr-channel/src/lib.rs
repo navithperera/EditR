@@ -15,6 +15,19 @@
 
 /// The largest request a client may send.
 pub const MAX_REQUEST: usize = 16_384;
+/// The port where connected apps ask the owner's AIs, and its largest request: a whole question
+/// of [`ASK_MESSAGE`] bytes, however JSON has to write it.
+pub const ASK_PORT: &str = "com.editr.ask";
+pub const ASK_MESSAGE: usize = 24_000;
+pub const ASK_REQUEST: usize = 160_000;
+/// The largest request a port takes.
+pub fn max_request(port: &str) -> usize {
+    if port == ASK_PORT || port.starts_with("com.editr.ask.") {
+        ASK_REQUEST
+    } else {
+        MAX_REQUEST
+    }
+}
 /// The largest reply a server may send.
 pub const MAX_REPLY: usize = 3_000_000;
 
@@ -22,3 +35,18 @@ pub const MAX_REPLY: usize = 3_000_000;
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+
+#[cfg(test)]
+mod limits {
+    use super::*;
+
+    #[test]
+    fn only_the_ask_port_takes_long_requests() {
+        assert_eq!(max_request("com.editr.permissions"), MAX_REQUEST);
+        assert_eq!(max_request("com.editr.wavr.1"), MAX_REQUEST);
+        assert_eq!(max_request("com.editr.asking"), MAX_REQUEST);
+        assert_eq!(max_request(ASK_PORT), ASK_REQUEST);
+        // Six bytes is the longest JSON writes any byte of a message.
+        const { assert!(ASK_MESSAGE * 6 < ASK_REQUEST) };
+    }
+}

@@ -73,12 +73,35 @@ pub async fn all_models(servers: &Servers) -> Vec<String> {
         .collect()
 }
 
+/// How long a reply may be, in tokens, and how many seconds to wait for it.
+#[derive(Clone, Copy)]
+pub struct Length {
+    pub tokens: u32,
+    pub seconds: u64,
+}
+/// A chat's short reply.
+const SHORT: Length = Length {
+    tokens: 300,
+    seconds: 90,
+};
+
 /// One reply from a local model, from whichever server has it.
 pub async fn reply(
     servers: &Servers,
     model: &str,
     system: &str,
     user: &str,
+) -> Result<String, String> {
+    reply_within(servers, model, system, user, SHORT).await
+}
+
+/// `reply`, as long as `length` allows.
+pub async fn reply_within(
+    servers: &Servers,
+    model: &str,
+    system: &str,
+    user: &str,
+    length: Length,
 ) -> Result<String, String> {
     if model == PHI {
         let (system, user) = (system.to_owned(), user.to_owned());
@@ -90,10 +113,10 @@ pub async fn reply(
         .map_err(|e| e.to_string())?;
     }
     match model.strip_prefix(OLLAMA_PREFIX) {
-        Some(name) => chat(&servers.ollama, name, system, user)
+        Some(name) => chat_within(&servers.ollama, name, system, user, length)
             .await
             .map_err(|_| "Ollama did not answer. Check that it's running.".to_owned()),
-        None => super::studio::reply(&servers.lm_studio, model, system, user).await,
+        None => super::studio::reply(&servers.lm_studio, model, system, user, length).await,
     }
 }
 
@@ -119,15 +142,25 @@ pub async fn models(address: &str) -> Vec<String> {
 
 /// One reply from a model, with a system prompt and the user's message.
 pub async fn chat(address: &str, model: &str, system: &str, user: &str) -> Result<String, String> {
+    chat_within(address, model, system, user, SHORT).await
+}
+
+pub async fn chat_within(
+    address: &str,
+    model: &str,
+    system: &str,
+    user: &str,
+    length: Length,
+) -> Result<String, String> {
     let body = json!({
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "max_tokens": 300,
+        "max_tokens": length.tokens,
         "temperature": 0.7,
     });
     let failed = || "LM Studio did not answer. Check that its local server is running.".to_owned();
     let (status, body) = tokio::time::timeout(
-        Duration::from_secs(90),
+        Duration::from_secs(length.seconds),
         request(
             address,
             "POST",

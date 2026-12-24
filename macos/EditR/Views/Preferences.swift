@@ -421,6 +421,7 @@ private struct AISettings: View {
       }
       AccessLevels()
       PermissionSettings(notice: $notice)
+      AskSettings(center: Brain.shared.asks)
       Section {
         LabeledContent {
           Button("Copy Prompt") {
@@ -1053,6 +1054,7 @@ struct MenuUtility: View {
           ChatHubStatus(chat: brain.chat)
         }
         PermissionCards(center: brain.permissions, compact: true)
+        AskCards(center: brain.asks, compact: true)
         if brain.vault != nil {
           MiniAtlas { path in
             open()

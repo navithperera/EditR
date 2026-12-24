@@ -1,4 +1,4 @@
-use crate::{MAX_REPLY, MAX_REQUEST};
+use crate::{MAX_REPLY, max_request};
 use std::ffi::c_void;
 use std::fmt;
 use std::io;
@@ -293,7 +293,7 @@ fn owned_by_me(handle: &Handle) -> Result<bool, Error> {
 /// Send one request to the EditR server on `port` and return its reply, or `None` when nothing is
 /// listening there. The request is sent within a second; the reply may take up to `wait`.
 pub fn request(port: &str, body: &[u8], wait: Duration) -> Result<Option<Vec<u8>>, Error> {
-    if body.is_empty() || body.len() > MAX_REQUEST {
+    if body.is_empty() || body.len() > max_request(port) {
         return Err(Error::TooLarge);
     }
     let name = wide(&pipe_name(port)?);
@@ -402,6 +402,7 @@ impl Server {
     /// already open, by EditR or anyone else.
     pub fn open(port: &str, handler: Arc<Handler>) -> io::Result<Server> {
         let name = wide(&pipe_name(port)?);
+        let limit = max_request(port);
         let security = Security::new()?;
         // The first instance claims the name, so nobody can open it before EditR or beside it.
         let first = security.create(&name, true)?;
@@ -413,7 +414,7 @@ impl Server {
                 match accept(&current, &stopping) {
                     Ok(true) => {
                         let handler = handler.clone();
-                        std::thread::spawn(move || answer(current, &*handler));
+                        std::thread::spawn(move || answer(current, limit, &*handler));
                     }
                     Ok(false) | Err(_) => return,
                 }
@@ -464,9 +465,9 @@ fn accept(pipe: &Handle, stop: &Handle) -> io::Result<bool> {
 }
 /// One client's request and reply. A request over the limit, or one that doesn't arrive within
 /// five seconds, gets no reply.
-fn answer(pipe: Handle, handler: &Handler) {
+fn answer(pipe: Handle, limit: usize, handler: &Handler) {
     let Ok(event) = event() else { return };
-    if let Ok(request) = read_frame(&pipe, &event, MAX_REQUEST, Duration::from_secs(5)) {
+    if let Ok(request) = read_frame(&pipe, &event, limit, Duration::from_secs(5)) {
         let reply = handler(&request);
         if !reply.is_empty() && reply.len() <= MAX_REPLY {
             let _ = write_frame(&pipe, &event, &reply, Duration::from_secs(30));
@@ -479,6 +480,7 @@ fn answer(pipe: Handle, handler: &Handler) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ASK_REQUEST, MAX_REQUEST};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn port(name: &str) -> String {
@@ -536,6 +538,20 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn the_ask_port_takes_a_whole_question() {
+        let port = format!("com.editr.ask.{}", port("long"));
+        let _server =
+            Server::open(&port, Arc::new(|r: &[u8]| r.len().to_string().into_bytes())).unwrap();
+        let wait = Duration::from_secs(5);
+        let reply = request(&port, &vec![b'x'; ASK_REQUEST], wait);
+        assert_eq!(reply.unwrap().unwrap(), ASK_REQUEST.to_string().as_bytes());
+        assert!(matches!(
+            request(&port, &vec![b'x'; ASK_REQUEST + 1], wait),
+            Err(Error::TooLarge)
+        ));
     }
 
     #[test]

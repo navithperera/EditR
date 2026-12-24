@@ -308,7 +308,7 @@ impl Hands {
                         let q=mail.clone();
                         let run=s.run.clone();
                         let _pipe=editr_channel::Server::open(&format!("com.editr.usr.{token}"),Arc::new(move|b|q.lock().unwrap().handle(b,&run))).map_err(|_|CANCEL)?;
-                        let options=Ask{model:model.clone(),seconds:s.pace.seconds,effort:effort.clone(),web_search:false};
+                        let options=Ask{model:model.clone(),seconds:s.pace.seconds,effort:effort.clone(),web_search:false,alone:false};
                         s.run.step("Waiting for the executor");
                         s.run.log.record(Event::Inference);
                         let result=tokio::select!{

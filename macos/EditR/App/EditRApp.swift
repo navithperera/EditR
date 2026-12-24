@@ -9,6 +9,8 @@ import SwiftUI
     ChatEdits.purgeExpired()
     // AI apps can hand EditR their permission requests whenever it runs.
     Brain.shared.permissions.open()
+    // Connected apps can ask the owner's AIs, if the owner turned that on.
+    Brain.shared.asks.open()
     // Paired phones can connect whenever EditR runs, if the owner turned that on.
     Brain.shared.companion.open()
     // Scheduled DreamR dreams run while EditR is open, in a window or the menu bar.

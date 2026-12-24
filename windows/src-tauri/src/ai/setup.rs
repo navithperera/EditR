@@ -466,6 +466,7 @@ impl Setup {
                         effort: m.effort.clone(),
                         web_search: m.searches(search_by_default),
                         seconds: 600,
+                        alone: false,
                     },
                 }))
             }

@@ -270,6 +270,8 @@ pub struct Ask {
     pub effort: String,
     pub web_search: bool,
     pub seconds: u64,
+    /// Leave out the owner's own MCP servers, EditR's memories among them.
+    pub alone: bool,
 }
 
 /// One answer to a prompt, with no tools except web search when asked; nothing saved.
@@ -453,6 +455,9 @@ async fn reply_with_driver(
             if options.web_search {
                 args.extend(["--allowedTools".into(), SEARCH_TOOLS.into()]);
             }
+            if options.alone {
+                args.push("--strict-mcp-config".into());
+            }
             if let Some(resume) = resume {
                 args.extend(["--resume".into(), resume.id.clone()]);
             } else if keep {
@@ -510,6 +515,11 @@ async fn reply_with_driver(
             }
             // `exec` reads the web_search setting, not --search, so it's set on or off every time.
             args.extend(["-c".into(), codex_search(options.web_search).into()]);
+            if options.alone {
+                for name in codex_servers(&codex_config()) {
+                    args.extend(["-c".into(), format!("mcp_servers.{name}.enabled=false")]);
+                }
+            }
             if let Some(model) = model {
                 args.extend(["-m".into(), model.into()]);
             }
@@ -763,20 +773,41 @@ pub fn parse_gemini_models(text: &str) -> Vec<Model> {
         .collect()
 }
 
+/// Codex's own settings file, or nothing when there is none.
+fn codex_config() -> String {
+    std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".codex").join("config.toml"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+}
+
+/// The MCP servers Codex's settings name, for switching each off in one run: an empty
+/// `mcp_servers` table on its command line adds to the settings and turns nothing off. Codex can't
+/// take a quoted name there, so those stay, and `exec` never approves their tools.
+pub fn codex_servers(config: &str) -> Vec<String> {
+    let mut names: Vec<String> = config
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("[mcp_servers."))
+        .filter_map(|l| l.split([']', '.']).next())
+        .filter(|n| {
+            !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// The model Codex uses by default, from its own settings.
 pub fn codex_default_model() -> String {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
-        return String::new();
-    };
-    let path = PathBuf::from(home).join(".codex").join("config.toml");
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find(|l| l.starts_with("model") && !l.starts_with("model_"))
-                .and_then(|l| l.split_once('='))
-                .map(|(_, v)| v.trim().trim_matches('"').to_owned())
-        })
+    codex_config()
+        .lines()
+        .find(|l| l.starts_with("model") && !l.starts_with("model_"))
+        .and_then(|l| l.split_once('='))
+        .map(|(_, v)| v.trim().trim_matches('"').to_owned())
         .unwrap_or_default()
 }
 

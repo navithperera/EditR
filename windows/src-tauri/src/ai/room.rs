@@ -1528,6 +1528,7 @@ impl Room {
             effort: effort.clone(),
             web_search: *search,
             seconds: 300,
+            alone: false,
         };
         tools::reply(&tool, prompt, &ask, true, session).await
     }
@@ -1571,7 +1572,7 @@ impl Room {
     }
 
     /// Solo's stops, where new Solo chats start, and whether new AIs search the web.
-    fn solo_stops(&self) -> (Vec<super::levels::Stop>, usize, bool) {
+    pub(super) fn solo_stops(&self) -> (Vec<super::levels::Stop>, usize, bool) {
         let settings = crate::settings::load(&crate::settings::support_dir());
         let setup = self.shared.setup.read().unwrap();
         let kinds: Vec<Kind> = setup.tools.iter().map(|t| t.kind).collect();
@@ -1736,6 +1737,7 @@ impl Room {
                         effort: effort.clone(),
                         web_search: *search,
                         seconds: 600,
+                        alone: false,
                     },
                 }))
             }
