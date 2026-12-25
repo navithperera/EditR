@@ -608,8 +608,8 @@ impl Store {
     pub fn db(&self) -> Result<Connection> {
         let db = Connection::open(self.data()?.join("index.sqlite"))?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        ensure!(version <= 7, "Index format requires a newer EditR");
-        if version < 7 {
+        ensure!(version <= 6, "Index format requires a newer EditR");
+        if version < 6 {
             db.execute_batch(include_str!("../resources/sql/schema.sql"))?;
         }
         Ok(db)
@@ -628,12 +628,55 @@ impl Store {
         }
         Ok(())
     }
+    /// Why a file's text can't be used, or None when it can.
+    fn problem(rel: &str, text: &str) -> Option<&'static str> {
+        if is_memory_path(rel) {
+            return parse(text)
+                .is_err()
+                .then_some("the properties between the --- lines at its top aren't valid YAML");
+        }
+        if let Some(name) = rel.strip_prefix("_inbox/proposals/") {
+            let id = name.strip_suffix(".md").and_then(|n| n.parse().ok());
+            return id
+                .is_none_or(|id| Self::parse_proposal(id, text).is_err())
+                .then_some("it isn't a suggested change EditR can read");
+        }
+        (rel == "_inbox/conflicts.md" && Self::parse_conflicts(text).any(|c| c.is_err()))
+            .then_some("it holds a conflict EditR can't read")
+    }
+    /// Take a file out of the index.
+    fn forget(tx: &rusqlite::Transaction<'_>, rel: &str) -> Result<()> {
+        for table in [
+            "chat_search",
+            "note_sections",
+            "note_subsections",
+            "note_branch",
+            "statements",
+            "notes",
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE path=?"), [rel])?;
+        }
+        tx.execute("DELETE FROM note_links WHERE source=?", [rel])?;
+        Ok(())
+    }
+    /// Bring the index, INDEX.md and history up to date with the folder. A file that can't be
+    /// read as what it is, such as a note with broken frontmatter, is left out of the index and
+    /// listed under `unreadable`, so it can't stop everything else. History still keeps it.
     pub fn sync(&self, message: &str) -> Result<Value> {
         self.upgrade_protocol()?;
         let files = self.files()?;
         let mut db = self.db()?;
         let tx = db.transaction()?;
         crate::chat_log::setup(&tx)?;
+        if !tx.table_exists(None, "unreadable")? {
+            // Like the chat index, this leaves the version alone so 0.7 clients still work. Notes
+            // are read again once: earlier versions missed the sensitivity of some.
+            tx.execute_batch(
+                "CREATE TABLE unreadable (path TEXT PRIMARY KEY, problem TEXT NOT NULL) WITHOUT ROWID;
+                 UPDATE file_state SET mtime_secs = -1, sha256 = printf('%064d', 0)
+                 WHERE path IN (SELECT path FROM notes);",
+            )?;
+        }
         let mut known = tx
             .prepare("SELECT path,mtime_secs,mtime_nanos,size_bytes,sha256 FROM file_state")?
             .query_map([], |r| {
@@ -664,8 +707,8 @@ impl Store {
             if old.as_ref().is_some_and(|s| (s.0, s.1, s.2) == stamp) {
                 continue;
             }
-            let raw = fs::read_to_string(p)?;
-            let digest = hash(raw.as_bytes());
+            let bytes = fs::read(p).with_context(|| format!("Reading {rel}"))?;
+            let digest = hash(&bytes);
             tx.execute(
                 "INSERT OR REPLACE INTO file_state VALUES (?1,?2,?3,?4,?5)",
                 params![rel, stamp.0, stamp.1, stamp.2, digest],
@@ -674,6 +717,19 @@ impl Store {
                 continue;
             }
             changed.insert(rel.clone());
+            tx.execute("DELETE FROM unreadable WHERE path=?", [rel])?;
+            let text = String::from_utf8(bytes).map_err(|_| "it isn't UTF-8 text");
+            let raw = match text.and_then(|t| Self::problem(rel, &t).map_or(Ok(t), Err)) {
+                Ok(raw) => raw,
+                Err(problem) => {
+                    Self::forget(&tx, rel)?;
+                    tx.execute(
+                        "INSERT INTO unreadable(path, problem) VALUES (?,?)",
+                        [rel.as_str(), problem],
+                    )?;
+                    continue;
+                }
+            };
             if rel.starts_with("_chats/") && rel.ends_with(".md") {
                 crate::chat_log::index(&tx, rel, &raw)?;
             }
@@ -750,15 +806,8 @@ impl Store {
             }
         }
         for rel in known.keys() {
-            if rel.starts_with("_chats/") {
-                tx.execute("DELETE FROM chat_search WHERE path=?", [rel])?;
-            }
-            for table in ["note_sections", "note_subsections", "note_branch"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE path=?"), [rel])?;
-            }
-            tx.execute("DELETE FROM note_links WHERE source=?", [rel])?;
-            tx.execute("DELETE FROM statements WHERE path=?", [rel])?;
-            tx.execute("DELETE FROM notes WHERE path=?", [rel])?;
+            Self::forget(&tx, rel)?;
+            tx.execute("DELETE FROM unreadable WHERE path=?", [rel])?;
             tx.execute("DELETE FROM file_state WHERE path=?", [rel])?;
             changed.insert(rel.clone());
         }
@@ -827,11 +876,28 @@ impl Store {
                 }
             }
         }
+        let unreadable = tx
+            .prepare("SELECT path, problem FROM unreadable ORDER BY path")?
+            .query_map([], |r| {
+                Ok(json!({"path": r.get::<_, String>(0)?, "problem": r.get::<_, String>(1)?}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        proposals -= unreadable
+            .iter()
+            .filter(|u| {
+                u["path"]
+                    .as_str()
+                    .is_some_and(|p| p.starts_with("_inbox/proposals/"))
+            })
+            .count();
         tx.commit()?;
         if self.config.semantic_search {
             self.fill_vectors(&mut db)?;
         }
         let mut result = json!({"indexed":indexed,"changed":changed.len(),"proposals":proposals,"conflicts": self.conflicts()?.len()});
+        if !unreadable.is_empty() {
+            result["unreadable"] = json!(unreadable);
+        }
         if history_waiting > 0 {
             result["history_waiting"] = json!(history_waiting);
         }

@@ -73,9 +73,11 @@ pub fn run(s: &Store) -> Result<Value> {
 
     // The index: a sync brings it up to date, and says when history is waiting for space.
     let mut waiting = 0;
+    let mut unreadable = vec![];
     checks.push(match s.sync("external: sync vault changes") {
         Ok(result) => {
             waiting = result["history_waiting"].as_u64().unwrap_or(0);
+            unreadable = result["unreadable"].as_array().cloned().unwrap_or_default();
             check(
                 "index",
                 "ok",
@@ -90,6 +92,34 @@ pub fn run(s: &Store) -> Result<Value> {
             format!("Couldn't update: {e:#}"),
         ),
     });
+
+    // Files left out because they can't be read. The app keeps their names out of diagnostics.
+    if !unreadable.is_empty() {
+        const SHOWN: usize = 5;
+        let mut list: Vec<String> = unreadable
+            .iter()
+            .take(SHOWN)
+            .map(|u| {
+                format!(
+                    "{}: {}",
+                    u["path"].as_str().unwrap_or_default(),
+                    u["problem"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        if unreadable.len() > SHOWN {
+            list.push(format!("and {} more", unreadable.len() - SHOWN));
+        }
+        checks.push(check(
+            "unreadable",
+            "warn",
+            "Files EditR can't read",
+            format!(
+                "Left out of search and hidden from AIs until they're fixed. {}.",
+                list.join("; ")
+            ),
+        ));
+    }
 
     // History: repaired after a crash, waiting for space, or damaged.
     let repo = data.join("shadow.git");

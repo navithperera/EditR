@@ -158,7 +158,9 @@ import Foundation
       "",
     ]
     for row in rows {
-      lines.append("[\(row.status.rawValue.uppercased())] \(row.title): \(row.detail)")
+      // This row names notes, which can name people or projects.
+      let detail = row.id == "unreadable" ? "Names left out." : row.detail
+      lines.append("[\(row.status.rawValue.uppercased())] \(row.title): \(detail)")
     }
     return Self.redact(lines.joined(separator: "\n"), vault: vault)
   }

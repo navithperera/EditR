@@ -200,7 +200,10 @@ fn files(s: &Store) -> Result<Vec<(String, String)>> {
     let mut out = vec![];
     for (rel, path) in s.files()? {
         if rel.starts_with(&format!("{CHATS}/")) && rel.ends_with(".md") {
-            out.push((rel, fs::read_to_string(path)?));
+            // One that isn't text is left out here, and reported by Check Up.
+            if let Ok(text) = String::from_utf8(fs::read(path)?) {
+                out.push((rel, text));
+            }
         }
     }
     Ok(out)

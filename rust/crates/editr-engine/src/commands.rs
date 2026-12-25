@@ -83,12 +83,16 @@ fn all_proposals(s: &Store) -> Result<Vec<Value>> {
     )?;
     for row in query.query_map([], |row| row.get::<_, String>(0))? {
         let path = row?;
-        let id = Path::new(&path)
+        // Another file left in the folder, or a damaged proposal: Check Up reports it.
+        let Some((id, (proposal, _))) = Path::new(&path)
             .file_stem()
             .and_then(|v| v.to_str())
-            .context("Proposal filename")?
-            .parse()?;
-        let mut value = serde_json::to_value(s.proposal(id)?.0)?;
+            .and_then(|v| v.parse::<Uuid>().ok())
+            .and_then(|id| Some((id, s.proposal(id).ok()?)))
+        else {
+            continue;
+        };
+        let mut value = serde_json::to_value(proposal)?;
         value["title"] = json!(title(&db, &format!("proposal:{id}")));
         result.push(value);
     }
@@ -897,7 +901,7 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
                 if let Some(p) = p {
                     args.extend(["--", p])
                 }
-                return Ok(json!({"diff":String::from_utf8(s.git(&args)?.stdout)?}));
+                return Ok(json!({"diff":String::from_utf8_lossy(&s.git(&args)?.stdout)}));
             }
             let tree = String::from_utf8(s.git(&["ls-tree", "-rz", "--name-only", rev])?.stdout)?;
             let historical = tree
@@ -941,8 +945,14 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             } else {
                 let mut restores = vec![];
                 for p in &historical {
-                    let raw = String::from_utf8(s.historic(rev, p)?)?;
-                    parse(&raw)?;
+                    // A note that was unreadable then has no version to go back to: it stays
+                    // as it is now.
+                    let Some(raw) = String::from_utf8(s.historic(rev, p)?)
+                        .ok()
+                        .filter(|raw| parse(raw).is_ok())
+                    else {
+                        continue;
+                    };
                     restores.push((*p, raw));
                 }
                 for (p, raw) in restores {

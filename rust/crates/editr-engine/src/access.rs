@@ -23,12 +23,13 @@ pub fn client_key(name: &str) -> String {
     }
 }
 
-/// A note's own level from its `sensitivity` frontmatter.
+/// A note's own level from its `sensitivity` frontmatter. A note whose frontmatter can't be
+/// read counts as private, since its level can't be known.
 pub fn note_level(raw: &str) -> usize {
     parse(raw)
         .ok()
         .map(|(meta, _)| editr_core::statement::note_level(&meta))
-        .unwrap_or(0)
+        .unwrap_or(2)
 }
 fn line_level(line: &str) -> usize {
     tag(line).map_or(0, |t| level(Tag::parse(t).sensitivity.as_deref()))
@@ -95,6 +96,7 @@ impl Access {
                 continue;
             }
             let Ok(raw) = std::fs::read_to_string(path) else {
+                self.hidden_paths.insert(rel);
                 continue;
             };
             let keep = |text: String, texts: &mut Vec<String>| {

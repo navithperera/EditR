@@ -424,7 +424,7 @@ fn version_four_without_titles_gains_the_table() {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 6);
     db.execute(
         "INSERT INTO titles(key, title) VALUES ('commit:x', 'y')",
         [],
@@ -483,7 +483,7 @@ fn version_five_indexes_statements_on_upgrade() {
 }
 
 #[test]
-fn version_six_rereads_sensitivity_on_upgrade() {
+fn an_index_from_an_earlier_version_rereads_sensitivity() {
     let (_t, s) = setup();
     s.user_write(
         "knowledge/optics.md",
@@ -491,10 +491,10 @@ fn version_six_rereads_sensitivity_on_upgrade() {
         "test",
     )
     .unwrap();
-    // As version 6 indexed it.
+    // As 0.7.1 indexed it.
     s.db()
         .unwrap()
-        .execute_batch("UPDATE statements SET level = 0; PRAGMA user_version = 6;")
+        .execute_batch("UPDATE statements SET level = 0; DROP TABLE unreadable;")
         .unwrap();
     s.sync("upgrade").unwrap();
     assert!(s.search_at("prism", None, 5, 1).unwrap().is_empty());

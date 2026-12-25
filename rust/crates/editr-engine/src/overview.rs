@@ -67,8 +67,7 @@ pub fn build(s: &Store, access: &Access) -> Result<Value> {
         .ok()
         .flatten()
         .and_then(|raw| access.filter("profile/preferences.md", &raw))
-        .map(|raw| parse(&raw).map(|(_, body)| body.trim().to_owned()))
-        .transpose()?;
+        .and_then(|raw| Some(parse(&raw).ok()?.1.trim().to_owned()));
     let mut map = editr_core::map::build(&s.db()?)?;
     prune(&mut map, access);
     Ok(json!({

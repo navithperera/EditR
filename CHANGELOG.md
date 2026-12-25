@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **One damaged file no longer stops EditR.** A note with broken properties, a file that isn't UTF-8 text or a stray file among the suggested changes used to make search, the overview and Home fail. It's now left out, hidden from AIs and named in Settings › Check Up until it's fixed.
 - **Private notes stay private.** A note that starts with a byte-order mark, as Notepad can write, keeps its sensitivity on every system, and a sensitivity EditR doesn't know, such as `confidential`, counts as private, for connected AIs and DreamR.
 - AIs can no longer save a password, key or card number through `confirm_memory`, as with every other tool.
 - **Code blocks in notes stay whole.** A `##` line inside a code block is no longer taken for a section, so filing, importing or rearranging memories can't split the block or write into it. Code isn't listed as memories in Contents.

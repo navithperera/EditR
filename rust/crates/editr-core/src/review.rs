@@ -261,7 +261,7 @@ impl Store {
             .context("Proposal missing")?;
         Self::parse_proposal(id, &raw)
     }
-    fn parse_proposal(id: Uuid, raw: &str) -> Result<(Proposal, String)> {
+    pub(crate) fn parse_proposal(id: Uuid, raw: &str) -> Result<(Proposal, String)> {
         let (meta, body) = parse(raw)?;
         let p: Proposal = serde_yaml::from_value(meta.into())?;
         ensure!(p.proposal_id == id, "Proposal ID mismatch");
@@ -341,16 +341,23 @@ impl Store {
         if !self.files_allowed("_inbox/conflicts.md")? {
             return Ok(vec![]);
         }
-        let Some(raw) = self.raw("_inbox/conflicts.md")? else {
-            return Ok(vec![]);
+        let raw = match fs::read(self.resolve("_inbox/conflicts.md", false)?) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e.into()),
         };
+        // A damaged record is reported by `sync` and doesn't hide the others.
+        Ok(Self::parse_conflicts(&String::from_utf8_lossy(&raw))
+            .flatten()
+            .collect())
+    }
+    pub(crate) fn parse_conflicts(raw: &str) -> impl Iterator<Item = Result<Conflict>> {
         raw.lines()
             .filter_map(|l| {
                 l.strip_prefix("<!-- editr-conflict ")
                     .and_then(|s| s.strip_suffix(" -->"))
             })
             .map(|s| Ok(serde_json::from_str(s)?))
-            .collect()
     }
     pub fn add_conflict(&self, path: &str, incoming: &str, source: &str) -> Result<Uuid> {
         self.note_path(path)?;

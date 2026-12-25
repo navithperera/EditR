@@ -127,8 +127,7 @@ CREATE TABLE IF NOT EXISTS statement_vectors (
 -- statements. Upgrades from any of them revisit every note.
 UPDATE file_state SET mtime_secs = -1, sha256 = printf('%064d', 0)
 WHERE path IN (SELECT path FROM notes)
-  AND (SELECT user_version FROM pragma_user_version) IN (1, 2, 3, 4, 5, 6);
--- Version 6 indexes statements. Version 7 reads levels past a byte-order mark and treats an
--- unknown note sensitivity as private.
-PRAGMA user_version = 7;
+  AND (SELECT user_version FROM pragma_user_version) IN (1, 2, 3, 4, 5);
+-- Version 6 indexes statements.
+PRAGMA user_version = 6;
 COMMIT;
