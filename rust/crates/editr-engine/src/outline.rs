@@ -4,8 +4,8 @@
 //! MCP. Edits follow the write mode, and in Approval Queue mode they build on the note's pending
 //! proposal so one proposal per note collects every change.
 use crate::note::{
-    Doc, Effective, Group, bare, effective, is_topic, literal, pending, provenance, stage,
-    sub_heading,
+    Doc, Effective, Group, bare, blocks, effective, is_topic, literal, pending, provenance, stage,
+    sub_heading, sub_headings,
 };
 use anyhow::{Context, Result, bail, ensure};
 use editr_core::storage::{Store, hash, today};
@@ -234,15 +234,20 @@ fn apply_op(doc: &mut Doc, op: Op) -> Result<()> {
             let g = group(doc, Some(&section))?;
             let new = section_name(&heading)?;
             let lines = doc.lines_mut(g);
+            let heads = sub_headings(lines);
             ensure!(
-                !lines.iter().any(|l| sub_heading(l).is_some_and(
-                    |h| h.eq_ignore_ascii_case(&new) && !h.eq_ignore_ascii_case(&subsection)
-                )),
+                !heads
+                    .iter()
+                    .any(|&i| sub_heading(&lines[i])
+                        .is_some_and(|h| h.eq_ignore_ascii_case(&new)
+                            && !h.eq_ignore_ascii_case(&subsection))),
                 "That sub-branch already exists"
             );
-            let at = lines
-                .iter()
-                .position(|l| sub_heading(l).is_some_and(|h| h.eq_ignore_ascii_case(&subsection)))
+            let at = heads
+                .into_iter()
+                .find(|&i| {
+                    sub_heading(&lines[i]).is_some_and(|h| h.eq_ignore_ascii_case(&subsection))
+                })
                 .with_context(|| format!("Sub-branch {subsection} no longer exists"))?;
             lines[at] = format!("### {new}");
         }
@@ -252,20 +257,17 @@ fn apply_op(doc: &mut Doc, op: Op) -> Result<()> {
         } => {
             let g = group(doc, Some(&section))?;
             let lines = doc.lines_mut(g);
-            let at = lines
+            let heads = sub_headings(lines);
+            let k = heads
                 .iter()
-                .position(|l| sub_heading(l).is_some_and(|h| h.eq_ignore_ascii_case(&subsection)))
+                .position(|&i| {
+                    sub_heading(&lines[i]).is_some_and(|h| h.eq_ignore_ascii_case(&subsection))
+                })
                 .with_context(|| format!("Sub-branch {subsection} no longer exists"))?;
-            let end = (at + 1..lines.len())
-                .find(|&i| sub_heading(&lines[i]).is_some())
-                .unwrap_or(lines.len());
-            let moved: Vec<String> = lines
-                .drain(at..end)
-                .skip(1)
-                .filter(|l| !l.trim().is_empty())
-                .collect();
-            for l in moved {
-                doc.append_in(g, None, l);
+            let end = heads.get(k + 1).copied().unwrap_or(lines.len());
+            let moved: Vec<String> = lines.drain(heads[k]..end).skip(1).collect();
+            for block in blocks(moved) {
+                doc.append_block_in(g, None, block);
             }
         }
         Op::SetBranch { branch } => doc.set_branch(branch.as_deref()),
@@ -289,8 +291,12 @@ fn apply_op(doc: &mut Doc, op: Op) -> Result<()> {
         Op::RemoveSection { section } => {
             let i = group(doc, Some(&section))?.context("Choose a section")?;
             let (_, lines) = doc.sections.remove(i);
-            for l in lines.into_iter().filter(|l| !l.trim().is_empty()) {
-                doc.append(None, l);
+            for block in blocks(lines) {
+                let mut block = block.into_iter();
+                if let Some(first) = block.next() {
+                    doc.append(None, first);
+                }
+                doc.main.extend(block);
             }
         }
         Op::MoveSection { section, offset } => {

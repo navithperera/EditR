@@ -1,7 +1,7 @@
 //! A memory note as statements grouped under topic sections, plus staging that keeps one
 //! pending proposal per note. Shared by the organizer and the Atlas outline editor.
 use anyhow::Result;
-use editr_core::storage::{Store, hash, new_note, parse, render};
+use editr_core::storage::{Store, fenced, hash, new_note, parse, render};
 use serde_yaml::Mapping;
 use std::{fs, path::Path};
 use uuid::Uuid;
@@ -109,6 +109,32 @@ pub use editr_core::map::is_date_like;
 pub fn sub_heading(line: &str) -> Option<&str> {
     line.strip_prefix("### ").map(str::trim)
 }
+/// Line indexes of the `### ` sub-branch headings, leaving out look-alikes in code blocks.
+pub fn sub_headings(lines: &[String]) -> Vec<usize> {
+    let code = fenced(lines);
+    (0..lines.len())
+        .filter(|&i| !code[i] && sub_heading(&lines[i]).is_some())
+        .collect()
+}
+/// The line index of the `# Title`, if the passage has one.
+fn title_line(lines: &[String]) -> Option<usize> {
+    let code = fenced(lines);
+    (0..lines.len()).find(|&i| !code[i] && lines[i].starts_with("# "))
+}
+/// Lines as units to move: each code block whole, blank lines included, and every other line
+/// that isn't blank on its own.
+pub fn blocks(lines: Vec<String>) -> Vec<Vec<String>> {
+    let code = fenced(&lines);
+    let mut out: Vec<Vec<String>> = vec![];
+    for (i, line) in lines.into_iter().enumerate() {
+        if code[i] && i > 0 && code[i - 1] {
+            out.last_mut().unwrap().push(line);
+        } else if !line.trim().is_empty() {
+            out.push(vec![line]);
+        }
+    }
+    out
+}
 
 /// Where a statement lives: `None` is the passage before the first section.
 pub type Group = Option<usize>;
@@ -137,13 +163,14 @@ impl Doc {
             main: vec![],
             sections: vec![],
         };
-        for line in body.lines() {
-            if let Some(h) = line.strip_prefix("## ") {
+        let lines: Vec<&str> = body.lines().collect();
+        for (line, code) in lines.iter().zip(fenced(&lines)) {
+            if let Some(h) = line.strip_prefix("## ").filter(|_| !code) {
                 doc.sections.push((h.trim().to_owned(), vec![]));
             } else if let Some((_, lines)) = doc.sections.last_mut() {
-                lines.push(line.to_owned());
+                lines.push((*line).to_owned());
             } else {
-                doc.main.push(line.to_owned());
+                doc.main.push((*line).to_owned());
             }
         }
         Ok(doc)
@@ -199,12 +226,15 @@ impl Doc {
             None => &mut self.main,
         }
     }
-    /// Line indexes of the statements in a group.
+    /// Line indexes of the statements in a group. Lines of a code block are not statements.
     pub fn statement_lines(&self, group: Group) -> Vec<usize> {
-        self.lines(group)
+        let lines = self.lines(group);
+        lines
             .iter()
             .enumerate()
-            .filter(|(_, l)| is_statement(l))
+            .zip(fenced(lines))
+            .filter(|((_, l), code)| !code && is_statement(l))
+            .map(|(line, _)| line)
             .map(|(i, _)| i)
             .collect()
     }
@@ -260,21 +290,25 @@ impl Doc {
     }
     /// The sub-branch a statement line sits under, if any.
     pub fn sub_of(&self, group: Group, line: usize) -> Option<String> {
-        self.lines(group)[..line]
-            .iter()
-            .rev()
-            .find_map(|l| sub_heading(l).map(str::to_owned))
+        let lines = self.lines(group);
+        let head = sub_headings(lines).into_iter().rfind(|&i| i < line)?;
+        sub_heading(&lines[head]).map(str::to_owned)
     }
     /// Sub-branch headings in a group, in order.
     pub fn subs(&self, group: Group) -> Vec<String> {
-        self.lines(group)
-            .iter()
-            .filter_map(|l| sub_heading(l).map(str::to_owned))
+        let lines = self.lines(group);
+        sub_headings(lines)
+            .into_iter()
+            .filter_map(|i| sub_heading(&lines[i]).map(str::to_owned))
             .collect()
     }
     /// Append a statement to a group, inside a `### ` sub-branch when one is named. A missing
     /// sub-branch is created at the end of the group; statements without one stay above them.
     pub fn append_in(&mut self, group: Group, sub: Option<&str>, line: String) {
+        self.append_block_in(group, sub, vec![line]);
+    }
+    /// [`append_in`](Self::append_in) for a block of lines that stays together.
+    pub fn append_block_in(&mut self, group: Group, sub: Option<&str>, block: Vec<String>) {
         // A date is never a sub-branch; the statement's tag keeps its date.
         let sub = sub
             .map(literal)
@@ -283,16 +317,11 @@ impl Doc {
         let lines = self.lines_mut(group);
         // In the opening passage, statements go below the `# Title` line.
         let floor = if titled {
-            lines
-                .iter()
-                .position(|l| l.starts_with("# "))
-                .map_or(0, |i| i + 1)
+            title_line(lines).map_or(0, |i| i + 1)
         } else {
             0
         };
-        let heads: Vec<usize> = (0..lines.len())
-            .filter(|&i| sub_heading(&lines[i]).is_some())
-            .collect();
+        let heads = sub_headings(lines);
         let (start, end) = match &sub {
             None => (0, heads.first().copied().unwrap_or(lines.len())),
             Some(name) => match heads
@@ -317,16 +346,20 @@ impl Doc {
         };
         let start = start.max(floor).min(lines.len());
         let end = end.max(start);
+        // After the last statement or code block, never inside one.
+        let code = fenced(lines);
         let at = (start..end)
             .rev()
-            .find(|&i| is_statement(&lines[i]))
+            .find(|&i| code[i] || is_statement(&lines[i]))
             .map_or(start, |i| i + 1);
-        lines.insert(at, line);
+        let mut next = at + block.len();
+        lines.splice(at..at, block);
         if floor > 0 && at == floor {
             lines.insert(at, String::new());
+            next += 1;
         }
-        if lines.get(at + 1).is_some_and(|l| sub_heading(l).is_some()) {
-            lines.insert(at + 1, String::new());
+        if lines.get(next).is_some_and(|l| sub_heading(l).is_some()) {
+            lines.insert(next, String::new());
         }
         if at > 0 && sub_heading(&lines[at - 1]).is_some() {
             lines.insert(at, String::new());
@@ -425,10 +458,14 @@ impl Doc {
 /// Move statements that sit above a note's `# Title` line below it, as earlier versions
 /// wrote them. Returns how many moved.
 pub fn title_first(doc: &mut Doc) -> usize {
-    let Some(title) = doc.main.iter().position(|l| l.starts_with("# ")) else {
+    let Some(title) = title_line(&doc.main) else {
         return 0;
     };
-    let above: Vec<usize> = (0..title).filter(|&i| is_statement(&doc.main[i])).collect();
+    let above: Vec<usize> = doc
+        .statement_lines(None)
+        .into_iter()
+        .filter(|&i| i < title)
+        .collect();
     if above.is_empty() {
         return 0;
     }
@@ -595,6 +632,31 @@ mod tests {
         );
         doc.set_branch(Some("relationships / family"));
         assert_eq!(doc.branch().as_deref(), Some("Relationships / Family"));
+    }
+    #[test]
+    fn code_blocks_stay_whole() {
+        let code = "```python\n## Setup\n### Step\n# comment\n\n- x = 1\n```";
+        let text = format!("# X\n\n- one\n\n{code}\n\n## Tools\n\n### Mine\n\n{code}\n");
+        let mut doc = Doc::read(&text).unwrap();
+        assert_eq!(doc.render().unwrap(), text);
+        assert_eq!(doc.sections.len(), 1);
+        assert_eq!(doc.subs(Some(0)), ["Mine"]);
+        assert_eq!(doc.statements().len(), 1);
+        doc.append_in(None, None, "- two".into());
+        doc.append_in(Some(0), Some("Mine"), "- three".into());
+        assert_eq!(
+            doc.render().unwrap(),
+            format!("# X\n\n- one\n\n{code}\n- two\n\n## Tools\n\n### Mine\n\n{code}\n- three\n")
+        );
+        assert_eq!(blocks(code.lines().map(str::to_owned).collect()).len(), 1);
+        // Statements are never moved below a comment that only looks like a title.
+        let mut untitled = Doc::read("- one\n\n```\n# comment\n```\n").unwrap();
+        assert_eq!(title_first(&mut untitled), 0);
+        // One stray fence doesn't hide the sections after it, nor does inline code.
+        for stray in ["```", "```x```"] {
+            let doc = Doc::read(&format!("# X\n\n{stray}\n\n## Tools\n\n- one\n")).unwrap();
+            assert_eq!(doc.sections.len(), 1, "{stray}");
+        }
     }
     #[test]
     fn opening_statements_go_below_the_title() {

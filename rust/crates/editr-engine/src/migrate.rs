@@ -109,7 +109,8 @@ fn undate_headings(doc: &mut Doc, path: &str) -> usize {
     // Dated `### ` branches: drop the heading, keep the statements in the category.
     for (_, lines) in doc.sections.iter_mut() {
         let before = lines.len();
-        let heads: Vec<usize> = (0..lines.len())
+        let heads: Vec<usize> = crate::note::sub_headings(lines)
+            .into_iter()
             .filter(|&i| crate::note::sub_heading(&lines[i]).is_some_and(crate::note::is_date_like))
             .collect();
         for &i in heads.iter().rev() {

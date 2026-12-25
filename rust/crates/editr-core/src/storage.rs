@@ -66,7 +66,9 @@ pub fn heading_line<'a>(line: &'a str, fence: &mut Option<(char, usize)>) -> Opt
     }
     if let Some(ch @ ('`' | '~')) = text.chars().next() {
         let count = text.chars().take_while(|c| *c == ch).count();
-        if count >= 3 {
+        // "```code```" on one line is inline code, not the start of a block.
+        let inline = fence.is_none() && ch == '`' && text[count..].contains('`');
+        if count >= 3 && !inline {
             match *fence {
                 None => *fence = Some((ch, count)),
                 Some((open, n)) if open == ch && count >= n && text[count..].trim().is_empty() => {
@@ -79,6 +81,24 @@ pub fn heading_line<'a>(line: &'a str, fence: &mut Option<(char, usize)>) -> Opt
     }
     let n = text.bytes().take_while(|&c| c == b'#').count();
     (fence.is_none() && (1..=6).contains(&n) && text[n..].starts_with(' ')).then_some(text)
+}
+/// Which lines belong to a fenced code block, its fences included. Headings and bullets there
+/// are code. A fence that is never closed marks nothing, so one stray fence can't hide the
+/// rest of a note.
+pub fn fenced<S: AsRef<str>>(lines: &[S]) -> Vec<bool> {
+    let mut out = vec![false; lines.len()];
+    let mut fence = None;
+    let mut start = 0;
+    for (i, line) in lines.iter().enumerate() {
+        let inside = fence.is_some();
+        heading_line(line.as_ref(), &mut fence);
+        match (inside, fence.is_some()) {
+            (false, true) => start = i,
+            (true, false) => out[start..=i].fill(true),
+            _ => {}
+        }
+    }
+    out
 }
 pub fn parse(text: &str) -> Result<(Mapping, &str)> {
     // Notepad and other Windows editors may start a file with a byte-order mark.
@@ -117,13 +137,14 @@ fn split_history(body: &str) -> (String, String) {
     let mut main = String::new();
     let mut entries = String::new();
     let mut inside = false;
-    for line in body.split_inclusive('\n') {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    for (line, code) in lines.iter().zip(fenced(&lines)) {
         let trimmed = line.trim_end();
-        if trimmed == "## History" {
+        if !code && trimmed == "## History" {
             inside = true;
             continue;
         }
-        if inside && (trimmed.starts_with("## ") || trimmed.starts_with("# ")) {
+        if inside && !code && (trimmed.starts_with("## ") || trimmed.starts_with("# ")) {
             inside = false;
         }
         if inside {
@@ -176,7 +197,11 @@ pub type SectionOutline = (String, usize, Vec<(String, usize)>);
 pub fn outline(body: &str) -> Vec<SectionOutline> {
     let mut out: Vec<SectionOutline> = vec![(String::new(), 0, vec![])];
     let mut topic = true;
-    for line in body.lines() {
+    let lines: Vec<&str> = body.lines().collect();
+    for (line, code) in lines.iter().zip(fenced(&lines)) {
+        if code {
+            continue;
+        }
         if let Some(h) = line.strip_prefix("## ") {
             let h = h.trim();
             topic = !["related", "history"].contains(&h.to_lowercase().as_str());

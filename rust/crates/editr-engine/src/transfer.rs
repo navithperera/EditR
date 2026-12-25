@@ -13,7 +13,7 @@
 //!   and `reorganize revert` puts it all back.
 use anyhow::{Context, Result, ensure};
 use editr_core::statement::{bare, bullets, is_special};
-use editr_core::storage::{Store, hash, is_memory_path};
+use editr_core::storage::{Store, fenced, hash, is_memory_path};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,18 +62,24 @@ pub fn merge(local: &str, incoming: &str) -> (String, usize) {
     let mut lines: Vec<String> = local.lines().map(str::to_owned).collect();
     let added = wanted.len();
     for (heading, sub, raw) in wanted {
-        // Where the section (and branch) is, and its last statement line.
-        let start = lines.iter().position(|l| {
-            l.trim_start()
-                .strip_prefix("## ")
-                .is_some_and(|h| h.trim() == heading)
+        // Where the section (and branch) is, and its last statement line. Headings in a code
+        // block are code.
+        let code = fenced(&lines);
+        let start = lines.iter().zip(&code).position(|(l, code)| {
+            !code
+                && l.trim_start()
+                    .strip_prefix("## ")
+                    .is_some_and(|h| h.trim() == heading)
         });
         let end_of = |from: usize, lines: &[String], level: &str| {
             lines
                 .iter()
                 .enumerate()
                 .skip(from + 1)
-                .find(|(_, l)| {
+                .find(|(i, l)| {
+                    if code[*i] {
+                        return false;
+                    }
                     let t = l.trim_start();
                     t.starts_with("## ") || (level == "###" && t.starts_with("### "))
                 })
@@ -93,10 +99,11 @@ pub fn merge(local: &str, incoming: &str) -> (String, usize) {
                 let section_end = end_of(s, &lines, "##");
                 match &sub {
                     Some(branch) => match (s + 1..section_end).find(|&i| {
-                        lines[i]
-                            .trim_start()
-                            .strip_prefix("### ")
-                            .is_some_and(|h| h.trim() == branch)
+                        !code[i]
+                            && lines[i]
+                                .trim_start()
+                                .strip_prefix("### ")
+                                .is_some_and(|h| h.trim() == branch)
                     }) {
                         Some(b) => insert_at(b, end_of(b, &lines, "###").min(section_end), &lines),
                         None => {
@@ -115,7 +122,10 @@ pub fn merge(local: &str, incoming: &str) -> (String, usize) {
                 // A new section at the end, before EditR's own Related and History.
                 let at = lines
                     .iter()
-                    .position(|l| l.trim_start().strip_prefix("## ").is_some_and(is_special))
+                    .zip(&code)
+                    .position(|(l, code)| {
+                        !code && l.trim_start().strip_prefix("## ").is_some_and(is_special)
+                    })
                     .unwrap_or(lines.len());
                 let mut block = vec![];
                 if at > 0 && !lines[at - 1].trim().is_empty() {

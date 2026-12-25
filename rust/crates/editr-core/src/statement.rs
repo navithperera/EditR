@@ -1,6 +1,6 @@
 //! Statements in a note as the file holds them, with line numbers and the section around
 //! them. Shared by the index, the audit and provenance.
-use crate::storage::heading_line;
+use crate::storage::{fenced, heading_line};
 
 /// A statement's trailing tag, such as `chatgpt · learned 2025-12 · effective 2026-06`.
 ///
@@ -146,23 +146,25 @@ pub fn is_special(heading: &str) -> bool {
 pub fn bullets(text: &str) -> Vec<Bullet> {
     let mut out = vec![];
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut lines = text.lines().enumerate().peekable();
+    let lines: Vec<&str> = text.lines().collect();
     // Skip YAML frontmatter.
-    if lines.peek().is_some_and(|(_, l)| l.trim_end() == "---") {
-        lines.next();
-        for (_, l) in lines.by_ref() {
-            if matches!(l.trim_end(), "---" | "...") {
-                break;
-            }
-        }
-    }
+    let start = if lines.first().is_some_and(|l| l.trim_end() == "---") {
+        lines[1..]
+            .iter()
+            .position(|l| matches!(l.trim_end(), "---" | "..."))
+            .map_or(lines.len(), |i| i + 2)
+    } else {
+        0
+    };
+    let body = &lines[start..];
     let mut heading = String::new();
     let mut sub = None;
-    let mut fence = None;
     let mut special = false;
-    for (i, line) in lines {
-        let was_fenced = fence.is_some();
-        if let Some(h) = heading_line(line, &mut fence) {
+    for ((i, line), code) in body.iter().enumerate().zip(fenced(body)) {
+        if code {
+            continue;
+        }
+        if let Some(h) = heading_line(line, &mut None) {
             let level = h.bytes().take_while(|&b| b == b'#').count();
             let name = h[level..].trim().to_owned();
             match level {
@@ -177,14 +179,14 @@ pub fn bullets(text: &str) -> Vec<Bullet> {
             continue;
         }
         let t = line.trim();
-        if special || was_fenced || fence.is_some() || t.is_empty() || t.starts_with("<!--") {
+        if special || t.is_empty() || t.starts_with("<!--") {
             continue;
         }
         out.push(Bullet {
-            line: i + 1,
+            line: start + i + 1,
             heading: heading.clone(),
             sub: sub.clone(),
-            raw: line.to_owned(),
+            raw: (*line).to_owned(),
             text: bare(line),
             tag: Tag::parse(tag(line).unwrap_or("")),
         });
