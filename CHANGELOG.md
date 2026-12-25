@@ -19,6 +19,7 @@
 - **Gemma loads without writing to the SSD.** macOS unpacked about 963 MB of temporary files on every load. They now go to a RAM disk that is removed once Gemma is ready. The first load after a download, or an update to Gemma's helper or macOS, still writes the compiled model once.
 - **See, delete or remake Gemma's converted copy.** macOS keeps a 1.2 GB copy of the model converted for the Neural Engine. Settings › Models shows whether it's there, with Delete, or Convert when it's missing. macOS also keeps a protected copy of its own, which EditR can't see or delete.
 - **Tidy what I say.** On-Device Computer Use can take rambling and false starts out of a request first, with Apple Intelligence or Gemma. If you changed your mind partway, you see the steps before anything runs. It starts off, in Settings › Computer Use.
+- **Computer Use finds more controls by name.** Names such as "Sign In", "Show in Finder", "New Folder" and "Open" are matched whole, instead of losing a word. "Click New Folder" no longer settles for a control called "New", and "Click Music in the sidebar" no longer opens the Music app. Gemma is asked for the control alone, without "click", which it answers better.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1

@@ -8,27 +8,88 @@ import Foundation
 /// if the control there is named something else, the spot is wrong.
 enum UsRTree {
   /// What a step's words say about the kind of thing, not its name: “the Send button” is “send”.
-  private static let leading: Set<String> = ["the", "a", "an", "click", "press", "tap", "select", "choose", "open", "double", "right", "double-click", "right-click", "check"]
-  private static let trailing: Set<String> = ["button", "field", "icon", "tab", "checkbox", "link", "menu", "folder", "shortcut", "toggle", "option", "bar"]
-  /// Where a step points: “Wi-Fi in the sidebar” is “Wi-Fi”.
-  private static let places = [" in the ", " in ", " on the ", " on ", " under ", " next to ", " at the ", " inside ", " from the ", " of the "]
+  private static let kinds: Set<String> = ["button", "field", "icon", "tab", "checkbox", "link", "menu", "folder", "shortcut", "toggle", "option", "bar"]
+  /// Kinds that are never a control's whole name: “the button” names nothing, but “Menu” may be one.
+  private static let nameless: Set<String> = ["button", "field", "icon", "checkbox", "link", "shortcut", "toggle", "option"]
+  private static let articles: Set<String> = ["the", "a", "an"]
+  /// Where a step points: “Wi-Fi in the sidebar” is “Wi-Fi”. A bare “in” is often part of a name
+  /// (“Sign In”, “Show in Finder”), so it counts only with a place after it (see `key`).
+  private static let places = [" in the ", " in ", " on the ", " under ", " next to ", " at the ", " inside ", " from the ", " of the "]
 
   /// A name with case, accents, spaces and punctuation ignored, so “Wi-Fi” matches “WiFi”.
   static func normalized(_ text: String) -> String {
     text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
   }
 
+  /// A step without its command: “Click on the Send button” is “the Send button”. Only one goes,
+  /// so “Click Open” is still “Open”, and “Check In” and “Select All” are names, not commands.
+  static func withoutCommand(_ step: String) -> String {
+    step.trimmingCharacters(in: .whitespacesAndNewlines)
+      .replacing(/^(?:double[- ]click|right[- ]click|click|tap|press|hit|push|(?:select|choose|check)(?!\s+(?:in|out|all|for)\b))(?:\s+on)?\s+/.ignoresCase(), with: "")
+  }
+
+  private static func words(_ text: String) -> [String] {
+    text.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ":" }).map(String.init)
+  }
+  /// The last word, when it says what kind of thing is meant. In “New Folder” and “New Tab” it
+  /// doesn't: a control called “New” is something else.
+  private static func endsWithKind(_ words: [String]) -> Bool {
+    guard let last = words.last, kinds.contains(last) else { return false }
+    return words.count != 2 || words[0] != "new" || nameless.contains(last)
+  }
+
   /// The words of a name in a step: “click the Search field in the toolbar” is “search”. Empty
-  /// when the step names nothing (“the first one”).
+  /// when the step names nothing (“the button”).
   static func key(for step: String) -> String {
-    var text = " " + step.lowercased().replacing(/^\s*(?:double[- ]click|right[- ]click|click|tap|press|select|choose)\s+on\s+/, with: "") + " "
+    var text = " " + words(withoutCommand(step)).joined(separator: " ") + " "
     for place in places {
-      if let range = text.range(of: place) { text = String(text[..<range.lowerBound]) + " " }
+      guard let range = text.range(of: place) else { continue }
+      // “Sign In” and “the Sign In button” end with a name, not a place.
+      if place == " in ", words(String(text[range.upperBound...])).allSatisfy(kinds.contains) { continue }
+      text = String(text[..<range.lowerBound]) + " "
     }
-    var words = text.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ":" }).map(String.init)
-    while let first = words.first, leading.contains(first) { words.removeFirst() }
-    while let last = words.last, trailing.contains(last) { words.removeLast() }
-    return words.joined(separator: " ")
+    var left = words(text)
+    while let first = left.first, articles.contains(first) { left.removeFirst() }
+    while endsWithKind(left) { left.removeLast() }
+    return left.joined(separator: " ")
+  }
+
+  /// What a control may be called for a step to mean it, the fullest first: “click the Sign In
+  /// button” is “the sign in button”, “sign in button”, then “sign in”. No place is dropped, so
+  /// “Show in Finder” is never “show”.
+  static func names(for step: String) -> [String] {
+    var result: [String] = []
+    func add(_ words: [String]) {
+      let name = words.joined(separator: " ")
+      if !normalized(name).isEmpty, !result.contains(name), !(words.count == 1 && nameless.contains(name)) { result.append(name) }
+    }
+    var left = words(withoutCommand(step))
+    add(left)
+    while let first = left.first, articles.contains(first) { left.removeFirst() }
+    add(left)
+    while endsWithKind(left) {
+      left.removeLast()
+      add(left)
+    }
+    return result
+  }
+
+  /// Whether a step says where to look with “in the”. A name alone can't honour that: the one
+  /// “Send” that has a name may not be the one in the toolbar.
+  static func hasPlace(_ step: String) -> Bool { step.lowercased().contains(/\sin\s+(?:the|a|an|this|that|my)\s/) }
+
+  /// The names to look for on the screen, the fullest first. The name without its place comes last,
+  /// and only where the place wasn't an “in”.
+  static func searches(for step: String) -> [String] {
+    let names = Self.names(for: step), key = Self.key(for: step)
+    return key.isEmpty || names.contains(key) || step.lowercased().contains(" in ") ? names : names + [key]
+  }
+
+  /// The first of `names` that something on the screen has. A shorter name never gets a turn when
+  /// a fuller one is there: “New Folder” isn't “New”.
+  static func named(_ candidates: [Candidate], _ names: [String], shortest: Int = 2) -> String? {
+    let have = Set(candidates.flatMap { $0.names.map(normalized) })
+    return names.first { normalized($0).count >= shortest && have.contains(normalized($0)) }
   }
 
   /// Whether what's at a spot is named like what was asked for. A control with no name of its own
