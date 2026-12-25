@@ -1,3 +1,5 @@
+> **Archived on 25 December 2026.** This describes a past state. For where Windows stands now, see [the parity checklist](../windows-parity.md).
+
 # EditR for Windows | Engineering handoff through C9
 
 **Snapshot dated 14 December 2026, Australia/Sydney.** Audience is the next AI or engineer working with the owner on this PC. Read sections 1–3 before editing. The last request was for this handoff. No new feature, commit, push, merge or installation is authorized by the document itself.
@@ -21,7 +23,7 @@
 2. Compare the output with section 12. A new file for this document is expected. Investigate differences since the snapshot before assuming anything is missing or belongs to you.
 3. If an AI is on a different computer, give it the working source too. A fresh clone at C4 lacks all C5–C9 changes. The installed binary and this document cannot reconstruct them. A plain `git diff` leaves out the nine new files.
 4. Preserve the working tree. Avoid reset, clean, checkout over changes, automatic formatting across the repo, blanket staging or copying the original checkout on top of this one. Before any future commit, inspect both the staged diff and the new files. Ask for commit approval and separately for push approval.
-5. Read `docs/windows-parity.md` for measured outcomes, `docs/windows-0.6.5-plan.md` for intended scope, `CHANGELOG.md` for user-facing changes, `CONTRIBUTING.md` for build rules and `git show v0.6.5:docs/computer-use-validation.md` for the reference validation plan. The original plan's “only this plan has changed” was true when it was written. Several of its goals remain open.
+5. Read `docs/windows-parity.md` for measured outcomes, `docs/archive/windows-0.6.5-plan.md` for intended scope, `CHANGELOG.md` for user-facing changes, `CONTRIBUTING.md` for build rules and `git show v0.6.5:docs/computer-use-validation.md` for the reference validation plan. The original plan's “only this plan has changed” was true when it was written. Several of its goals remain open.
 
 ```powershell
 Set-Location -LiteralPath 'C:\Projects\EditR-codex'

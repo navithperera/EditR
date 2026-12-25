@@ -1,6 +1,6 @@
 # EditR for Windows: parity checklist
 
-Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline through 0.5.7, with 0.6.5 work tracked in [the parity plan](windows-0.6.5-plan.md)), and how EditR for Windows does it. This is the list to check parity against. It is updated as each phase lands.
+Every feature, screen, setting and behaviour of EditR for Mac (Windows baseline through 0.5.7, with 0.6.5 work tracked in [the parity plan](archive/windows-0.6.5-plan.md)), and how EditR for Windows does it. This is the list to check parity against. It is updated as each phase lands.
 
 - `[ ]` not started, `[~]` in progress, `[x]` done and tested on Windows.
 - **≠** marks something that can't match exactly, with the reason.

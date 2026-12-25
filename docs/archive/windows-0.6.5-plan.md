@@ -1,3 +1,5 @@
+> **Archived on 25 December 2026.** This describes a past state. For where Windows stands now, see [the parity checklist](../windows-parity.md).
+
 # EditR for Windows — Mac 0.6.5 parity plan
 
 **For approval.** Only this plan has changed. No implementation, builds, live sessions or Windows accuracy measurements yet.
