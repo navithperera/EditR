@@ -78,3 +78,43 @@ fn imports_and_ais_leave_secrets_out() {
         json!([{"line": 1, "kinds": ["a password"]}])
     );
 }
+
+#[test]
+fn confirming_a_memory_cant_add_a_secret() {
+    for mode in ["direct", "approval"] {
+        let v = Vault::open("", mode);
+        v.write(
+            "knowledge/home.md",
+            "---\ntitle: Home\n---\n# Home\n\n- Has a home network.\n- Alarm PIN: 7741\n",
+        );
+        let confirm = |statement: &str, more: serde_json::Value| {
+            let mut args = json!({"path": "knowledge/home.md", "statement": statement,
+                "source_ai": "claude", "_client": "claude"});
+            args.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            args
+        };
+        for more in [
+            json!({"details": ["The wifi password is hunter2!x"]}),
+            json!({"text": "Home network password: hunter2!x"}),
+        ] {
+            let error = fails("confirm", confirm("Has a home network.", more));
+            assert!(error.contains("looks like a password"), "{error}");
+        }
+        // Nothing reached the note, the review queue or the evidence kept beside it.
+        assert!(!v.read("knowledge/home.md").contains("hunter2"));
+        assert_eq!(call("proposals list", json!({})), json!([]));
+        assert!(!v.root.join("_provenance").exists());
+
+        // Ordinary details, and a secret the owner wrote themselves, still go through.
+        call(
+            "confirm",
+            confirm(
+                "Has a home network.",
+                json!({"details": ["Set up in 2024."]}),
+            ),
+        );
+        call("confirm", confirm("Alarm PIN: 7741", json!({})));
+    }
+}

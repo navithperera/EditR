@@ -60,6 +60,20 @@ pub fn confirm(s: &Store, access: &Access, c: Confirmation) -> Result<Value> {
         .filter(|t| !t.is_empty())
         .unwrap_or(&old_text)
         .to_owned();
+    // As for every other way an AI saves something: no passwords, keys or card numbers. A
+    // secret the owner had already written stays theirs to keep. Checked before anything is
+    // written, evidence included.
+    let added: Vec<&str> = (text != old_text)
+        .then_some(text.as_str())
+        .into_iter()
+        .chain(c.details.iter().map(String::as_str))
+        .collect();
+    let kinds = crate::secrets::find(&added.join("\n"));
+    ensure!(
+        kinds.is_empty(),
+        "{via} tried to save what looks like {}. EditR doesn't keep secrets where connected AIs can read them; leave it out of the memory.",
+        kinds.join(" and ")
+    );
     let mut lines = vec![tag.line(&text)];
     let known: Vec<String> = doc.statements().into_iter().map(|(_, _, t)| t).collect();
     for d in c.details.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
