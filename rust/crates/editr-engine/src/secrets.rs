@@ -40,8 +40,9 @@ pub fn find(text: &str) -> Vec<&'static str> {
         add("a private key");
     }
     if text
-        .split(|c: char| c.is_whitespace() || "\"'`,;()<>[]{}=:".contains(c))
-        .any(key)
+        .split(|c: char| c.is_whitespace() || "\"'`,;()<>[]{}=:@&*|".contains(c))
+        // "https://token@host" leaves the slashes on the token.
+        .any(|t| key(t.trim_start_matches('/')))
     {
         add("an API key or token");
     }
@@ -69,7 +70,8 @@ fn key(token: &str) -> bool {
 }
 
 /// A run of 15 or 16 digits, perhaps in groups split by spaces or dashes, that passes the
-/// Luhn check and starts as cards do (3 to 6).
+/// Luhn check and starts as cards do (3 to 6). Groups are of four digits, or of 4, 6 and 5 as
+/// on American Express cards.
 fn card(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -87,7 +89,8 @@ fn card(text: &str) -> bool {
             } else if (bytes[j] == b' ' || bytes[j] == b'-')
                 && j + 1 < bytes.len()
                 && bytes[j + 1].is_ascii_digit()
-                && digits.len() % 4 == 0
+                && (digits.len() % 4 == 0
+                    || (digits.len() == 10 && matches!(digits[..2], [3, 4 | 7])))
             {
                 j += 1;
             } else {
@@ -128,7 +131,8 @@ fn luhn(digits: &[u8]) -> bool {
 /// password, then ":", "=" or "is", then something that looks like one (six or more characters
 /// with a digit or symbol, or four or more digits for a PIN or passcode).
 fn password(text: &str) -> bool {
-    let lower = text.to_lowercase();
+    // ASCII only, so positions match `text`: some letters take more bytes in lowercase.
+    let lower = text.to_ascii_lowercase();
     [
         "password",
         "passwd",
@@ -200,9 +204,26 @@ mod tests {
             ["a card number"]
         );
         assert_eq!(find("Amex 378282246310005"), ["a card number"]);
+        for amex in ["Amex 3782 822463 10005", "Amex 3782-822463-10005."] {
+            assert_eq!(find(amex), ["a card number"], "{amex}");
+        }
+        for link in [
+            "git clone https://ghp_9aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV3wX4@github.com/me/x",
+            "https://me:ghp_9aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV3wX4@github.com/me/x",
+            "https://maps.example.com/js?key=AIzaSyA1234567890abcdefghijklmnopqrstuvw&v=3",
+            "The key is **sk-proj-a8F2kq9LmZ0pQ7rT3vX1**",
+        ] {
+            assert_eq!(find(link), ["an API key or token"], "{link}");
+        }
         assert_eq!(find("Netflix password: Tr0ub4dor&3"), ["a password"]);
         assert_eq!(find("Their wifi password is hunter2!"), ["a password"]);
         assert_eq!(find("Phone passcode = 4471"), ["a password"]);
+    }
+
+    #[test]
+    fn letters_that_grow_in_lowercase_are_safe() {
+        assert!(find("pin: İİİİİİİİİİİ").is_empty());
+        assert_eq!(find("İİİ password: Tr0ub4dor&3 İİİ"), ["a password"]);
     }
 
     #[test]
@@ -217,6 +238,8 @@ mod tests {
             "Ran 10000 steps; loss 0.0042.",
             "Spinning class on Mondays; pin: the blue one.",
             "Student ID 2026123456789.",
+            "Booked https://example.com/sk-bratislava-hotel-2026-offers for May.",
+            "Reference 4782 822463 10005.",
         ] {
             assert!(find(text).is_empty(), "{text}: {:?}", find(text));
         }
