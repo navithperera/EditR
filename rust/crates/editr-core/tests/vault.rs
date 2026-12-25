@@ -424,7 +424,7 @@ fn version_four_without_titles_gains_the_table() {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     db.execute(
         "INSERT INTO titles(key, title) VALUES ('commit:x', 'y')",
         [],
@@ -480,4 +480,23 @@ fn version_five_indexes_statements_on_upgrade() {
     assert_eq!(hits[0]["heading"], "Prisms");
     assert_eq!(hits[0]["line"], 8);
     assert_eq!(hits[0]["text"], "A prism splits light.");
+}
+
+#[test]
+fn version_six_rereads_sensitivity_on_upgrade() {
+    let (_t, s) = setup();
+    s.user_write(
+        "knowledge/optics.md",
+        Some("\u{feff}---\ntitle: Optics\nsensitivity: private\n---\n# Optics\n\n- A prism splits light.\n"),
+        "test",
+    )
+    .unwrap();
+    // As version 6 indexed it.
+    s.db()
+        .unwrap()
+        .execute_batch("UPDATE statements SET level = 0; PRAGMA user_version = 6;")
+        .unwrap();
+    s.sync("upgrade").unwrap();
+    assert!(s.search_at("prism", None, 5, 1).unwrap().is_empty());
+    assert_eq!(s.search_at("prism", None, 5, 2).unwrap().len(), 1);
 }

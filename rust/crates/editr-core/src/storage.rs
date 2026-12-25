@@ -82,7 +82,6 @@ pub fn heading_line<'a>(line: &'a str, fence: &mut Option<(char, usize)>) -> Opt
 }
 pub fn parse(text: &str) -> Result<(Mapping, &str)> {
     // Notepad and other Windows editors may start a file with a byte-order mark.
-    #[cfg(windows)]
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
@@ -584,8 +583,8 @@ impl Store {
     pub fn db(&self) -> Result<Connection> {
         let db = Connection::open(self.data()?.join("index.sqlite"))?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        ensure!(version <= 6, "Index format requires a newer EditR");
-        if version < 6 {
+        ensure!(version <= 7, "Index format requires a newer EditR");
+        if version < 7 {
             db.execute_batch(include_str!("../resources/sql/schema.sql"))?;
         }
         Ok(db)
@@ -698,7 +697,7 @@ impl Store {
                     )?;
                 }
                 tx.execute("DELETE FROM statements WHERE path=?", [rel])?;
-                let note_level = crate::statement::level(field("sensitivity"));
+                let note_level = crate::statement::note_level(&meta);
                 for b in crate::statement::bullets(&raw) {
                     let level =
                         note_level.max(crate::statement::level(b.tag.sensitivity.as_deref()));

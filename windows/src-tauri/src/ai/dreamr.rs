@@ -98,6 +98,8 @@ pub struct DreamR {
 pub fn frontmatter(raw: &str) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
     let raw = raw.replace("\r\n", "\n");
+    // Notepad may start a file with a byte-order mark.
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
     let Some(rest) = raw.strip_prefix("---\n") else {
         return out;
     };
@@ -117,12 +119,15 @@ pub fn frontmatter(raw: &str) -> std::collections::HashMap<String, String> {
 }
 
 /// A note marked private, or holding a statement tagged private, such as
-/// `_(chatgpt · learned 2026-03 · private)_`.
+/// `_(chatgpt · learned 2026-03 · private)_`. As in the engine, a sensitivity EditR doesn't
+/// know counts as private.
 pub fn is_private(raw: &str) -> bool {
-    if frontmatter(raw)
-        .get("sensitivity")
-        .is_some_and(|s| s.eq_ignore_ascii_case("private"))
-    {
+    if frontmatter(raw).get("sensitivity").is_some_and(|s| {
+        !matches!(
+            s.to_lowercase().as_str(),
+            "" | "null" | "~" | "normal" | "personal"
+        )
+    }) {
         return true;
     }
     raw.match_indices("_(").any(|(i, _)| {
@@ -768,6 +773,9 @@ mod tests {
     #[test]
     fn private_notes_are_recognised() {
         assert!(is_private("---\nsensitivity: Private\n---\nx"));
+        assert!(is_private("\u{feff}---\nsensitivity: private\n---\nx"));
+        assert!(is_private("---\nsensitivity: confidential\n---\nx"));
+        assert!(!is_private("---\nsensitivity:\n---\nx"));
         assert!(is_private(
             "- A fact _(chatgpt · learned 2026-03 · private)_"
         ));

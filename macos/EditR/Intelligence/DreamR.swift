@@ -240,9 +240,11 @@ import UserNotifications
     Self.savePending(nil)
   }
 
-  /// A note marked private, or holding a statement tagged private.
+  /// A note marked private, or holding a statement tagged private. As in the engine, a
+  /// sensitivity EditR doesn't know counts as private.
   static func isPrivate(_ raw: String) -> Bool {
-    frontmatter(raw)["sensitivity"]?.lowercased() == "private"
+    let level = frontmatter(raw)["sensitivity"]?.lowercased() ?? ""
+    return !["", "null", "~", "normal", "personal"].contains(level)
       || raw.range(of: #"_\([^)\n]*\bprivate\)_"#, options: .regularExpression) != nil
   }
 
@@ -255,7 +257,9 @@ import UserNotifications
       return "- \(note.path) | \(meta["title"] ?? "") | \(meta["type"] ?? "") | branch: \(meta["branch"] ?? "")"
     }.joined(separator: "\n")
   }
-  static func frontmatter(_ raw: String) -> [String: String] {
+  static func frontmatter(_ text: String) -> [String: String] {
+    // Notes written on Windows may start with a byte-order mark or end lines with CRLF.
+    let raw = String(text.unicodeScalars.drop { $0 == "\u{feff}" }).replacingOccurrences(of: "\r\n", with: "\n")
     guard raw.hasPrefix("---\n"), let end = raw.range(of: "\n---", range: raw.index(raw.startIndex, offsetBy: 4)..<raw.endIndex)
     else { return [:] }
     var out: [String: String] = [:]

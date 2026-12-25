@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Private notes stay private.** A note that starts with a byte-order mark, as Notepad can write, keeps its sensitivity on every system, and a sensitivity EditR doesn't know, such as `confidential`, counts as private, for connected AIs and DreamR.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1

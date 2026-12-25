@@ -27,7 +27,7 @@ pub fn client_key(name: &str) -> String {
 pub fn note_level(raw: &str) -> usize {
     parse(raw)
         .ok()
-        .map(|(meta, _)| level(meta.get("sensitivity").and_then(|v| v.as_str())))
+        .map(|(meta, _)| editr_core::statement::note_level(&meta))
         .unwrap_or(0)
 }
 fn line_level(line: &str) -> usize {
@@ -179,6 +179,18 @@ impl Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_note_level_reads_past_a_mark_and_fails_closed() {
+        let note = |s: &str| format!("---\ntitle: X\nsensitivity: {s}\n---\n# X\n");
+        assert_eq!(note_level(&format!("\u{feff}{}", note("private"))), 2);
+        assert_eq!(note_level(&note("Personal")), 1);
+        for open in ["normal", "", "null"] {
+            assert_eq!(note_level(&note(open)), 0, "{open}");
+        }
+        for unknown in ["confidential", "privat", "3", "[private]"] {
+            assert_eq!(note_level(&note(unknown)), 2, "{unknown}");
+        }
+    }
     #[test]
     fn filters_lines_and_notes_above_the_level() {
         let mut a = Access::owner();

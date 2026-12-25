@@ -35,6 +35,21 @@ pub fn level(name: Option<&str>) -> usize {
     name.and_then(|n| LEVELS.iter().position(|l| l.eq_ignore_ascii_case(n.trim())))
         .unwrap_or(0)
 }
+/// A note's own level from its `sensitivity` frontmatter. A value EditR doesn't know, such as
+/// `confidential` or a typo, counts as private: the owner meant to restrict the note.
+pub fn note_level(meta: &serde_yaml::Mapping) -> usize {
+    match meta.get("sensitivity") {
+        None | Some(serde_yaml::Value::Null) => 0,
+        Some(v) => match v.as_str().map(str::trim) {
+            Some("") => 0,
+            Some(name) => LEVELS
+                .iter()
+                .position(|l| l.eq_ignore_ascii_case(name))
+                .unwrap_or(2),
+            None => 2,
+        },
+    }
+}
 impl Tag {
     pub fn parse(text: &str) -> Self {
         let mut tag = Tag::default();
@@ -130,6 +145,7 @@ pub fn is_special(heading: &str) -> bool {
 /// headings, comments and fenced code are not statements.
 pub fn bullets(text: &str) -> Vec<Bullet> {
     let mut out = vec![];
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines().enumerate().peekable();
     // Skip YAML frontmatter.
     if lines.peek().is_some_and(|(_, l)| l.trim_end() == "---") {
