@@ -4,9 +4,11 @@
 //! companion server for phones and other computers.
 pub mod ai;
 mod appearance;
+pub mod checkup;
 pub mod companion;
 mod computer;
 mod dictation;
+mod disk;
 pub mod engine;
 mod fonts;
 mod frame;
@@ -635,6 +637,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine,
             engine_path,
+            checkup::checkup_helper,
+            checkup::checkup_about,
             computer::steps::local_plan,
             computer::direct::delegate::draft_steps,
             computer::direct::local_start,

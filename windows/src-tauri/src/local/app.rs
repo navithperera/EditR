@@ -315,6 +315,7 @@ pub async fn local_organize_inbox(
     let result = work(&local, scope, true, move |organizer, progress| {
         let mut totals = [0usize; 5];
         let mut finished = 0;
+        let mut secrets = 0;
         for (i, path) in dumps.iter().enumerate() {
             let prefix = if dumps.len() == 1 {
                 String::new()
@@ -340,12 +341,14 @@ pub async fn local_organize_inbox(
                 totals[k] += n;
             }
             finished += 1;
+            secrets += summary.secrets();
         }
         Ok(format!(
-            "Organized {finished} inbox {}: {} memories, {} new, {} updated, {} already known, {} to resolve. {} Originals are kept in _inbox/dumps/organized.",
+            "Organized {finished} inbox {}: {} memories, {} new, {} updated, {} already known, {} to resolve. {} Originals are kept in _inbox/dumps/organized.{}",
             if finished == 1 { "dump" } else { "dumps" },
             totals[0], totals[1], totals[2], totals[3], totals[4],
-            if direct { "Notes saved." } else { "Changes are in the Review Queue." }
+            if direct { "Notes saved." } else { "Changes are in the Review Queue." },
+            organizer::secrets_note(secrets)
         ))
     })
     .await;

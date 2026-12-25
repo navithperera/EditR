@@ -3,7 +3,7 @@
   import { size } from "../../lib/format";
   import { prefs } from "../../lib/prefs.svelte";
   import { studio } from "../../lib/studio.svelte";
-  import { executor, holo, pickModel, reasoningLevels, slots, type Slot } from "../../lib/models";
+  import { studioExplanation, executor, holo, pickModel, reasoningLevels, slots, type Slot } from "../../lib/models";
   import Button from "../../components/Button.svelte";
   import Dialog from "../../components/Dialog.svelte";
   import Progress from "../../components/Progress.svelte";
@@ -65,7 +65,13 @@
     <Button disabled={busy || checking} onclick={refresh}>{checking ? "Checking…" : "Refresh"}</Button>
   </div>
   {#if studio.issue}<p role="alert">{studio.issue}</p>{/if}
-  {#if data?.error}<p role="status">{data.error}</p>
+  {#if data?.error}
+    <div class="line">
+      <p class="grow" role="status">{studioExplanation(data.status) || data.error}</p>
+      {#if data.status === "closed" || data.status === "serverOff"}
+        <Button disabled={busy} onclick={() => void studio.change("start", "")}>{studio.busy === "start" ? "Starting…" : "Start Server"}</Button>
+      {/if}
+    </div>
   {:else if data && !installed.length}<p>No language models installed.</p>{/if}
   {#each installed as model (model.key)}
     {@const loaded = model.loaded_instances.length > 0}

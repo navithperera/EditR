@@ -49,7 +49,7 @@ pub fn mica_available() -> bool {
 }
 
 #[cfg(windows)]
-fn windows_build() -> Option<u32> {
+pub(crate) fn windows_build() -> Option<u32> {
     use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
     use windows::core::w;
     let mut buffer = [0u16; 32];
@@ -71,7 +71,7 @@ fn windows_build() -> Option<u32> {
     String::from_utf16_lossy(&buffer[..len]).parse().ok()
 }
 #[cfg(not(windows))]
-fn windows_build() -> Option<u32> {
+pub(crate) fn windows_build() -> Option<u32> {
     None
 }
 

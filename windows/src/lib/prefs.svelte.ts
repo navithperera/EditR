@@ -51,6 +51,11 @@ export const defaults = {
   editorFont: "Monospaced" as "Monospaced" | "System",
   editorSize: 14,
   settingsPane: "general",
+  /** Settings › Memory Folder › Snapshots, with the Mac's keys: where they're kept, whether one is
+   * made each day, and when the last was made (milliseconds). */
+  snapshotFolder: "",
+  snapshotDaily: false,
+  snapshotLast: 0,
   showInspector: true,
   /** Whether the sidebar is shown (the Mac's split view keeps this itself). */
   showSidebar: true,

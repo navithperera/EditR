@@ -792,7 +792,7 @@ pub struct Organizer<'a> {
     pub ready: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Summary {
     pub facts: usize,
     pub new: usize,
@@ -803,6 +803,12 @@ pub struct Summary {
     pub notes: Vec<SummaryNote>,
     #[serde(default)]
     pub skipped: Vec<Skip>,
+    /// Facts the engine left out because they held a password, key or card number.
+    #[serde(default)]
+    pub held_secrets: usize,
+    /// Lines of the import left out before any AI read them, for the same reason.
+    #[serde(skip)]
+    pub left_out: usize,
 }
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct SummaryNote {
@@ -817,11 +823,26 @@ pub struct Skip {
     pub error: String,
 }
 
+/// What was left out of an import for holding a secret, said once at the end.
+pub fn secrets_note(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => " 1 line that looked like a password, key or card number was left out.".into(),
+        n => format!(" {n} lines that looked like a password, key or card number were left out."),
+    }
+}
+
 impl Summary {
+    pub fn secrets(&self) -> usize {
+        self.held_secrets + self.left_out
+    }
     /// The Mac's status line for an import.
     pub fn text(&self) -> String {
         if self.facts == 0 {
-            return "No memories found in that text.".into();
+            return format!(
+                "No memories found in that text.{}",
+                secrets_note(self.secrets())
+            );
         }
         let mut parts = vec![format!("{} new", self.new)];
         if self.updated > 0 {
@@ -858,7 +879,7 @@ impl Summary {
             .map(|s| format!(" {} skipped: {}", self.skipped.len(), s.error))
             .unwrap_or_default();
         format!(
-            "Organized {} {}: {}. {}{}",
+            "Organized {} {}: {}. {}{}{}",
             self.facts,
             if self.facts == 1 {
                 "memory"
@@ -867,7 +888,8 @@ impl Summary {
             },
             parts.join(", "),
             place,
-            skip
+            skip,
+            secrets_note(self.secrets())
         )
     }
 }
@@ -1202,6 +1224,31 @@ impl Organizer<'_> {
         }
     }
 
+    /// The text without its lines that hold a password, key or card number, and how many there
+    /// were.
+    fn without_secrets(&self, raw: &str) -> Result<(String, usize), String> {
+        #[derive(Deserialize)]
+        struct Found {
+            lines: Vec<Line>,
+        }
+        #[derive(Deserialize)]
+        struct Line {
+            line: usize,
+        }
+        let found = self
+            .vault
+            .run(&["secrets", "check", "--content-stdin"], Some(raw))?;
+        let found: Found = serde_json::from_value(found).map_err(|e| e.to_string())?;
+        let drop: BTreeSet<usize> = found.lines.iter().map(|l| l.line).collect();
+        let kept: Vec<&str> = raw
+            .split('\n')
+            .enumerate()
+            .filter(|(i, _)| !drop.contains(i))
+            .map(|(_, line)| line)
+            .collect();
+        Ok((kept.join("\n"), drop.len()))
+    }
+
     /// Organize a memory export. With `save_on_failure` the original text goes to the inbox when
     /// the model is missing or fails, so nothing pasted is lost.
     pub fn organize(
@@ -1215,18 +1262,33 @@ impl Organizer<'_> {
         if raw.trim().is_empty() {
             return Err("Paste a memory export first.".into());
         }
+        // Lines holding a password, key or card number go before any model reads them, and
+        // before anything is kept in the Inbox.
+        progress("Checking for passwords and keys…");
+        let (raw, left_out) = self.without_secrets(raw)?;
+        let raw = raw.as_str();
+        if raw.trim().is_empty() {
+            return Ok(Outcome::Organized(Summary {
+                left_out,
+                ..Default::default()
+            }));
+        }
         let source = source.or_else(|| detect_source(raw)).unwrap_or("imported");
         if !self.ready {
             if save_on_failure {
                 self.vault.run(&["dump", "--content-stdin"], Some(raw))?;
             }
             return Ok(Outcome::SavedToInbox(format!(
-                "{} isn't downloaded, so the export waits in the Inbox. Download it in Settings › On-Device AI, or a connected AI can file it with reconcile_memory_dump.",
-                super::NAME
+                "{} isn't downloaded, so the export waits in the Inbox. Download it in Settings › On-Device AI, or a connected AI can file it with reconcile_memory_dump.{}",
+                super::NAME,
+                secrets_note(left_out)
             )));
         }
         match self.organize_now(raw, source, conversation, progress) {
-            Ok(summary) => Ok(Outcome::Organized(summary)),
+            Ok(summary) => Ok(Outcome::Organized(Summary {
+                left_out,
+                ..summary
+            })),
             Err(e) if e == CANCELLED => Err(e),
             Err(e) => {
                 if save_on_failure {

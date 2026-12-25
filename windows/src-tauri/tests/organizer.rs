@@ -39,10 +39,12 @@ impl Vault for Engine {
 #[derive(Default)]
 struct StandIn {
     asked: Mutex<Vec<String>>,
+    prompts: Mutex<Vec<String>>,
 }
 
 impl Brain for StandIn {
     fn respond(&self, instructions: &str, prompt: &str, schema: &Value) -> Result<Value, String> {
+        self.prompts.lock().unwrap().push(prompt.to_owned());
         let fields = schema["properties"].as_object().unwrap();
         // Keys come back sorted, so name the question by its telling key.
         let first = ["verdict", "title", "name", "field"]
@@ -211,6 +213,43 @@ fn an_export_is_filed_updated_titled_or_kept_for_later() {
     let (current, history) = text.split_once("## History").expect("a History section");
     assert!(!current.contains("Works at Lumen Studio."), "{text}");
     assert!(history.contains("Works at Lumen Studio."), "{text}");
+
+    // Passwords and keys are left out before the model reads anything, and are never saved.
+    let token = concat!("ghp_", "9aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV3wX4");
+    let outcome = organizer
+        .organize(
+            &format!(
+                "Memory export from ChatGPT\n\n## Identity\n- Grew up in Faro.\n- GitHub token {token}\n"
+            ),
+            None,
+            "",
+            true,
+            &note,
+        )
+        .unwrap();
+    let Outcome::Organized(summary) = outcome else {
+        panic!("not organized");
+    };
+    assert_eq!((summary.facts, summary.left_out), (1, 1), "{summary:?}");
+    assert!(
+        summary.text().ends_with("card number was left out."),
+        "{}",
+        summary.text()
+    );
+    // Nothing but a secret: nothing to file, and nothing kept.
+    let Outcome::Organized(summary) = organizer.organize(token, None, "", true, &note).unwrap()
+    else {
+        panic!("not organized");
+    };
+    assert_eq!((summary.facts, summary.left_out), (0, 1), "{summary:?}");
+    assert!(
+        brain
+            .prompts
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|p| !p.contains(token))
+    );
 
     // Without the model the export waits in the Inbox, untouched.
     let offline = Organizer {

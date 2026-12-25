@@ -15,6 +15,7 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 static TURN: Mutex<()> = Mutex::const_new(());
 const GIB: u64 = 1 << 30;
 const OFF: &str = "Start LM Studio’s local server on port 1234, then choose Refresh.";
+const SLOW: &str = "LM Studio timed out. Refresh to check its state.";
 const LOW: &str = "Too little available memory. Close unused apps and try again.";
 const MISSING: &str = "This model isn’t installed. Refresh Models in Settings.";
 const CONFLICT: &str = "Unload the other LM Studio model first.";
@@ -76,16 +77,26 @@ impl Inventory {
     }
 }
 
-pub(crate) fn memory() -> u64 {
+fn memory_status() -> MEMORYSTATUSEX {
     let mut m = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
-    // Both physical RAM and remaining system commit can limit a cold load.
     if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() {
-        return 0;
+        return MEMORYSTATUSEX::default();
     }
+    m
+}
+
+pub(crate) fn memory() -> u64 {
+    let m = memory_status();
+    // Both physical RAM and remaining system commit can limit a cold load.
     m.ullAvailPhys.min(m.ullAvailPageFile)
+}
+
+/// The PC's physical memory.
+pub(crate) fn installed_memory() -> u64 {
+    memory_status().ullTotalPhys
 }
 
 pub(crate) fn capture_limit() -> i64 {
@@ -109,7 +120,7 @@ async fn api(addr: &str, path: &str, body: Option<Value>, seconds: u64) -> Resul
         lmstudio::request(addr, method, path, data.as_deref()),
     )
     .await
-    .map_err(|_| "LM Studio timed out. Refresh to check its state.")?
+    .map_err(|_| SLOW)?
     .map_err(|_| OFF)?;
     if !(200..300).contains(&status) {
         return Err(format!(
@@ -252,6 +263,12 @@ pub(super) async fn reply(
 #[tauri::command]
 pub async fn studio_inventory(chats: tauri::State<'_, super::app::Chats>) -> Result<Value, String> {
     let (lm, ollama) = tokio::join!(inventory(ADDRESS), lmstudio::models(lmstudio::OLLAMA));
+    let status = match &lm {
+        Err(e) if e == OFF || e == SLOW => tokio::task::spawn_blocking(stopped)
+            .await
+            .unwrap_or("closed"),
+        _ => "running",
+    };
     let (models, error) = match lm {
         Ok(list) => (list.models, String::new()),
         Err(e) => (vec![], e),
@@ -269,7 +286,7 @@ pub async fn studio_inventory(chats: tauri::State<'_, super::app::Chats>) -> Res
     local.extend(ollama.iter().map(|m| format!("ollama:{m}")));
     chats.hub.shared.setup.write().unwrap().lm_models = local;
     Ok(
-        json!({"models":models,"error":error,"available":memory(),"ollama":ollama,"phi":crate::local::available()}),
+        json!({"models":models,"status":status,"error":error,"available":memory(),"ollama":ollama,"phi":crate::local::available()}),
     )
 }
 
@@ -289,6 +306,73 @@ fn command() -> Result<Command, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     Ok(cmd)
+}
+
+/// Where LM Studio stands when its server doesn't answer: not installed, closed, or open with its
+/// server off.
+fn stopped() -> &'static str {
+    if app_open() {
+        "serverOff"
+    } else if home().is_ok_and(|h| h.join("bin/lms.exe").is_file()) {
+        "closed"
+    } else {
+        "notInstalled"
+    }
+}
+
+fn app_open() -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: the snapshot is closed once, and the entry's size is set before it's filled.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        let mut open = false;
+        while next.is_ok() && !open {
+            let name = &entry.szExeFile;
+            let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            open = String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("LM Studio.exe");
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        open
+    }
+}
+
+/// Turn on LM Studio's local server with `lms server start`, which starts LM Studio's service if
+/// it isn't running.
+async fn start_server() -> Result<(), String> {
+    if !home()?.join("bin/lms.exe").is_file() {
+        return Err(CLI.into());
+    }
+    // No pipes: the server it starts would hold them open. If the command is slow, the checks
+    // below still decide.
+    let _ = tokio::time::timeout(
+        Duration::from_secs(30),
+        command()?
+            .args(["server", "start"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status(),
+    )
+    .await;
+    // The server takes a moment to answer after the command returns.
+    for _ in 0..10 {
+        if !matches!(inventory(ADDRESS).await, Err(e) if e == OFF || e == SLOW) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err("LM Studio's server didn't start. Start it in LM Studio's Developer tab.".into())
 }
 
 fn percent(line: &str) -> Option<f64> {
@@ -331,6 +415,12 @@ async fn download(slot: &str, window: &tauri::WebviewWindow) -> Result<(), Strin
         "medium" => "4B",
         _ => return Err(MISSING.into()),
     };
+    let bytes = if slot == "fast" {
+        1_200_000_000
+    } else {
+        4_200_000_000
+    };
+    crate::disk::room(&format!("Holo 3.1 {size}"), bytes, &home()?)?;
     let source = format!("mradermacher/Holo-3.1-{size}-GGUF@q4_k_m");
     let mut child = command()?
         .args(["get", &source, "--gguf", "--yes"])
@@ -449,6 +539,9 @@ pub async fn studio_change(
             .map_err(|_| "A download is already running.")?;
         download(&key, &window).await?;
         return Ok(String::new());
+    }
+    if action == "start" {
+        return start_server().await.map(|()| String::new());
     }
     let _reservation = TURN.lock().await;
     match action.as_str() {

@@ -647,5 +647,10 @@ fn connectable(tools: &[tools::Tool]) -> Value {
     json!({
         "found": found,
         "cli": tool(tools::Kind::Claude).map(|t| t.path.display().to_string()),
+        "paths": {
+            "claude": tool(tools::Kind::Claude).map(|t| &t.path),
+            "codex": tool(tools::Kind::Codex).map(|t| &t.path),
+            "antigravity": tool(tools::Kind::Gemini).map(|t| &t.path),
+        },
     })
 }

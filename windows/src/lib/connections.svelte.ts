@@ -47,6 +47,8 @@ class Connections {
   working = $state<AppKey[]>([]);
   notes = $state<Partial<Record<AppKey, { text: string; failed: boolean }>>>({});
   loaded = $state(false);
+  /** Where EditR found each app's command. */
+  paths = $state<Partial<Record<AppKey, string | null>>>({});
   #cli: string | null = null;
 
   state(app: AppKey) {
@@ -64,8 +66,11 @@ class Connections {
   /** Look for the apps on this PC and read their settings. */
   async refresh() {
     try {
-      const { found, cli } = await invoke<{ found: AppKey[]; cli: string | null }>("ai_connectable");
+      const { found, cli, paths } = await invoke<{ found: AppKey[]; cli: string | null; paths: Partial<Record<AppKey, string | null>> }>(
+        "ai_connectable",
+      );
       this.#cli = cli;
+      this.paths = paths;
       this.states = await engine<Record<string, ConnectState>>(["connect", "status"]);
       this.hooks = await engine<Record<string, boolean>>(["hooks", "status"]).catch(() => ({}));
       // An app EditR is already connected to counts as found, so it can be disconnected.

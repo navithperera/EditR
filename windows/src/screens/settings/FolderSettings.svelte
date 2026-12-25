@@ -8,6 +8,7 @@
   import Icon from "../../components/Icon.svelte";
   import Labeled from "./Labeled.svelte";
   import Section from "./Section.svelte";
+  import SnapshotSettings from "./SnapshotSettings.svelte";
 
   let { notice = $bindable() }: { notice: string } = $props();
   let ignore = $state("");
@@ -48,6 +49,8 @@
     <Button disabled={!brain.vault} onclick={() => void brain.choose("move")}>Move…</Button>
   </Labeled>
 </Section>
+
+<SnapshotSettings />
 
 <Section
   header="Private files and folders"

@@ -45,6 +45,7 @@
   import DreamReview from "./sheets/DreamReview.svelte";
   import ReorganizeSheet from "./sheets/ReorganizeSheet.svelte";
   import ConnectSetup from "./components/connect/ConnectSetup.svelte";
+  import { snapshots } from "./lib/snapshots.svelte";
   import { connections } from "./lib/connections.svelte";
 
   look.apply(true);
@@ -121,6 +122,14 @@
     void brain.revisions;
     void local.status;
     if (started && brain.visible) local.titleChanges();
+  });
+  // The day's snapshot, when it's turned on: looked at once EditR opens and each hour after, also
+  // while it runs in the tray.
+  $effect(() => {
+    if (!started || !vault?.id) return;
+    void snapshots.runIfDue();
+    const timer = setInterval(() => void snapshots.runIfDue(), 3_600_000);
+    return () => clearInterval(timer);
   });
   // The tray icon follows the engine's setting, as the Mac's menu bar extra does.
   $effect(() => {

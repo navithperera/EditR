@@ -9,6 +9,7 @@
   import AISettings from "./settings/AISettings.svelte";
   import AtlasSettings from "./settings/AtlasSettings.svelte";
   import ChangeSettings from "./settings/ChangeSettings.svelte";
+  import CheckUpSettings from "./settings/CheckUpSettings.svelte";
   import DevicesSettings from "./settings/DevicesSettings.svelte";
   import EditorSettings from "./settings/EditorSettings.svelte";
   import FolderSettings from "./settings/FolderSettings.svelte";
@@ -26,6 +27,7 @@
     { id: "changes", title: "AI Changes", icon: "shield" },
     { id: "search", title: "Search", icon: "search" },
     { id: "atlas", title: "Atlas", icon: "globe" },
+    { id: "checkUp", title: "Check Up", icon: "stethoscope" },
     { id: "ais", title: "Connected AIs", icon: "connected" },
     { id: "history", title: "History", icon: "clock" },
     { id: "usage", title: "Usage", icon: "gauge" },
@@ -86,6 +88,8 @@
         <ChangeSettings bind:notice />
       {:else if pane.id === "search"}
         <SearchSettings />
+      {:else if pane.id === "checkUp"}
+        <CheckUpSettings />
       {:else if pane.id === "ais"}
         <AISettings bind:notice />
       {:else if pane.id === "usage"}

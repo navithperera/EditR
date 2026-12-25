@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Check Up on Windows** in Settings looks over the memory folder, search, history, free space, the MCP helper, each AI app and LM Studio in one place, with Copy Diagnostics, as on the Mac.
+- **Snapshots on Windows.** Settings › Memory Folder › Snapshots keeps dated archives of your memories and their history in a folder you choose, by hand or once a day, and restores one into a new folder.
+- **Passwords and keys stay out of imports on Windows.** Lines that look like one are left out before any AI reads them, and EditR says how many.
+- **Start LM Studio's server from EditR on Windows,** in Settings › Models or Check Up. EditR tells apart LM Studio not installed, closed, and open with its server off.
+- **Enough space before downloads on Windows.** EditR checks for the model's size plus 2 GB free, and says what to free.
 - **One damaged file no longer stops EditR.** A note with broken properties, a file that isn't UTF-8 text or a stray file among the suggested changes used to make search, the overview and Home fail. It's now left out, hidden from AIs and named in Settings › Check Up until it's fixed.
 - **Private notes stay private.** A note that starts with a byte-order mark, as Notepad can write, keeps its sensitivity on every system, and a sensitivity EditR doesn't know, such as `confidential`, counts as private, for connected AIs and DreamR.
 - AIs can no longer save a password, key or card number through `confirm_memory`, as with every other tool.

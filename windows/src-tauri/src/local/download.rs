@@ -191,6 +191,23 @@ impl Asset {
     pub fn needs(self) -> Option<Asset> {
         matches!(self, Asset::Phi | Asset::Embedder | Asset::Speech).then_some(Asset::Runtime)
     }
+    /// The bytes still to fetch, with what it needs first: what an earlier try left counts.
+    fn remaining(self, models: &Path) -> u64 {
+        if self.installed(models) {
+            return 0;
+        }
+        let dir = self.dir(models);
+        let have = |name: String| std::fs::metadata(dir.join(name)).map_or(0, |m| m.len());
+        let files: u64 = self
+            .files()
+            .iter()
+            .map(|f| {
+                let got = have(f.name.into()).max(have(format!("{}.part", f.name)));
+                f.size.saturating_sub(got)
+            })
+            .sum();
+        files + self.needs().map_or(0, |first| first.remaining(models))
+    }
     /// Whether every file arrived and was checked.
     pub fn installed(self, models: &Path) -> bool {
         self.dir(models).join(COMPLETE).is_file()
@@ -239,6 +256,8 @@ pub fn fetch(
     // One download at a time, so two never write the same folder.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let bytes = asset.remaining(models);
+    crate::disk::room("This download", bytes, models)?;
     fetch_one(asset, models, stop, progress)
 }
 
@@ -484,6 +503,21 @@ mod tests {
         assert_eq!(Asset::from_key("phi"), Some(Asset::Phi));
         assert_eq!(Asset::Phi.needs(), Some(Asset::Runtime));
         assert_eq!(Asset::Speech.needs(), Some(Asset::Runtime));
+    }
+
+    #[test]
+    fn what_an_earlier_try_left_counts_towards_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let all = Asset::Phi.remaining(dir.path());
+        assert_eq!(all, Asset::Phi.size() + Asset::Runtime.size());
+        let runtime = Asset::Runtime.dir(dir.path());
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join(COMPLETE), b"").unwrap();
+        assert_eq!(Asset::Phi.remaining(dir.path()), Asset::Phi.size());
+        let phi = Asset::Phi.dir(dir.path());
+        std::fs::create_dir_all(&phi).unwrap();
+        std::fs::write(phi.join(format!("{}.part", PHI[0].name)), b"abc").unwrap();
+        assert_eq!(Asset::Phi.remaining(dir.path()), Asset::Phi.size() - 3);
     }
 
     #[test]

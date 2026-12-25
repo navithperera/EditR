@@ -116,6 +116,7 @@ import micFill from "@fluentui/svg-icons/icons/mic_20_filled.svg?raw";
 import waveform from "@fluentui/svg-icons/icons/pulse_20_regular.svg?raw";
 import gauge from "@fluentui/svg-icons/icons/gauge_20_regular.svg?raw";
 import doneFill from "@fluentui/svg-icons/icons/checkmark_circle_20_filled.svg?raw";
+import stethoscope from "@fluentui/svg-icons/icons/stethoscope_20_regular.svg?raw";
 import comment from "@fluentui/svg-icons/icons/comment_20_regular.svg?raw";
 export const icons = {
   undo,
@@ -128,6 +129,7 @@ export const icons = {
   gauge,
   doneFill,
   comment,
+  stethoscope,
   hand,
   shieldAlert,
   folder,

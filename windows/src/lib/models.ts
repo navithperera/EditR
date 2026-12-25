@@ -8,9 +8,18 @@ export interface StudioModel {
 export interface Inventory {
   models: StudioModel[];
   available: number;
+  /** Where LM Studio stands: its server answers, the app is open without it, or neither. */
+  status: "running" | "serverOff" | "closed" | "notInstalled";
   error: string;
   ollama: string[];
   phi: boolean;
+}
+/** What to tell the owner when LM Studio's models can't be listed. */
+export function studioExplanation(status: Inventory["status"]): string {
+  if (status === "notInstalled") return "LM Studio isn't installed. Install it from lmstudio.ai to use its models on this PC.";
+  if (status === "closed") return "LM Studio isn't running. Start its server to use its models.";
+  if (status === "serverOff") return "LM Studio is open but its server is off, so its models can't be used.";
+  return "";
 }
 export const slots = [
   { id: "fast", title: "Fast", name: "Holo 3.1 0.8B" },
