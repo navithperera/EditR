@@ -85,6 +85,40 @@ def run(binary, directory):
         for line in child.stdout:
             json.loads(line)
         assert child.returncode == 0
+def run_chat(binary, directory):
+    """The read-only server for AIs in EditR's own chats."""
+    env = dict(os.environ, EDITR_SUPPORT_DIR=str(directory / "Support"))
+    def cli(*args):
+        return json.loads(subprocess.check_output([binary, *args, "--json"], env=env))["data"]
+    cli("vault", "init", "--path", str(directory / "Brain"), "--name", "Demo")
+    note = directory / "Brain" / "knowledge" / "optics.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("---\ntype: knowledge\n---\n# Optics\n\n## Facts\n\n- A prism splits light. _(smoke)_\n"
+                    "- The prism is in the safe. _(smoke \u00b7 private)_\n")
+    cli("sync")
+    calls = [("initialize", dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="claude-code", version="1"))),
+             ("tools/list", {}),
+             ("tools/call", dict(name="search_memory", arguments=dict(query="prism"))),
+             ("tools/call", dict(name="delete_memory", arguments=dict(path="knowledge/optics.md", source_ai="x", reason="x")))]
+    with subprocess.Popen([binary, "mcp", "--chat"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        replies = []
+        for number, (method, params) in enumerate(calls):
+            child.stdin.write(json.dumps(dict(jsonrpc="2.0", id=number, method=method, params=params)) + "\n")
+            if number == 0:
+                child.stdin.write(json.dumps(dict(jsonrpc="2.0", method="notifications/initialized", params={})) + "\n")
+            child.stdin.flush()
+            replies.append(json.loads(child.stdout.readline()))
+        child.stdin.close()
+        child.wait(timeout=10)
+    assert {t["name"] for t in replies[1]["result"]["tools"]} == {"get_brain_overview", "search_memory", "read_note"}
+    found = replies[2]["result"]["content"][0]["text"]
+    assert "splits light" in found and "safe" not in found, found
+    assert "error" in replies[3] or replies[3]["result"].get("isError"), replies[3]
+    assert note.exists()
+    clients = cli("access", "list")["clients"]
+    assert clients["editr chats"] == "normal" and "claude-code" not in clients
 with tempfile.TemporaryDirectory() as tmp:
     run(sys.argv[1], Path(tmp))
+with tempfile.TemporaryDirectory() as tmp:
+    run_chat(sys.argv[1], Path(tmp))
 print("MCP stdio passed: initialize, sixteen tools, review, live vault switching, JSON-only stdout")

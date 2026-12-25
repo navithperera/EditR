@@ -38,9 +38,9 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
   var title: String {
     switch self {
     case .handsFree: "Hands-free"
-    case .rightOption: "Hold Right Option"
-    case .rightCommand: "Hold Right Command"
-    case .function: "Hold Fn"
+    case .rightOption: "Push to talk: hold Right Option"
+    case .rightCommand: "Push to talk: hold Right Command"
+    case .function: "Push to talk: hold Fn"
     }
   }
   /// The key's name in a sentence, such as "Right Option".
@@ -104,8 +104,15 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
   @Published private(set) var talkKey = LiveTalkKey.handsFree
   /// The talk key is held down.
   @Published private(set) var talking = false
-  /// Live hears the microphone now: on, not muted, and hands-free or the talk key held.
-  var listens: Bool { on && !muted && (talkKey == .handsFree || talking) }
+  /// Push to Live: Live waits as a small button at the side of the screen, with the microphone off.
+  @Published private(set) var resting = false
+  /// A reply came while Live was resting.
+  @Published private(set) var unread = false
+  /// When something last happened in Live, for shrinking it after a quiet while.
+  private var lastActive = Date.now
+  private var restWatch: Task<Void, Never>?
+  /// Live hears the microphone now: on, awake, not muted, and hands-free or the talk key held.
+  var listens: Bool { on && !resting && !muted && (talkKey == .handsFree || talking) }
   @Published var issue = ""
   /// The chat Live sends to and speaks for.
   private(set) weak var room: WavRRoom?
@@ -117,6 +124,11 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
   static var readsReplies: Bool { LiveReplies.saved != .bubble }
   /// Settings: talking over a reply stops it, and stops the AI writing.
   static var interrupts: Bool { UserDefaults.standard.object(forKey: "liveInterrupts") as? Bool ?? true }
+  static let pushToLiveKey = "livePushToLive"
+  /// Settings: Live shrinks to its small button after a quiet while. Off unless turned on.
+  static var pushToLive: Bool { UserDefaults.standard.bool(forKey: pushToLiveKey) }
+  /// How long Live stays open with nothing happening before it shrinks.
+  static let restAfter: TimeInterval = 20
   static let voiceProcessingKey = "liveVoiceProcessing"
   static let nearVoiceKey = "liveNearVoiceOnly"
   /// Settings: hands-free, only a voice clearly louder than the room starts listening, and a
@@ -232,27 +244,11 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     activity.listening = key == .handsFree
     let feed = feed
     feed.set(activity: activity)
-    // Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
-    // suppresses background noise. If the microphone won't start with it, Live starts without.
-    var started: (engine: AVAudioEngine, speaker: AVAudioPlayerNode)?
-    var failure: Error?
-    for processing in Self.processesVoice ? [true, false] : [false] {
-      do {
-        started = try Self.startMicrophone(processing: processing, feed: feed)
-        break
-      } catch {
-        failure = error
-      }
-    }
-    guard let (engine, speaker) = started else {
+    do { try openMicrophone() } catch {
       feed.set(activity: nil)
-      issue = "The microphone couldn't start: \(failure?.localizedDescription ?? "unknown error")"
+      issue = "The microphone couldn't start: \(error.localizedDescription)"
       return
     }
-    let input = engine.inputNode
-    self.engine = engine
-    self.speaker = speaker
-    cancelsEcho = input.isVoiceProcessingEnabled
     self.recognizer = recognizer
     self.activity = activity
     self.room = room
@@ -262,8 +258,11 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     talkKey = key
     talking = false
     on = true
+    resting = false
+    unread = false
     muted = false
     watchTalkKey()
+    watchForQuiet()
     // The sensitivity slider takes effect at once, so it can be tuned while talking.
     settingsWatch = NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: .main
@@ -274,6 +273,93 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     if chosen == .apple { restartRequest(listen: true) }
     if let model { load(model) }
     LiveBubble.shared.watch()
+  }
+
+  /// Apple's voice processing cancels the echo of what the engine plays, EditR's replies, and
+  /// suppresses background noise. If the microphone won't start with it, Live starts without.
+  private func openMicrophone() throws {
+    var failure: Error?
+    for processing in Self.processesVoice ? [true, false] : [false] {
+      do {
+        let (engine, speaker) = try Self.startMicrophone(processing: processing, feed: feed)
+        self.engine = engine
+        self.speaker = speaker
+        cancelsEcho = engine.inputNode.isVoiceProcessingEnabled
+        return
+      } catch {
+        failure = error
+      }
+    }
+    throw failure ?? CocoaError(.featureUnsupported)
+  }
+  private func closeMicrophone() {
+    engine?.stop()
+    engine?.inputNode.removeTap(onBus: 0)
+    engine = nil
+    speaker?.stop()
+    speaker = nil
+  }
+
+  // MARK: Push to Live
+
+  /// Shrinks Live to its small button and lets go of the microphone. The chat, its driver and
+  /// anything the AI is doing carry on; a reply that comes meanwhile waits to be read.
+  func rest() {
+    guard on, !resting else { return }
+    resting = true
+    talking = false
+    quiet?.cancel()
+    interruptSpeaking()
+    restartRequest(listen: false)
+    activity?.listening = false
+    // Anything half said is dropped, not sent.
+    utterance += 1
+    ignoring = true
+    activity?.flush()
+    closeMicrophone()
+    heard = ""
+    level = 0
+    LiveBubble.shared.watch()
+  }
+  /// Opens Live again, listening at once. A new engine each time: the microphone or speakers may
+  /// have changed while it rested.
+  func wake() {
+    guard on, resting else { return }
+    do { try openMicrophone() } catch {
+      issue = "The microphone couldn't start: \(error.localizedDescription)"
+      return
+    }
+    resting = false
+    unread = false
+    lastActive = .now
+    issue = ""
+    ignoring = false
+    activity?.hold(false)
+    activity?.listening = listens
+    restartRequest(listen: true)
+    LiveBubble.shared.watch()
+  }
+  /// The Push to Live shortcut: wakes or shrinks Live, or starts Go Live when it's off.
+  func pushed() {
+    if !on { HandsFree.shared.toggle() } else if resting { wake() } else { rest() }
+  }
+  static func shouldRest(enabled: Bool, busy: Bool, quietFor: TimeInterval) -> Bool {
+    enabled && !busy && quietFor >= restAfter
+  }
+  private func watchForQuiet() {
+    restWatch?.cancel()
+    lastActive = .now
+    restWatch = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, let self, self.on else { return }
+        let usr = UsRSession.shared, marks = ScreenMarks.shared
+        let busy = self.resting || self.speaking || self.talking || self.loading || !self.heard.isEmpty || usr.isBusy || usr.pending != nil
+          || self.room?.typing.isEmpty == false || marks.pointing || marks.writing != nil
+        if busy { self.lastActive = .now }
+        if Self.shouldRest(enabled: Self.pushToLive, busy: busy, quietFor: Date.now.timeIntervalSince(self.lastActive)) { self.rest() }
+      }
+    }
   }
 
   /// The microphone's engine, with a player for replies. The mixer is made before voice
@@ -311,15 +397,15 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     if let settingsWatch { NotificationCenter.default.removeObserver(settingsWatch) }
     settingsWatch = nil
     talking = false
+    restWatch?.cancel()
+    restWatch = nil
+    resting = false
+    unread = false
     restartRequest(listen: false)
-    engine?.stop()
-    engine?.inputNode.removeTap(onBus: 0)
-    engine = nil
+    playTurn += 1
+    closeMicrophone()
     feed.set(activity: nil)
     activity = nil
-    playTurn += 1
-    speaker?.stop()
-    speaker = nil
     voice.stopSpeaking(at: .immediate)
     spoken = []
     speaking = false
@@ -345,7 +431,7 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
   // MARK: Listening
 
   private func voiceEvent(_ event: VoiceActivity.Event) {
-    guard on else { return }
+    guard on, !resting else { return }
     switch event {
     case .level(let heardLevel):
       level = muted || (speaking && !Self.interrupts) ? 0 : heardLevel
@@ -446,6 +532,19 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
 
   private func settingsChanged() {
     guard on, let activity else { return }
+    // A different way to talk takes effect at once.
+    let key = LiveTalkKey.saved
+    if key != talkKey {
+      talkKey = key
+      talking = false
+      quiet?.cancel()
+      if !resting {
+        activity.flush()
+        activity.listening = listens
+        restartRequest(listen: true)
+      }
+      watchTalkKey()
+    }
     let gate = Self.gate(for: talkKey)
     if activity.gate != gate { activity.gate = gate }
   }
@@ -480,6 +579,9 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
 
   private func talkKeyChanged(_ down: Bool) {
     guard on, talkKey != .handsFree, down != talking else { return }
+    // Holding the key while Live rests opens it first.
+    if down, resting { wake() }
+    guard !resting else { return }
     talking = down
     if down {
       guard !muted else { return }
@@ -553,9 +655,7 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     let usr = UsRSession.shared
     // An approval is waiting: "allow" or "deny" answers it, hands-free.
     if let pending = usr.pending {
-      let forChat: Bool
-      if case .confirm = pending.kind { forChat = false } else { forChat = true }
-      if let answer = Self.approvalAnswer(said, canAllowForChat: forChat) {
+      if let answer = Self.approvalAnswer(said, canAllowForChat: !pending.once) {
         usr.respond(answer)
         return
       }
@@ -584,6 +684,11 @@ enum LiveTalkKey: String, CaseIterable, Sendable {
     let text = Self.forSpeech(message)
     guard !text.isEmpty else { return }
     lastReply = (sender, Self.withoutAINotes(message))
+    lastActive = .now
+    guard !resting else {
+      unread = true
+      return
+    }
     guard voiced, Self.readsReplies else { return }
     say(named ? "\(sender): \(text)" : text)
   }

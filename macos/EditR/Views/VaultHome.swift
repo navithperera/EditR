@@ -261,7 +261,7 @@ struct VaultHome: View {
       await models.refresh()
       guard !Task.isCancelled else { return }
       let keys = models.models.map(\.key)
-      if UsRDriver.Local.allCases.allSatisfy({ $0.pick(from: keys) != nil }) {
+      if UsRDriver.Local.allCases.allSatisfy({ !$0.supported || $0.pick(from: keys) != nil }) {
         UserDefaults.standard.set(true, forKey: ModelSetup.seenKey)
       } else if brain.sheet == nil {
         brain.sheet = .modelSetup

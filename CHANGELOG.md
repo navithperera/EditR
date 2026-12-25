@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.7.2
 
+- **AIs in chats check your memories.** In Solo, Group and Council, EditR looks for memories that match each message you send and gives them to the AIs answering, so you don't have to ask. Claude and Codex can also look further with read-only tools. A line under each reply names the notes that were found. It's on by default: turn it off in Settings › Chats, or for one chat in its ⋯ menu. Chats see everyday memories only, unless you change “editr chats” in Settings › Connected AIs.
+- **Other apps can use this Mac's AI.** Turn it on in Settings › Connected AIs, then give an app the address and key. Any app that takes an OpenAI-compatible server can use Apple Intelligence and your LM Studio models while EditR is open. Only apps on this Mac can connect.
+- **AIs can point things out on your screen.** In Computer Use and Go Live, Claude, Codex and Gemini can outline something and put a short numbered note beside it. Five show at once unless you change it in Settings › Computer Use, from one to eight, or turn notes off. Clicks go through them. They go when you choose Clear, switch apps or press ⌃⌥Esc, and when what they point at moves. Models on this Mac can't add them.
+- **Mark things yourself.** Choose the pointing hand in the Live bubble, or Mark Something on Screen in a chat's Computer Use menu, then click something or drag a box around it. Type a note, or in Live just talk, and Claude, Codex or Gemini is told what you marked and where it is.
+- **Push to Live.** Keep Live ready without it listening. It shrinks to a small button at the right of the screen and turns the microphone off; press the button, or a shortcut you choose, to talk again. Shrink it yourself from the Live bubble, or turn on Push to Live in Settings to have it happen after 20 quiet seconds. A dot shows when a reply is waiting.
+- **Push to talk is easier to reach.** Right-click the microphone in the Live bubble to choose the key to hold. Changing it takes effect at once.
+- **The Live and Computer Use bar follows your style, and moves with your voice.** Native is Liquid Glass with an edge that glows as you talk, Folio is paper with a rippling pen line, Bloom swells in your colour, and Retro is stacked pixels with a red equalizer. With Reduce Motion on, they show how loud you are without the ripples and jumps.
+- **Settings are easier to find your way around.** Type in **Find a setting** to jump to one. The sidebar is grouped by what you're doing. Go Live, push to talk and reply voices are together in Live & Voice, shortcuts have their own page, and Fast and Medium's models are only in Models. Check Now is gone, since EditR notices outside changes itself.
+- **Gemma is the new Fast for Computer Use.** Gemma 4 E2B, tuned by Kamil Pyć's Skyfall, chooses the control a step means from the names on the screen, in about a tenth of a second, on the Neural Engine. EditR runs it itself, without LM Studio. Download it in Settings › Models (3.2 GB); it needs macOS 27.
+- **Holo 3.1 0.8B is now Medium,** and Holo 4B, which took about ten seconds a step, is no longer recommended. If you used Fast, EditR moves you to Gemma when it's already on your Mac and otherwise keeps your Holo. A model of your own in Medium stays there.
+- **Fast can ask Medium** for what it can't find by name, if you allow more than one model in memory at a time.
+- **Fast understands casual wording.** "Uh", "like" and "for me" no longer trip it, and "go to YouTube" opens the site. Gemma rewrites what EditR still can't read as steps, using only what you said, and shows you them before anything runs. It asks for clearer steps when you give it a goal; a driver such as Claude plans those.
+- **"Close YouTube"** closes the tab when that's what your browser is showing, instead of looking for an app called YouTube.
+- **Load Gemma yourself, or leave it on Auto.** Settings › Models has Load and Unload buttons, and a choice of Auto, which loads Gemma when Fast needs it and unloads it after five minutes unused, or Manual.
+- **Gemma loads without writing to the SSD.** macOS unpacked about 963 MB of temporary files on every load. They now go to a RAM disk that is removed once Gemma is ready. The first load after a download, or an update to Gemma's helper or macOS, still writes the compiled model once.
+- **See, delete or remake Gemma's converted copy.** macOS keeps a 1.2 GB copy of the model converted for the Neural Engine. Settings › Models shows whether it's there, with Delete, or Convert when it's missing. macOS also keeps a protected copy of its own, which EditR can't see or delete.
+- **Tidy what I say.** On-Device Computer Use can take rambling and false starts out of a request first, with Apple Intelligence or Gemma. If you changed your mind partway, you see the steps before anything runs. It starts off, in Settings › Computer Use.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1

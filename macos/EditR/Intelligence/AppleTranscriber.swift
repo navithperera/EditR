@@ -14,7 +14,7 @@ actor AppleTranscriber {
     case audio
     var errorDescription: String? {
       switch self {
-      case .language: "Apple’s transcriber doesn’t have your language on this Mac. Choose another recogniser in Settings › Voice."
+      case .language: "Apple’s transcriber doesn’t have your language on this Mac. Choose another recogniser in Settings › Live & Voice."
       case .audio: "The audio couldn’t be prepared."
       }
     }

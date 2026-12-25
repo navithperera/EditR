@@ -4,7 +4,7 @@ EditR is a local-first Markdown memory vault for AI assistants. It runs on Apple
 
 | | Where | Status |
 |---|---|---|
-| **Mac** | `macos/` | Released (0.7.1), [Mac development checklist](docs/mac-verification.md) |
+| **Mac** | `macos/` | Released (0.7.2), [Mac development checklist](docs/mac-verification.md) |
 | **Windows** | `windows/`, [see below](#editr-on-windows-preview) | Preview, on the `feature/windows` branch |
 | **Android** | `android/`, [see below](#editr-for-android) | Companion app for the Mac and the Windows PC |
 
@@ -107,7 +107,7 @@ With saving on and an idle Solo or Group room off air, choose **Edit and Branch*
 
 On Mac, **⌘K** finds actions, settings, chats, notes, models and commands. **⌘⇧F** focuses on chat and holds unsolicited on-air posts. The first reply to an explicit mention or card answer comes through. Exit Focus to see them. Drop a file on EditR in Finder to attach it in a fresh Solo chat.
 
-Settings › Computer Use offers two optional shortcuts. Quick capture lets you dictate, drop a selection or small text file, ask Solo, or save through the memory organizer. Computer Use opens a prompt for the frontmost app and runs with the on-device model. Press **⌃⌥Esc** to stop.
+Settings › Shortcuts offers optional shortcuts. Quick capture lets you dictate, drop a selection or small text file, ask Solo, or save through the memory organizer. Computer Use opens a prompt for the frontmost app and runs with the on-device model. Press **⌃⌥Esc** to stop.
 
 On Mac, two buttons beside the message field rewrite what you typed or dictated, in place. Press the same button again to undo.
 
@@ -139,11 +139,34 @@ The sidebar button hides or shows the chat list, and in Group and Council the to
 
 **Chat memory:** Claude Code, Codex and Gemini each keep one conversation for the whole chat and are sent only what's new, so they remember everything said, not just the latest messages. Those conversations are kept in each AI's own history, as with any chat you have with it.
 
+**Memories in chats:** for each message you send, EditR searches your memories and gives the AIs answering up to eight that match, or four for a model on this Mac. Small talk finds nothing. Only your own messages are looked up, never another AI's. Claude Code and Codex also get read-only tools (`editr-engine mcp --chat`) to search and read further; Gemini and the Council's members get what EditR found. All of them share one access level, “editr chats” in Settings › Connected AIs, because they read each other's replies. What a cloud AI is given goes to its service, and Claude or Codex may include it in a web search if web search is on. Turn it off under **Check my memories in chats** in Settings › Chats, or for one chat in its **⋯** menu. Turning it off starts each AI's conversation again from the chat, which still shows what they already said.
+
+### Let other apps use this Mac's AI
+
+Turn on **Let other apps use this Mac's AI** in Settings › Connected AIs. EditR then serves the OpenAI-style API at `http://127.0.0.1:47821/v1`, with `GET /models` and `POST /chat/completions`. In the other app, choose an OpenAI-compatible server and paste the address and key.
+
+    curl http://127.0.0.1:47821/v1/chat/completions \
+      -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
+      -d '{"model": "editr", "messages": [{"role": "user", "content": "Say hello"}]}'
+
+`editr` means the model chosen in Settings; `apple-intelligence` and LM Studio's model names work too. LM Studio models take whatever LM Studio supports, such as pictures and tools; Apple Intelligence takes text. An app that asks for a stream gets the finished answer in one piece. EditR has to be open. The server listens on this Mac only, needs the key for every request, never adds your memories, and keeps nothing apps send. Claude, Codex and Gemini aren't offered, because they run on your own plans. To let an AI app read your memories, connect it over MCP instead.
+
 ### Computer Use
 
-Choose an executor in Settings › Computer Use. Fast uses the configured local finder, macOS Accessibility and local text recognition. **Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and sends one LM Studio request at a time. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
+Choose an executor in Settings › Computer Use.
 
-**Auto retry with Holo Medium** defaults to off. It is disabled while conserving memory. With that limit off, you can opt in to retry a conflicting label with a loaded local Holo 4B.
+- **Fast** is Gemma 4 E2B, tuned by [Skyfall](https://github.com/PycKamil/skyfall) to choose a control from a list. EditR runs it itself on the Neural Engine, in about a tenth of a second for most steps. It needs macOS 27 and a 3.2 GB download from Settings, plus about 1.3 GB that macOS adds when it prepares the model. It reads the names of controls, so it can't find one that has no name, and it stops rather than guess.
+- **Medium** is Holo 3.1 0.8B in LM Studio. It looks at the screen, so it also finds controls with no name, in about half a second. On macOS 26, use Medium.
+
+Fast takes casual wording too. EditR drops fillers such as "uh" itself. When it still can't read a request, Gemma rewrites it as steps and the card at the top of the screen shows them; nothing runs until you choose Run. A step that isn't in your own words is refused, and so is a request with a condition such as "don't", "unless" or "before". For a goal such as "reply to the latest email", choose a driver.
+
+**Tidy what I say**, off by default, has Apple Intelligence or Gemma take rambling out of an On-Device request first. Apple Intelligence did better in our small tests. If you corrected yourself, the card shows the steps first.
+
+Both first look for the exact name through macOS Accessibility and local text recognition. The files for Gemma go in `~/.litert-lm`, which Skyfall also uses, so one copy serves both apps. On Auto, Gemma loads when it is first needed and quits after five minutes unused; on Manual, only you load and unload it. The temporary files macOS unpacks at each load, about 963 MB, go to a RAM disk that is removed once Gemma is ready. Settings › Models also shows whether macOS's converted copy of the model (about 1.2 GB) is there, and can delete it or make it again.
+
+**Settings › Models › Conserve memory with one model at a time** defaults to on. EditR skips startup loads, checks free and inactive memory before loading, and runs one request at a time. EditR unloads Gemma before it uses an LM Studio model, and Gemma won't load while LM Studio has a model loaded. To switch models, unload the first one in Settings. Other applications can still use memory and load models independently.
+
+**Let Fast ask Medium** defaults to off. It is disabled while conserving memory. With that limit off, you can opt in to have Holo look for what Gemma can't find by name; both then stay in memory.
 
 Give the finder explicit steps, one per line. In a test document with a Search field, try the following sequence.
 
@@ -155,6 +178,12 @@ Give the finder explicit steps, one per line. In a test document with a Search f
 
 Wait and scroll look for a visible text label for up to ten observations. Keep quoted text on one line. The finder limits a sequence to 50 steps with a five-minute budget checked between steps. Check any **Unverified** result before repeating actions. Use Control–Option–Escape to stop.
 
+**Notes on the screen:** when Claude, Codex or Gemini drives, in Computer Use or Go Live, ask it to show you something, such as "Which of these settings should I change?". It can outline up to five things at once, each with a numbered note of up to 120 characters. Change the limit, or turn notes off, in Settings › Computer Use. Notes show on the main display only, over the app in front, and clicks go through them. If EditR hid its windows for the AI, they come back when the notes go: choose **Clear** at the bottom of the screen, switch apps or press ⌃⌥Esc. Scrolling or moving the window removes them too. EditR leaves notes out of the screenshots it gives AIs, but other apps' recordings and screen sharing can show them. Models on this Mac can't add notes.
+
+**Push to talk and Push to Live:** by default Live listens all the time. With push to talk it hears you only while you hold Right Option, Right Command or Fn; right-click the microphone in the Live bubble, or use **Listen** in Settings › Live & Voice. **Push to Live** keeps Live on but out of the way: it shrinks to a small button at the right of the screen, with the microphone off, and pressing the button opens it again. Use the arrow in the Live bubble, or turn on the setting to have it shrink after 20 seconds with nothing happening. An AI that's still working carries on, with Stop on screen, and a reply that arrives waits behind a blue dot instead of being read aloud. You can give Push to Live a shortcut in Settings › Shortcuts, which also starts Go Live when it's off.
+
+**Mark something yourself:** when you want to ask about something you can see, choose the pointing hand in the Live bubble, or **Mark Something on Screen…** in the chat's Computer Use menu. Click it, or drag a box around it. Then type a note and press Return; in Live you can just talk. Your marks are blue with letters, so you can say "what does A do?". Your message shows what was marked, such as "the button “Sync” in Safari", and the AI's next screenshot tells it where. Marking pauses the AI if it's working. Esc cancels. It works with Claude, Codex and Gemini as the driver, on the main display.
+
 **Show Computer Use diagnostics** reveals the local file `ComputerUse.log` in EditR’s Application Support folder. It records timestamps, process and run IDs, event types, resident memory and inference timings. It resets at about 256 KiB. It excludes prompts, pictures and control labels.
 
 ## On Air: invite AI chats you already have
@@ -165,7 +194,7 @@ Chats save as they go, including what invited AIs say; turn off **Save History**
 
 ## Security
 
-The app and its helper run with Apple's Hardened Runtime. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
+The app and its helpers run with Apple's Hardened Runtime. Gemma runs in a helper of its own, because Google's LiteRT-LM runtime isn't signed by EditR: only that helper may load it, after checking its SHA-256, and it runs with no network, no other programs and no writing outside model caches. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.
 
 ## EditR for Android
 

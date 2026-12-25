@@ -228,7 +228,20 @@ import SwiftUI
     var folders: [URL] = []
     /// Computer Use for this turn: only the driver gets it, in Direct or Hybrid.
     var computer: UsRMode = .off
+    /// Whether this AI may look further in the owner's memories, with read-only tools.
+    var memories = false
   }
+  /// Whether AIs here check the owner's memories. Starts as Settings › Chats says.
+  @Published var checksMemories = ChatMemories.byDefault {
+    didSet {
+      guard checksMemories != oldValue else { return }
+      if let chatID { ChatMemories.remember(chatID, checks: checksMemories) }
+      // Their own conversations hold memories they were already given.
+      if !checksMemories { for id in Array(sessions.keys) { forget(id) } }
+    }
+  }
+  /// Under a reply, the notes its AI was given.
+  @Published private(set) var memoryNotes: [Int: String] = [:]
   /// How this chat may use the computer (UsR). Off until the owner turns it on, and off again
   /// when the room ends.
   @Published var computerUse: UsRMode = .off {
@@ -318,7 +331,9 @@ import SwiftUI
   /// Every message since the room went on air, for saving. AIs are served the last 100.
   @Published private(set) var transcript: [Post] = []
   /// The saved chat this room continues, so saving updates it instead of adding a copy.
-  @Published var chatID: String?
+  @Published var chatID: String? {
+    didSet { if let chatID, chatID != oldValue, !checksMemories { ChatMemories.remember(chatID, checks: false) } }
+  }
   @Published var chatTitle = ""
   @Published var chatProject = ""
   /// Save the chat to the vault as it goes. New Chat turns this on; ending the room turns it off.
@@ -414,6 +429,8 @@ import SwiftUI
     edits.revoke()
     delayed = []
     routeNotes = [:]
+    memoryNotes = [:]
+    recalled = nil
     desktopTurn = nil
     commandTurn = nil
     // A branch change must not restore context the owner cleared.
@@ -467,10 +484,15 @@ import SwiftUI
     -> (text: String, session: AICommand.Session?)
   private let respond: Respond
   private let converse: Converse
+  typealias LookUp = @MainActor (String, String) async -> ChatMemories
+  private let lookUp: LookUp
+  private var recalled: (id: Int, message: String, found: ChatMemories)?
   /// Each command-line member's own conversation, and the latest post it has seen, so it
   /// remembers the whole chat and is sent only what is new.
   private var sessions: [String: (session: AICommand.Session, through: Int)] = [:]
-  init(respond: @escaping Respond = WavRRoom.generate, converse: @escaping Converse = WavRRoom.converseCommand) {
+  init(respond: @escaping Respond = WavRRoom.generate, converse: @escaping Converse = WavRRoom.converseCommand,
+    lookUp: @escaping LookUp = { await ChatMemories.find($0, earlier: $1) }) {
+    self.lookUp = lookUp
     self.respond = respond
     self.converse = converse
   }
@@ -487,6 +509,7 @@ import SwiftUI
   /// Open the chat with a new room code, on air or not.
   func start(onAir: Bool = true) {
     stop()
+    checksMemories = ChatMemories.byDefault
     code = UUID().uuidString.lowercased()
     sequence = 0
     live = true
@@ -696,6 +719,8 @@ import SwiftUI
     delayed = []
     routed = nil
     routeNotes = [:]
+    memoryNotes = [:]
+    recalled = nil
     desktopTurn = nil
     edits.stop()
     commandTurn = nil
@@ -788,6 +813,7 @@ import SwiftUI
   func resume(_ chat: SavedChatContent, onAir: Bool = true) {
     start(onAir: onAir)
     loadHistory(chat)
+    checksMemories = ChatMemories.byDefault && !ChatMemories.isOff(chat.id)
     chatID = chat.id
     chatTitle = chat.title
     chatProject = chat.project
@@ -1043,11 +1069,14 @@ import SwiftUI
     desktopTurn = sequence
     return true
   }
-  @discardableResult func say(_ text: String, files: [ChatAttachment] = [], spoken: Bool = false, original: String? = nil) -> Bool {
+  @discardableResult func say(_ words: String, files: [ChatAttachment] = [], spoken: Bool = false, original: String? = nil) -> Bool {
+    // What the owner marked on the screen goes with their words, where they can see it in the chat.
+    let text = ScreenMarks.shared.attached(to: words, in: self)
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard live, !message.isEmpty || !files.isEmpty, text.utf8.count <= Self.messageLimit,
       files.count <= ChatFiles.maxPerMessage, fileBytes + files.reduce(0, { $0 + $1.size }) <= ChatFiles.maxPerChat
     else { return false }
+    ScreenMarks.shared.sent(in: self)
     settleSolo()
     if !automatic, !ModelRouting.shared.offline, computerUse == .off,
       !mentionNames.contains(where: { Self.mentions(message, $0) }),
@@ -1074,8 +1103,10 @@ import SwiftUI
       say(text, spoken: true)
       return
     }
-    append(sender: Self.ownerName, message: text, kind: .owner, quiet: true, spoken: true)
-    usr.hear(text)
+    let message = ScreenMarks.shared.attached(to: text, in: self)
+    ScreenMarks.shared.sent(in: self)
+    append(sender: Self.ownerName, message: message, kind: .owner, quiet: true, spoken: true)
+    usr.hear(message)
   }
   /// A message from the owner's phone: while Computer Use works it reaches the working AI
   /// mid-task, as Live does; otherwise it's a message like any typed one.
@@ -1083,8 +1114,10 @@ import SwiftUI
     let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let usr = UsRSession.shared
     guard live, usr.isBusy, !message.isEmpty, message.utf8.count <= Self.messageLimit else { return say(message) }
-    append(sender: Self.ownerName, message: message, kind: .owner, quiet: true)
-    usr.hear(message, spoken: false)
+    let marked = ScreenMarks.shared.attached(to: message, in: self)
+    ScreenMarks.shared.sent(in: self)
+    append(sender: Self.ownerName, message: marked, kind: .owner, quiet: true)
+    usr.hear(marked, spoken: false)
     return true
   }
   /// Stops the AIs writing a reply now. Their sessions stay, so they carry on from the next message.
@@ -1523,6 +1556,15 @@ import SwiftUI
       guard live, !Task.isCancelled, shared == folders, members.contains(member) else { return }
       persona += excerpt
     }
+    // Only the owner's own messages are looked up, so nobody else in the chat can fish for memories.
+    let looks = checksMemories && !handoff && command == nil && trigger.kind == .owner
+    var memories = ChatMemories()
+    if looks {
+      memories = await recall(trigger)
+      guard live, !Task.isCancelled, checksMemories, members.contains(member) else { return }
+      // Apple Intelligence and models on this Mac have less room.
+      persona += member.onDevice ? memories.prompt(limit: 4, bytes: 1200) : memories.prompt()
+    }
     let key = !handoff && !member.onDevice && command == nil && desktopTurn == trigger.id && trigger.kind == .owner
       ? edits.start(self, member: member, turn: trigger.id) : nil
     defer { if let key { edits.close(key) } }
@@ -1537,7 +1579,7 @@ import SwiftUI
     }
     let context = Context(editToken: key, references: key == nil ? [] : edits.activeReferences.map(\.name),
       referenceOnly: key != nil && !edits.editing, command: command, files: trigger.files, folders: shared,
-      computer: drives && command == nil ? computerUse : .off)
+      computer: drives && command == nil ? computerUse : .off, memories: looks)
     do {
       let text: String
       if member.onDevice {
@@ -1590,6 +1632,7 @@ import SwiftUI
       if let items = TurnMeter.current?.helpers, !items.isEmpty { helpers[id] = items }
       if let reading = TurnMeter.current?.usage { usage[id] = reading }
       ModelRouting.shared.record(member, started: began, success: true)
+      if let caption = memories.caption { memoryNotes[id] = caption }
       if let routed, routed.id == trigger.id { routeNotes[id] = "\(member.name) · Auto · \(routed.reason)" }
     } catch {
       guard !Task.isCancelled, live, members.contains(where: { $0.id == member.id }) else { return }
@@ -1616,6 +1659,15 @@ import SwiftUI
       }
       issue = "\(member.name) couldn't reply: \(error.localizedDescription)"
     }
+  }
+  func noteMemories(_ memories: ChatMemories, on id: Int) { memoryNotes[id] = memories.caption }
+  /// The memories for one of the owner's messages, searched once however many AIs answer it.
+  func recall(_ trigger: Post) async -> ChatMemories {
+    if let recalled, recalled.id == trigger.id, recalled.message == trigger.message { return recalled.found }
+    let earlier = posts.last { $0.kind == .owner && $0.id < trigger.id }?.message ?? ""
+    let found = await lookUp(trigger.message, earlier)
+    recalled = (trigger.id, trigger.message, found)
+    return found
   }
   static func generate(_ member: Member, _ persona: String, _ prompt: String, _ context: Context) async throws -> String {
     // Driving in Hybrid: the model plans with the tools for the model on this Mac.
@@ -1659,7 +1711,7 @@ import SwiftUI
     return try await AICommand.reply(
       tool, prompt, model: model, effort: effort, webSearch: search, keep: true, resume: session,
       seconds: context.computer == .off ? 300 : 1800, files: context.files, folders: context.folders, computer: context.computer, pluginSkill: context.command?.plugin == true, editToken: context.editToken,
-      references: context.references, referenceOnly: context.referenceOnly)
+      references: context.references, referenceOnly: context.referenceOnly, memories: context.memories)
   }
 
 }
@@ -1947,6 +1999,7 @@ struct ChatView: View {
                 Button("Copy Invite", systemImage: "person.badge.plus") { copyInvite() }
               }
               Toggle("Stay Tuned", isOn: $room.stayTuned)
+              Toggle("Check My Memories", isOn: $room.checksMemories)
               Toggle("Save History", isOn: Binding(get: { room.autosave }, set: { room.keepHistory($0) }))
               Divider()
               Button(room.chatID != nil ? "Name…" : "Save…", systemImage: room.chatID != nil ? "pencil" : "square.and.arrow.down") {
@@ -2116,6 +2169,9 @@ struct ChatView: View {
               if let items = room.helpers[post.id], !items.isEmpty { HelperPanel(items: items) }
               if let why = room.routeNotes[post.id] {
                 Text(why).editrFont(.caption).foregroundStyle(.secondary)
+              }
+              if let used = room.memoryNotes[post.id] {
+                Label(used, systemImage: "brain").editrFont(.caption).foregroundStyle(.secondary)
               }
               if let original = room.originals[post.id] {
                 DisclosureGroup("What you wrote") { Text(original).textSelection(.enabled) }
