@@ -16,6 +16,10 @@ use std::{
 const PREFIX: &str = "EditR snapshot ";
 const SUFFIX: &str = ".tar.gz";
 const BUNDLE: &str = "history.bundle";
+/// A Git repository the owner keeps in the memory folder, as some Obsidian setups do, stays out
+/// of snapshots, and out of what is restored from older ones: EditR keeps history outside the
+/// folder. Both GNU tar and the bsdtar of macOS and Windows match the name at any depth.
+const NO_GIT: &str = "--exclude=.git";
 
 /// Snapshots in `folder`, newest first.
 fn snapshots(folder: &Path) -> Result<Vec<PathBuf>> {
@@ -85,7 +89,8 @@ pub fn create(s: &Store, folder: &Path, keep: usize) -> Result<Value> {
             .find(|name| !folder.join(name).exists())
             .context("No free name")?;
         let partial = staging.join("archive.part");
-        let mut args: Vec<&std::ffi::OsStr> = vec!["-czf".as_ref(), partial.as_os_str()];
+        let mut args: Vec<&std::ffi::OsStr> =
+            vec!["-czf".as_ref(), partial.as_os_str(), NO_GIT.as_ref()];
         args.extend(parts);
         args.extend(["-C".as_ref(), root.as_os_str(), ".".as_ref()]);
         tar(&args)?;
@@ -137,6 +142,7 @@ pub fn restore(file: &Path, dest: &Path) -> Result<Value> {
     tar(&[
         "-xzf".as_ref(),
         file.as_os_str(),
+        NO_GIT.as_ref(),
         "-C".as_ref(),
         dest.as_os_str(),
     ])?;

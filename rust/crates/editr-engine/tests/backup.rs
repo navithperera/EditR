@@ -67,3 +67,41 @@ fn snapshots_keep_the_newest_and_restore_with_history() {
     );
     assert!(error.contains("empty folder"), "{error}");
 }
+
+/// A memory folder that is also a Git repository, as Obsidian's Git plugin makes it.
+#[test]
+fn a_git_repository_in_the_folder_doesnt_stop_a_restore() {
+    let v = Vault::open("", "direct");
+    v.write("knowledge/tide.md", "# Tide\n");
+    v.write(".git/HEAD", "ref: refs/heads/main\n");
+    v.write(".gitignore", "*.tmp\n");
+    let away = tempfile::TempDir::new().unwrap();
+    let folder = away.path().join("Snapshots");
+    fs::create_dir(&folder).unwrap();
+    let made = call("backup create", json!({"folder": folder.to_str().unwrap()}));
+    // One made by an earlier version, with the repository inside.
+    let old = away.path().join("old.tar.gz");
+    let packed = std::process::Command::new("tar")
+        .arg("-czf")
+        .arg(&old)
+        .arg("-C")
+        .arg(&v.root)
+        .arg(".")
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    for (n, file) in [made["file"].as_str().unwrap(), old.to_str().unwrap()]
+        .into_iter()
+        .enumerate()
+    {
+        let dest = away.path().join(format!("Restored {n}"));
+        call(
+            "backup restore",
+            json!({"file": file, "dest": dest.to_str().unwrap()}),
+        );
+        assert!(dest.join("knowledge/tide.md").exists());
+        assert!(dest.join(".gitignore").exists());
+        assert!(!dest.join(".git").exists());
+    }
+    assert!(v.root.join(".git/HEAD").exists(), "the owner's stays");
+}
