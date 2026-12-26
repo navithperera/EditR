@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.4
 
 - **Connected apps can ask your AIs.** Apps connected to EditR, such as Spectralyzer, can list Claude, Codex, your LM Studio models and the on-device model, and ask one a question, with no chat to set up. Off until you turn on **Let connected apps ask your AIs** in Settings › Connected AIs. You see each app's first question, whole, before it is sent. The AI answers once, and EditR takes away its tools, files, memories and web search. An app can have two questions going at a time. Gemini isn't offered, because nothing can keep it away from your files.
 
