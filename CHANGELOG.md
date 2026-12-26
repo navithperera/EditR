@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- **Computer Use finds more controls by name.** Names such as "Sign In", "Show in Finder", "New Folder" and "Open" are matched whole, instead of losing a word. "Click New Folder" no longer settles for a control called "New", and "Click Music in the sidebar" no longer opens the Music app. Gemma is asked for the control alone, without "click", which it answers better.
+
 ## 0.7.2
 
 - **AIs in chats check your memories.** In Solo, Group and Council, EditR looks for memories that match each message you send and gives them to the AIs answering, so you don't have to ask. Claude and Codex can also look further with read-only tools. A line under each reply names the notes that were found. It's on by default: turn it off in Settings › Chats, or for one chat in its ⋯ menu. Chats see everyday memories only, unless you change “editr chats” in Settings › Connected AIs.
@@ -19,7 +23,6 @@
 - **Gemma loads without writing to the SSD.** macOS unpacked about 963 MB of temporary files on every load. They now go to a RAM disk that is removed once Gemma is ready. The first load after a download, or an update to Gemma's helper or macOS, still writes the compiled model once.
 - **See, delete or remake Gemma's converted copy.** macOS keeps a 1.2 GB copy of the model converted for the Neural Engine. Settings › Models shows whether it's there, with Delete, or Convert when it's missing. macOS also keeps a protected copy of its own, which EditR can't see or delete.
 - **Tidy what I say.** On-Device Computer Use can take rambling and false starts out of a request first, with Apple Intelligence or Gemma. If you changed your mind partway, you see the steps before anything runs. It starts off, in Settings › Computer Use.
-- **Computer Use finds more controls by name.** Names such as "Sign In", "Show in Finder", "New Folder" and "Open" are matched whole, instead of losing a word. "Click New Folder" no longer settles for a control called "New", and "Click Music in the sidebar" no longer opens the Music app. Gemma is asked for the control alone, without "click", which it answers better.
 - Snapshots work on Windows for memory folders with history. Git refused the form of the path EditR gave it.
 
 ## 0.7.1
