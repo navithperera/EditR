@@ -111,8 +111,8 @@ import SwiftUI
     }
     return result
   }
-  func choose(bytes: Int, files: Int) async throws -> (WavRRoom.Member.Engine, String)? {
-    let models = candidates()
+  func choose(bytes: Int, files: Int, without: AICommand.Kind? = nil) async throws -> (WavRRoom.Member.Engine, String)? {
+    let models = candidates().filter { without == nil || $0.engine.command != without }
     let levels = ChatLevels.shared
     let stops = levels.stops
     let start = levels.startLevel

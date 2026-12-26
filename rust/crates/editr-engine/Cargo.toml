@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/navithperera/EditR"
 
 [dependencies]
+editr-channel = { path = "../editr-channel" }
 editr-core = { path = "../editr-core" }
 fs2 = "0.4"
 anyhow = "1"
@@ -31,4 +32,3 @@ core-foundation-sys = "0.8"
 # Windows has no system SQLite: compile it in, with full-text search.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
-editr-channel = { path = "../editr-channel" }

@@ -22,7 +22,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .changes: ["Ask me first", "Apply at once", "File imports with", "Undo history", "Protect note files", "Tidy up older notes"]
     case .search: ["Search by meaning", "Open Atlas in", "Folder lines", "Orbit", "Momentum"]
     case .dreamr: ["Dream Now", "Reorganize on a schedule", "Recent dreams"]
-    case .ais: ["Connect Claude, Codex or Gemini", "What each AI may do", "Permissions for AIs", "Setup codes", "AIs on the web", "Other apps", "OpenAI-compatible API", "API key"]
+    case .ais: ["Connect Claude, Codex or Gemini", "What each AI may do", "Permissions for AIs", "Setup codes", "AIs on the web", "Other apps", "OpenAI-compatible API", "API key", "Let connected apps ask your AIs", "Questions from apps"]
     case .chats: ["New chats start in", "Solo, Group and Council", "Effort slider", "Check my memories", "Web search", "On air", "Clean up and Tune messages", "Snippets", "Plugins", "Code mode", "Folder access", "Jobs and projects", "Workflows"]
     case .models: ["Gemma", "Holo", "Fast and Medium", "LM Studio", "Download a model", "Load and unload", "Conserve memory"]
     case .usage: ["Plan limits", "Tokens"]
@@ -461,6 +461,7 @@ private struct AISettings: View {
       AIConnectionsSection()
       AccessLevels()
       IntelligenceAPISection(notice: $notice)
+      AskSettings(center: Brain.shared.asks)
       PermissionSettings(notice: $notice)
       Section {
         LabeledContent {
@@ -1197,6 +1198,7 @@ struct MenuUtility: View {
           ChatHubStatus(chat: brain.chat)
         }
         PermissionCards(center: brain.permissions, compact: true)
+        AskCards(center: brain.asks, compact: true)
         if brain.vault != nil {
           MiniAtlas { path in
             open()

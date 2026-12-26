@@ -192,6 +192,12 @@ A chat is off air until you turn **On Air** on, beside the chat, or in the **⋯
 
 Chats save as they go, including what invited AIs say; turn off **Save History** in the chat's menu to stop. **Name…** sets its title and project. A chat stays open while EditR's window is open, even behind other apps, and AIs read the latest 100 messages. Saved chats go in `_chats/` in your memory folder as readable Markdown, out of reach of AIs' EditR tools. You can open, continue, rename and delete them, and organize them into projects. A council's answers are saved; how it worked is shown only while the chat is open.
 
+## Let connected apps ask your AIs
+
+Turn on Settings › Connected AIs › **Let connected apps ask your AIs**, and an app connected to EditR's helper can use the AIs you already have. `ask_models` lists the models an app may ask, and which stay on this computer: Claude, Codex, LM Studio and the on-device model. `ask_ai` asks one of them, or the one Auto chooses, a question of up to 24,000 bytes.
+
+EditR shows each app's first question with the app's name, the model and the whole message: **Allow Once**, **Always Allow** or **Decline**. Apps name themselves, so allow one only if you just asked for it. The AI answers once, in an empty folder, with no tools, files, memories or web search. Claude runs with every tool off. Codex runs without your settings, plugins, servers or a shell, and its sandbox blocks reading your files. Gemini isn't offered, because Antigravity has no switch that takes its file tools and servers away. An app can have two questions going at a time. An app you always allow is known only by the name it gives, so another app could use that name. Answers use your plan with that AI. EditR keeps questions and answers in memory only, for ten minutes, and never logs them.
+
 ## Security
 
 The app and its helpers run with Apple's Hardened Runtime. Gemma runs in a helper of its own, because Google's LiteRT-LM runtime isn't signed by EditR: only that helper may load it, after checking its SHA-256, and it runs with no network, no other programs and no writing outside model caches. AIs that EditR runs itself, for chats, Reorganize and Explain, start in an empty folder: Claude Code with no tools, Codex with a read-only sandbox, and Gemini in Antigravity's sandbox with no way to approve changes. They see only what EditR sends them. The microphone is used only while you dictate.

@@ -270,6 +270,8 @@ pub struct Ask {
     pub effort: String,
     pub web_search: bool,
     pub seconds: u64,
+    /// Leave out the owner's own MCP servers, EditR's memories among them.
+    pub alone: bool,
 }
 
 /// One answer to a prompt, with no tools except web search when asked; nothing saved.
@@ -408,6 +410,10 @@ async fn reply_with_driver(
     resume: Option<&Session>,
     driver: Option<Driver<'_>>,
 ) -> Result<(String, Option<Session>), String> {
+    // Antigravity has no switch that takes its file tools and servers away.
+    if options.alone && tool.kind == Kind::Gemini {
+        return Err("Gemini can't be kept away from files, so apps can't ask it.".into());
+    }
     let keep = keep || resume.is_some();
     let seconds = if options.seconds == 0 {
         300
@@ -453,6 +459,9 @@ async fn reply_with_driver(
             if options.web_search {
                 args.extend(["--allowedTools".into(), SEARCH_TOOLS.into()]);
             }
+            if options.alone {
+                args.push("--strict-mcp-config".into());
+            }
             if let Some(resume) = resume {
                 args.extend(["--resume".into(), resume.id.clone()]);
             } else if keep {
@@ -478,7 +487,13 @@ async fn reply_with_driver(
         }
         Kind::Codex => {
             let answer = answer_file.to_string_lossy().into_owned();
-            if resume.is_some() {
+            if options.alone {
+                args.push("exec".into());
+                args.extend(codex_alone());
+                args.extend(["--skip-git-repo-check", "--color", "never", "-o"].map(String::from));
+                args.push(answer);
+                args.push("--ephemeral".into());
+            } else if resume.is_some() {
                 // `exec resume` has no --sandbox option; the config key does the same.
                 args.extend(
                     [
@@ -763,20 +778,53 @@ pub fn parse_gemini_models(text: &str) -> Vec<Model> {
         .collect()
 }
 
+/// Codex's own settings file, or nothing when there is none.
+fn codex_config() -> String {
+    std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".codex").join("config.toml"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+}
+
+/// Codex with nothing but the message, as the Mac's `AICommand.codexAlone`: without the owner's
+/// settings, so none of their servers, plugins or rules, and without a shell, pictures, connected
+/// apps or helpers. A Codex that doesn't know one of these switches stops with an error instead of
+/// running without it. The profile is a second lock: read-only mode can read any file.
+pub fn codex_alone() -> Vec<String> {
+    let mut args = vec!["--ignore-user-config".to_owned(), "--ignore-rules".into()];
+    for feature in ["shell_tool", "unified_exec", "apps", "plugins"] {
+        args.extend(["--disable".into(), feature.into()]);
+    }
+    for feature in [
+        "view_image",
+        "remote_plugin",
+        "multi_agent",
+        "computer_use",
+        "browser_use",
+        "browser_use_external",
+        "in_app_browser",
+        "hooks",
+        "image_generation",
+        "goals",
+    ] {
+        args.extend(["-c".into(), format!("features.{feature}=false")]);
+    }
+    for setting in [
+        "default_permissions=\"alone\"",
+        "permissions.alone.filesystem={\":minimal\"=\"read\"}",
+    ] {
+        args.extend(["-c".into(), setting.into()]);
+    }
+    args
+}
+
 /// The model Codex uses by default, from its own settings.
 pub fn codex_default_model() -> String {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
-        return String::new();
-    };
-    let path = PathBuf::from(home).join(".codex").join("config.toml");
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find(|l| l.starts_with("model") && !l.starts_with("model_"))
-                .and_then(|l| l.split_once('='))
-                .map(|(_, v)| v.trim().trim_matches('"').to_owned())
-        })
+    codex_config()
+        .lines()
+        .find(|l| l.starts_with("model") && !l.starts_with("model_"))
+        .and_then(|l| l.split_once('='))
+        .map(|(_, v)| v.trim().trim_matches('"').to_owned())
         .unwrap_or_default()
 }
 

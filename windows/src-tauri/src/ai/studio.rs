@@ -243,10 +243,11 @@ pub(super) async fn reply(
     key: &str,
     system: &str,
     user: &str,
+    length: lmstudio::Length,
 ) -> Result<String, String> {
     let _reservation = TURN.lock().await;
     let id = ensure(addr, key).await?;
-    lmstudio::chat(addr, &id, system, user).await
+    lmstudio::chat_within(addr, &id, system, user, length).await
 }
 
 #[tauri::command]

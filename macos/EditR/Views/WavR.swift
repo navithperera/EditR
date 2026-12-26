@@ -1767,7 +1767,9 @@ enum LMStudio {
     else { return false }
     return info.type == "vlm"
   }
-  static func chat(model: String, system: String, user: String, pictures: [Data] = []) async throws -> String {
+  static func chat(
+    model: String, system: String, user: String, pictures: [Data] = [], tokens: Int = 300, seconds: TimeInterval = 90
+  ) async throws -> String {
     struct Body: Encodable {
       struct Message: Encodable {
         let role: String
@@ -1806,7 +1808,7 @@ enum LMStudio {
     }
     var request = URLRequest(url: base.appendingPathComponent("chat/completions"))
     request.httpMethod = "POST"
-    request.timeoutInterval = 90
+    request.timeoutInterval = seconds
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(
       Body(
@@ -1815,7 +1817,7 @@ enum LMStudio {
           .init(role: "system", content: .text(system)),
           .init(role: "user", content: pictures.isEmpty ? .text(user) : .parts(user, pictures)),
         ],
-        max_tokens: 300, temperature: 0.7))
+        max_tokens: tokens, temperature: 0.7))
     let (data, response) = try await LocalModels.shared.completion(request, model: model)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw EngineFailure(message: "LM Studio did not answer. Check that its local server is running.")

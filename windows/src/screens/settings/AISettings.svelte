@@ -140,6 +140,26 @@
 <ChatStops />
 
 <Section
+  header="Questions from apps"
+  footer="Apps connected to EditR, such as Spectralyzer, can list Claude, Codex and the models on this PC, and ask one a question. Gemini isn't offered, because nothing can keep it away from your files. You see each app's first question before it is sent. The AI answers once, with no tools, files, memories or web search, and EditR keeps the question and answer only in memory, for ten minutes."
+>
+  <Switch
+    title="Let connected apps ask your AIs"
+    detail="Answers use your plan with that AI, and the question goes to its provider unless the AI runs on this PC."
+    checked={prefs.values.asksFromApps}
+    onchange={(value) => prefs.set("asksFromApps", value)}
+  />
+  {#each prefs.values.askAllowedApps as app (app)}
+    <Labeled title={app} detail="Always allowed">
+      <Button
+        title="Ask me again before {app} asks an AI"
+        onclick={() => prefs.set("askAllowedApps", prefs.values.askAllowedApps.filter((a) => a !== app))}>Remove</Button
+      >
+    </Labeled>
+  {/each}
+</Section>
+
+<Section
   header="Permission requests"
   footer="When an AI app wants to run a command or change a file and would normally ask you, it asks in EditR instead: Allow, Deny or Dismiss. Dismiss puts a request aside as a red badge beside that AI in chats and Set Up AIs, where you can still answer it. If EditR is closed or you don't answer in time, the app asks you itself. Turning an app on adds EditR to that app's hooks settings and keeps a copy of the file as it was; turning it off removes only EditR's entry. Start a new session in the app for the change to take effect."
 >
