@@ -1084,7 +1084,7 @@ import Security
         "id": .string(pending.id.uuidString), "title": .string(pending.title), "step": .string(pending.step),
         "message": .string(pending.message), "picture": JSON(approvalPicture?.jpeg),
       ]
-      if case .confirm = pending.kind { approval["once"] = true }
+      if pending.once { approval["once"] = true }
       state["approval"] = .object(approval)
     }
     if let chat {

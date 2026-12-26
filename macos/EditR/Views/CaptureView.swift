@@ -1,21 +1,18 @@
 import SwiftUI
 
 struct ShortcutSettings: View {
-  @AppStorage("talkToWriter") private var talkToWriter = false
-  @AppStorage("speakChatReplies") private var speakReplies = false
   @ObservedObject private var access = QuickAccess.shared
   var body: some View {
     Section("Shortcuts") {
       ForEach(QuickAccess.Action.allCases, id: \.rawValue) { action in
-        Picker(action == .computer ? "Computer Use" : action == .talk ? "Push to talk" : "Quick capture", selection: Binding(
+        Picker(action.title, selection: Binding(
           get: { access.keys[action] ?? -1 }, set: { access.register(action, key: $0) })) {
           Text("Off").tag(-1)
           ForEach(QuickAccess.choices) { chord in Text("⌃⌥" + chord.name).tag(chord.key) }
         }
       }
-      Toggle("Clean up what I say", isOn: $talkToWriter)
-      Toggle("Speak replies in the selected chat", isOn: $speakReplies)
       Text("Hold Push to talk to dictate into the selected chat. Release to review the draft or press Escape to cancel.")
+      Text("Push to Live opens Live or shrinks it to the side, and starts Go Live when it's off.")
       Text("Try ⌃⌥Space for Computer Use. ⌃⌥Esc stops a run.").foregroundStyle(.secondary)
       if !access.issue.isEmpty { Text(access.issue).foregroundStyle(.orange) }
     }

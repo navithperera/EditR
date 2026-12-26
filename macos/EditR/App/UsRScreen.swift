@@ -243,6 +243,11 @@ import UniformTypeIdentifiers
     guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
     return UsRGuard.Target(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "")
   }
+  /// The title of the window an app has in front.
+  static func windowTitle(in pid: pid_t) -> String {
+    guard let window: AXUIElement = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) else { return "" }
+    return attribute(window, kAXTitleAttribute) ?? ""
+  }
   /// The app a target belongs to.
   static func pid(of bundleID: String) -> pid_t? {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier

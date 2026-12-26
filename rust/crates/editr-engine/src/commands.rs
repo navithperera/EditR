@@ -680,6 +680,16 @@ pub fn run(cmd: &str, a: &Value) -> Result<Value> {
             ensure!(query.len() <= 2048, "Shorten the memory query");
             Ok(json!(s.search_at(query, None, 3, 0)?))
         }
+        "recall" => {
+            ensure!(opt("_client").is_none(), "Look up memories on the desktop");
+            let asked: Value = serde_json::from_str(req("content")?).context("Invalid message")?;
+            crate::recall::find(
+                &mut s,
+                asked["message"].as_str().context("Missing message")?,
+                asked["earlier"].as_str().unwrap_or(""),
+                limit("limit", 8)?,
+            )
+        }
         "search" => Ok(json!(s.search_at(
             req("query")?,
             opt("type").or(opt("note_type")),

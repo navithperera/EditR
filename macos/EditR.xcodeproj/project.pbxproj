@@ -106,10 +106,11 @@
 			name = "Embed Rust engine";
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/editr-engine",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/editr-gemma",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "exec \"$SRCROOT/../scripts/build-rust.sh\"";
+			shellScript = "set -e\n\"$SRCROOT/../scripts/build-rust.sh\"\nexec \"$SRCROOT/../scripts/build-gemma.sh\"";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -140,7 +141,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				CODE_SIGN_ENTITLEMENTS = EditR.entitlements;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -151,7 +152,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.editr.app;
 				PRODUCT_NAME = EditR;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -176,7 +177,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				CODE_SIGN_ENTITLEMENTS = EditR.entitlements;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -187,7 +188,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "EditR listens only after you press the microphone or Live button in a chat, until you press it again, to turn what you say into messages.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "EditR turns your speech into text, on this Mac when your language allows, for chat messages and Live.";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.editr.app;
 				PRODUCT_NAME = EditR;
 				DEAD_CODE_STRIPPING = YES;

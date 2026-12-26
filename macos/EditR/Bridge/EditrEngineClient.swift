@@ -27,7 +27,7 @@ struct EditrEngineClient: Sendable {
     return try await Task.detached(priority: .userInitiated) {
       // Small composer requests stay in memory. Drain stdout concurrently with
       // stdin so a large argument cannot deadlock the two pipes.
-      let inMemory = args.first == "writer" || args.first == "code" || args.first == "plugins" || args.first == "jobs" || args.first == "projects" || args.first == "route" || args.first == "skills" || args.first == "questions"
+      let inMemory = args.first == "writer" || args.first == "recall" || args.first == "code" || args.first == "plugins" || args.first == "jobs" || args.first == "projects" || args.first == "route" || args.first == "skills" || args.first == "questions"
         || args.starts(with: ["chats", "usage"]) || args.starts(with: ["chats", "handoff"])
       // File-backed stdin prevents pipe backpressure for large memory dumps.
       let process = Process()

@@ -30,7 +30,7 @@ import FoundationModels
   enum Choice: Hashable, Sendable {
     /// Claude, Codex or Gemini: drives Computer Use in the chosen mode.
     case command(UsRSession.Hands)
-    /// Holo (or a reasoning model) alone, doing each task on this Mac (On-Device).
+    /// Gemma, Holo or a reasoning model alone, doing each task on this Mac (On-Device).
     case local(UsRDriver.Local)
     /// Another model on this Mac: plans in Hybrid while the model on this Mac clicks.
     case lmStudio(String)
@@ -66,8 +66,7 @@ import FoundationModels
       let raw = defaults.string(forKey: "handsFreeKind") ?? ""
       let model = defaults.string(forKey: "handsFreeModel") ?? ""
       switch raw {
-      case "mage", "medium": return .local(.medium)
-      case "holo": return .local(.holo)
+      case "gemma", "holo", "medium", "mage": return .local(UsRDriver.Local.saved(raw) ?? .holo)
       case "lmstudio": return model.isEmpty ? .command(.haiku) : .lmStudio(model)
       case "apple": return .apple
       default:
@@ -91,7 +90,7 @@ import FoundationModels
     }
   }
   /// Every model Go Live can use: each Claude model, Codex's and Gemini's from the apps on this
-  /// Mac, Holo (Fast and Medium) alone, the other LM Studio models, and Apple Intelligence.
+  /// Mac, Gemma (Fast) and Holo (Medium) alone, the other LM Studio models, and Apple Intelligence.
   static func choices(installed: Set<AICommand.Kind>, local: [String], apple: Bool, current: Choice) -> [Choice] {
     var choices: [Choice] = []
     if installed.contains(.claude) || installed.isEmpty {
@@ -103,7 +102,7 @@ import FoundationModels
     if installed.contains(.gemini) {
       choices += MixRCatalog.geminiModels.map { .command(.init(kind: .gemini, model: $0.slug, name: $0.name)) }
     }
-    for kind in [UsRDriver.Local.holo, .medium] where kind.pick(from: local) != nil { choices.append(.local(kind)) }
+    for kind in UsRDriver.Local.allCases where kind.pick(from: local) != nil { choices.append(.local(kind)) }
     let lookers = Set(UsRDriver.Local.allCases.compactMap { $0.pick(from: local) })
     choices += local.filter { !lookers.contains($0) && UsRDriver.Local.of($0) == nil && !$0.lowercased().contains("embed") }.map(Choice.lmStudio)
     if apple { choices.append(.apple) }
@@ -145,7 +144,7 @@ import FoundationModels
         room.addSeat(.command(kind: driver.kind, model: driver.model, effort: driver.effort, search: false))
       }
       guard let member = room.members.last(where: isDriver) else {
-        issue = "\(driver.name) isn't available. Choose another AI for Go Live in Settings › Computer Use."
+        issue = "\(driver.name) isn't available. Choose another AI for Go Live in Settings › Live & Voice."
         return
       }
       room.driverID = member.id
