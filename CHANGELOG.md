@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- **Computer Use finds more controls by name.** Names such as "Sign In", "Show in Finder", "New Folder" and "Open" are matched whole, instead of losing a word. "Click New Folder" no longer settles for a control called "New", and "Click Music in the sidebar" no longer opens the Music app. Gemma is asked for the control alone, without "click", which it answers better.
+
 ## 0.7.2
 
 - **AIs in chats check your memories.** In Solo, Group and Council, EditR looks for memories that match each message you send and gives them to the AIs answering, so you don't have to ask. Claude and Codex can also look further with read-only tools. A line under each reply names the notes that were found. It's on by default: turn it off in Settings › Chats, or for one chat in its ⋯ menu. Chats see everyday memories only, unless you change “editr chats” in Settings › Connected AIs.

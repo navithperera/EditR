@@ -1549,7 +1549,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           continue
         case .waitFor, .scrollUntil:
           let label = step.target ?? ""
-          let key = UsRTree.key(for: label)
+          let names = UsRTree.searches(for: label) + (UsRTree.hasPlace(label) ? [UsRTree.key(for: label)] : [])
           var found = false
           var previous: Data?
           for attempt in 0..<10 {
@@ -1557,7 +1557,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
             try await waitWhilePaused()
             let shot = try await look()
             let labels = await lane.observer.read(shot)
-            if UsRTree.pick(labels, key: key) != nil {
+            if let name = UsRTree.named(labels, names), UsRTree.pick(labels, key: name) != nil {
               found = true
               break
             }
@@ -1620,10 +1620,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           if let target = step.target {
             acting = "Finding: \(target.prefix(80))"
             switch try await locate(target, check: step.kind != .scroll, shot: shot, model: model) {
-            case .found(let found, let source):
+            case .found(let found, let source, let name):
               point = found
               clickSource = source ?? "model"
-              pressKey = UsRTree.key(for: target)
+              pressKey = name ?? UsRTree.key(for: target)
             case .missed(let why): return ended("Blocked. " + why)
             case .app(let name):
               guard step.kind == .click || step.kind == .open || step.kind == .doubleClick else {
@@ -1662,7 +1662,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
           try checkStopped()
           relocated = false
           let target = UsRScreen.target(at: point, in: worksInBackground ? pid : nil)
-          if clickSource == "dock", step.kind == .click, let key = step.target.map(UsRTree.key(for:)) {
+          if clickSource == "dock", step.kind == .click, let key = pressKey {
             // The Dock moves its icons under a magnifying pointer: press the icon instead.
             clickSource = "driver"
             try await allow(UsRGuard.Target(bundleID: "com.apple.dock", appName: "Dock", role: "AXDockItem", title: key), needs: .click, step: "Click \(key) in the Dock")
@@ -1736,9 +1736,10 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).compactMap { Bundle(url: $0)?.bundleIdentifier })
   }
 
-  /// Where a step's target is on the screen, with a note for the report, or why it wasn't found.
+  /// Where a step's target is on the screen, with a note for the report and the name it was found
+  /// by, or why it wasn't found.
   private enum Located {
-    case found(CGPoint, String?)
+    case found(CGPoint, String?, name: String? = nil)
     case missed(String)
     /// No control on the screen has the name, but an app does: "Click Firefox" opens Firefox.
     case app(String)
@@ -1769,11 +1770,13 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
   /// A conflicting control name vetoes even two identical predictions.
   private func locate(_ target: String, check: Bool, shot: UsRScreen.Shot, model: String) async throws -> Located {
     let key = UsRTree.key(for: target)
+    let names = UsRTree.searches(for: target)
+    let hasPlace = UsRTree.hasPlace(target)
     let pid = worksInBackground ? lane.workApp : frontApp()
     let screenPid = worksInBackground ? lane.workApp : nil
     /// The app's controls, for finding the target by name and for snapping a model's point.
     var controls: [UsRTree.Candidate] = []
-    if check, !key.isEmpty, let pid, !target.lowercased().contains(" in ") {
+    if check, !names.isEmpty, let pid {
       let bounds = shot.bounds
       // The app's own menu (the bold one named after it) isn't what "Click Firefox" means.
       let appName = NSRunningApplication(processIdentifier: pid)?.localizedName.map(UsRTree.normalized)
@@ -1782,25 +1785,26 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
       try checkStopped()
       controls = candidates
       let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-      if let point = UsRTree.pick(candidates, key: key, shortest: 1) {
+      let wanted = UsRTree.named(candidates, names, shortest: 1)
+      if let wanted, let point = UsRTree.pick(candidates, key: wanted, shortest: 1) {
         // In a web page the spot is often an unnamed image inside the named link: fine, as long
         // as it belongs to this app, so a window covering the control isn't clicked instead.
         let name = UsRScreen.ownName(at: point, in: screenPid)
         let owner = UsRScreen.target(at: point, in: screenPid)?.bundleID
-        if UsRTree.agrees(name: name, with: key), name != nil || (owner != nil && owner == bundle) {
-          return .found(point, "tree")
+        if UsRTree.agrees(name: name, with: wanted), name != nil || (owner != nil && owner == bundle) {
+          return .found(point, "tree", name: wanted)
         }
       }
-      if UsRTree.ambiguous(candidates, key: key, shortest: 1) {
-        return .missed("Multiple controls named “\(key)”. Specify the location.")
+      if let wanted, UsRTree.ambiguous(candidates, key: wanted, shortest: 1) {
+        return .missed("Multiple controls named “\(wanted)”. Specify the location.")
       }
     }
     // The Dock's icons show no text, so neither the app's tree nor OCR finds "Click Firefox".
-    if check, !worksInBackground, !key.isEmpty, !target.lowercased().contains(" in ") {
+    if check, !worksInBackground, !names.isEmpty, !hasPlace {
       let bounds = shot.bounds
       let dock = await Task.detached(priority: .userInitiated) { UsRTree.dockItems(within: bounds) }.value
       try checkStopped()
-      if let point = UsRTree.pick(dock, key: key, shortest: 1) { return .found(point, "dock") }
+      if let name = UsRTree.named(dock, names, shortest: 1), let point = UsRTree.pick(dock, key: name, shortest: 1) { return .found(point, "dock", name: name) }
     }
     /// Reads the app's controls if the name search above didn't.
     func readControls() async {
@@ -1819,23 +1823,26 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     }
     defer { gemma?.cancel() }
     var labels: [UsRTree.Candidate] = []
-    if check, key.count > 1, !target.lowercased().contains(" in ") {
+    if check, !names.isEmpty, !hasPlace {
       labels = await lane.observer.read(shot)
       try checkStopped()
-      if UsRTree.ambiguous(labels, key: key) {
-        return .missed("More than one visible “\(key)”. Specify which one to use.")
+      let wanted = UsRTree.named(labels, names)
+      if let wanted, UsRTree.ambiguous(labels, key: wanted) {
+        return .missed("More than one visible “\(wanted)”. Specify which one to use.")
       }
-      if let point = UsRTree.pick(labels, key: key) {
+      if let wanted, let point = UsRTree.pick(labels, key: wanted) {
         guard let element = UsRScreen.target(at: point, in: screenPid),
-          UsRTree.acceptsLabel(key, role: element.role, ownName: UsRScreen.ownName(at: point, in: screenPid),
+          UsRTree.acceptsLabel(wanted, role: element.role, ownName: UsRScreen.ownName(at: point, in: screenPid),
             control: UsRScreen.controlName(at: point, in: screenPid))
         else { return .missed("The visible label and the control underneath it could not be matched.") }
-        return .found(point, "text")
+        return .found(point, "text", name: wanted)
       }
     }
     // Nothing visible has the name, but an app on this Mac does: open it rather than ask a
-    // small model to guess where an unlabelled icon is.
-    if check, !worksInBackground, UsRScreen.appURL(named: key) != nil { return .app(key) }
+    // small model to guess where an unlabelled icon is. “Music in the sidebar” isn't the app, but
+    // “Firefox in the Dock” is.
+    let app = target.replacing(/\s+(?:in|on|from)\s+(?:the\s+)?dock\s*$/.ignoresCase(), with: "")
+    if check, !worksInBackground, let name = UsRTree.names(for: app).first(where: { UsRScreen.appURL(named: $0) != nil }) { return .app(name) }
     var holo = model
     if let gemma {
       let chosen = try await withTaskCancellationHandler { try await gemma.value } onCancel: { gemma.cancel() }
@@ -1852,7 +1859,7 @@ struct UsRCrewMember: Codable, Hashable, Sendable, Identifiable {
     }
     if check { await readControls() }
     func agrees(_ name: String?, at point: CGPoint) -> Bool {
-      UsRTree.agrees(name: name, with: key) && !UsRTree.contradicts(key, at: point, labels: labels)
+      (names + [key]).contains { UsRTree.agrees(name: name, with: $0) && !UsRTree.contradicts($0, at: point, labels: labels) }
     }
     func ask(_ view: UsRScreen.Shot) async throws -> CGPoint? {
       try checkStopped()
