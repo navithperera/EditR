@@ -127,6 +127,8 @@ enum Sheet: String, Identifiable {
   let chats = WavRLibrary()
   /// Permission requests from AI coding apps, answered in EditR.
   let permissions = PermissionCenter()
+  /// Questions from connected apps to the owner's AIs.
+  let asks = AskCenter()
   /// Paired Android phones, connected through this Mac.
   let companion = CompanionServer()
   /// Other Macs this Mac is linked to.

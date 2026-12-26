@@ -14,8 +14,10 @@
   import Icon from "./components/Icon.svelte";
   import MiniAtlas from "./components/atlas/MiniAtlas.svelte";
   import PermissionCards from "./components/permissions/PermissionCards.svelte";
+  import AskCards from "./components/asks/AskCards.svelte";
   import TrayChat from "./components/chat/TrayChat.svelte";
   import { permissions } from "./lib/permissions.svelte";
+  import { asks } from "./lib/asks.svelte";
 
   look.apply(true);
 
@@ -33,6 +35,7 @@
       brain.menuAtlas = true;
       await brain.start();
       await permissions.follow();
+      await asks.follow();
       await local.start();
       // Fresh each time the panel opens.
       await getCurrentWindow().onFocusChanged(({ payload }) => payload && void brain.refresh());
@@ -126,6 +129,7 @@
   </div>
 
   <PermissionCards compact />
+  <AskCards compact />
 
   {#if brain.vault}
     <MiniAtlas open={(path) => void open({ path })} />

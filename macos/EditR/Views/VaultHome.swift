@@ -142,8 +142,11 @@ struct VaultHome: View {
         .toolbar(removing: .title)
         // AI apps' permission requests, on every screen.
         .safeAreaInset(edge: .top, spacing: 0) {
-          PermissionCards(center: brain.permissions)
-            .frame(maxWidth: 820)
+          VStack(spacing: 0) {
+            PermissionCards(center: brain.permissions)
+            AskCards(center: brain.asks)
+          }
+          .frame(maxWidth: 820)
         }
         .toolbar {
           ToolbarItem(placement: .principal) {

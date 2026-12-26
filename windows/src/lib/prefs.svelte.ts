@@ -80,6 +80,10 @@ export const defaults = {
   chatShowsAIs: true,
   /** Explain every AI permission request as it arrives. */
   explainAutomatically: false,
+  /** Connected apps may ask the owner's AIs a question (ask_ai). Off unless turned on. */
+  asksFromApps: false,
+  /** Apps whose questions run without asking first, by the name each gives itself. */
+  askAllowedApps: [] as string[],
 };
 export type Prefs = typeof defaults;
 

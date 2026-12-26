@@ -767,6 +767,15 @@ import SwiftUI
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
       _ = try await AICommand.reply(.init(kind: kind, url: fake), "Hello", keep: false)
       let args = try String(contentsOf: fake.appendingPathExtension("args"), encoding: .utf8).components(separatedBy: "\n")
+      // Asked by an app: Claude and Codex get no way to a file or server; Gemini can't be asked.
+      let alone = try? await AICommand.reply(.init(kind: kind, url: fake), "Hello", keep: false, alone: true)
+      precondition((alone == nil) == (kind == .gemini))
+      let locked = try String(contentsOf: fake.appendingPathExtension("args"), encoding: .utf8).components(separatedBy: "\n")
+      if kind == .claude { precondition(locked.contains("--strict-mcp-config") && !locked.contains("--mcp-config") && Array(locked.prefix(3)) == ["-p", "--tools", ""]) }
+      if kind == .codex {
+        precondition(Array(locked.dropFirst().prefix(AICommand.codexAlone.count)) == AICommand.codexAlone && !locked.contains("--sandbox"))
+        precondition(["shell_tool", "unified_exec", "apps", "plugins"].allSatisfy(AICommand.codexAlone.contains))
+      }
       _ = try await AICommand.reply(.init(kind: kind, url: fake), "Hello", keep: false, memories: true)
       let looking = try String(contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
       precondition(looking.contains("editr_memory") == (kind != .gemini), "Claude and Codex may look further")
@@ -1086,6 +1095,7 @@ import SwiftUI
     precondition(sent.last?.pictures == [picture(9)] && sent.first?.role == "system")
     precondition(UsRDriver.messages(task: "T", steps: [], now: picture(1)).count == 2)
     // Quick: EditR reads each step's action from the words; Holo only says where.
+    try await askRegressions()
     try await computerUseRegressions()
     typealias QStep = UsRDriver.Step
     precondition(UsRDriver.steps(in: "Click the Send button") == [QStep(kind: .click, target: "Click the Send button")])

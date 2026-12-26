@@ -142,9 +142,11 @@ enum AICommand {
     _ tool: Tool, _ prompt: String, model: String? = nil, effort: String? = nil, webSearch: Bool = false,
     keep: Bool, resume: Session? = nil, seconds: Double = 300, files: [ChatAttachment] = [], folders: [URL] = [],
     computer: UsRMode = .off, pluginSkill: Bool = false, editToken: String? = nil,
-    references: [String] = [], referenceOnly: Bool = false, memories: Bool = false
+    references: [String] = [], referenceOnly: Bool = false, memories: Bool = false, alone: Bool = false
   ) async throws -> (text: String, session: Session?) {
     guard await !ModelRouting.shared.offline else { throw Failure("Offline. Choose a local model.") }
+    // Antigravity has no switch that takes its file tools and servers away.
+    guard !alone || tool.kind != .gemini else { throw Failure("Gemini can't be kept away from files, so apps can't ask it.") }
     if let resume, !Session.valid(resume.folder) { throw Failure("Start a new conversation in an empty folder.") }
     let keep = keep || resume != nil
     let folder =
@@ -187,6 +189,8 @@ enum AICommand {
       arguments = ["-p", "--tools", claudeTools(webSearch: webSearch, files: staged != nil, folders: !folders.isEmpty)]
       // Its events, not only the answer, so the plan's 5-hour and weekly use can be read too.
       arguments += ["--output-format", "stream-json", "--verbose"]
+      // Alone: without the owner's own MCP servers, EditR's memories among them.
+      if alone { arguments.append("--strict-mcp-config") }
       // Computer Use: EditR's computer server for this turn only, through a port the app
       // opens now and closes after. Its tools are pre-approved here because the app's guard
       // asks the owner itself; no other MCP server is loaded.
@@ -215,7 +219,9 @@ enum AICommand {
       if let model, !model.isEmpty { arguments += ["--model", model] }
       if let effort, !effort.isEmpty { arguments += ["--effort", effort] }
     case .codex:
-      if resume != nil {
+      if alone {
+        arguments = ["exec"] + codexAlone + ["--skip-git-repo-check", "--color", "never", "-o", answerFile.path, "--ephemeral"]
+      } else if resume != nil {
         // `exec resume` has no --sandbox option; the config key does the same.
         arguments = ["exec", "resume", "--json", "-c", "sandbox_mode=\"read-only\"", "--skip-git-repo-check", "-o", answerFile.path]
       } else {
@@ -310,6 +316,17 @@ enum AICommand {
     if let resume { return (text, resume) }
     return (text, newID.map { Session(id: $0, folder: folder) })
   }
+
+  /// Codex with nothing but the message: without the owner's settings, so none of their servers,
+  /// plugins or rules, and without a shell, pictures, connected apps or helpers. An older or newer
+  /// Codex that doesn't know one of these switches stops with an error instead of running without
+  /// it. The profile is a second lock: read-only mode can read any file, this one only the system's.
+  static let codexAlone: [String] =
+    ["--ignore-user-config", "--ignore-rules"]
+    + ["shell_tool", "unified_exec", "apps", "plugins"].flatMap { ["--disable", $0] }
+    + ["view_image", "remote_plugin", "multi_agent", "computer_use", "browser_use", "browser_use_external", "in_app_browser", "hooks", "image_generation", "goals"]
+      .flatMap { ["-c", "features.\($0)=false"] }
+    + ["-c", "default_permissions=\"alone\"", "-c", "permissions.alone.filesystem={\":minimal\"=\"read\"}"]
 
   /// Claude Code's tools for a turn: web search when asked, and Read when there are files.
   /// The MCP server name EditR gives its computer server in a Claude Code run.

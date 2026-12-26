@@ -1,9 +1,10 @@
 //! The chats and the AIs EditR runs as the window sees them: Tauri commands over the hub, the
 //! saver that writes chats through the engine, and Set Up AIs. Every change to a chat is told to
 //! the windows as `chat-changed` with the chat's ID; a saved chat as `saved-chats-changed`.
+use super::asks::{Center as Asks, Choice};
 use super::council::{Budget, Leadership};
 use super::hub::Hub;
-use super::room::{Room, Saver, Shared};
+use super::room::{Engine, Room, Saver, Shared};
 use super::setup::{Member, Setup};
 use super::tools;
 use serde_json::{Map, Value, json};
@@ -609,6 +610,187 @@ async fn explain_in_chat(
         }
     }
     Err(format!("{ai} didn't reply in the chat within 90 seconds."))
+}
+
+// MARK: Questions from connected apps
+
+/// The models connected apps may ask: every one EditR can run now, under the names its menus use.
+pub fn ask_choices(chats: &Chats) -> Vec<Choice> {
+    let servers = chats.hub.shared.setup.read().unwrap().servers.clone();
+    // The local models as they are now: their servers start and stop at any time.
+    let local = tauri::async_runtime::block_on(super::lmstudio::all_models(&servers));
+    let setup = chats.hub.shared.setup.read().unwrap();
+    choices(&setup, &local)
+}
+
+/// Each command-line AI's models, then the local ones. "Default" is left out when an AI lists its
+/// models by name.
+pub fn choices(setup: &Setup, local: &[String]) -> Vec<Choice> {
+    let mut all = Vec::new();
+    // Not Gemini: Antigravity has no switch that takes its file tools and servers away.
+    for tool in setup.tools.iter().filter(|t| t.kind != tools::Kind::Gemini) {
+        let models = setup.models(tool.kind);
+        let named = models.iter().any(|(slug, _)| !slug.is_empty());
+        for (slug, _) in models.iter().filter(|(slug, _)| !named || !slug.is_empty()) {
+            let engine = asked_engine(setup, tool.kind, slug);
+            all.push(Choice {
+                id: format!("{}:{slug}", tool.kind.key()),
+                name: setup.catalog.base_name(&engine.as_member()),
+                local: false,
+            });
+        }
+    }
+    for model in local {
+        let engine = Engine::LmStudio {
+            model: model.clone(),
+        };
+        all.push(Choice {
+            id: engine.kind(),
+            name: setup.catalog.base_name(&engine.as_member()),
+            local: true,
+        });
+    }
+    all
+}
+
+/// A command-line AI on one model, at the effort Set Up AIs has for that AI if the model offers it,
+/// and with web search off.
+fn asked_engine(setup: &Setup, kind: tools::Kind, model: &str) -> Engine {
+    let mut member = Engine::Command {
+        kind,
+        model: model.into(),
+        effort: String::new(),
+        search: false,
+    }
+    .as_member();
+    if let Some(set) = setup.roster.iter().find(|m| m.engine == member.engine)
+        && setup.catalog.efforts(&member).contains(&set.effort)
+    {
+        member.effort = set.effort.clone();
+    }
+    Engine::from_member(&member, false)
+}
+
+/// The AI for an ID from `choices`.
+pub fn asked(setup: &Setup, id: &str) -> Option<Engine> {
+    let (kind, model) = id.split_once(':')?;
+    if kind == "lmstudio" {
+        return Some(Engine::LmStudio {
+            model: model.into(),
+        });
+    }
+    let kind = tools::Kind::from_key(kind).filter(|k| *k != tools::Kind::Gemini)?;
+    Some(asked_engine(setup, kind, model))
+}
+
+/// Ask one AI a connected app's question: no tools, files, memories or web search, and the message
+/// whole. Without a model, the stop new Solo chats start on answers, as a new chat's would.
+pub async fn answer_app(handle: AppHandle, job: super::asks::Job) -> super::asks::Answer {
+    let chats = handle.state::<Chats>();
+    let (engine, name, tool, servers) = {
+        let room = chats.hub.shown();
+        let (stops, start, _) = room.solo_stops();
+        let setup = chats.hub.shared.setup.read().unwrap();
+        let engine = match &job.model {
+            Some(id) => asked(&setup, id),
+            None => stops
+                .get(start)
+                .into_iter()
+                .chain(stops.iter())
+                .filter_map(|s| s.engine(false))
+                .find(|e| {
+                    !matches!(
+                        e,
+                        Engine::Command {
+                            kind: tools::Kind::Gemini,
+                            ..
+                        }
+                    )
+                })
+                .or_else(|| {
+                    let model = setup.lm_models.first()?.clone();
+                    Some(Engine::LmStudio { model })
+                }),
+        }
+        .ok_or("EditR has no AI to ask. Set one up in Settings › Connected AIs.")?;
+        let tool = match &engine {
+            Engine::Command { kind, .. } => Some(
+                setup
+                    .tools
+                    .iter()
+                    .find(|t| t.kind == *kind)
+                    .cloned()
+                    .ok_or_else(|| format!("{} isn't installed on this PC.", kind.app()))?,
+            ),
+            Engine::LmStudio { .. } => None,
+        };
+        let name = setup.catalog.base_name(&engine.as_member());
+        (engine, name, tool, setup.servers.clone())
+    };
+    let text = answer_with(&engine, tool.as_ref(), &servers, &job).await?;
+    if text.trim().is_empty() {
+        return Err(format!("{name} gave an empty answer."));
+    }
+    Ok((name, text.trim().to_owned()))
+}
+
+pub async fn answer_with(
+    engine: &Engine,
+    tool: Option<&tools::Tool>,
+    servers: &super::lmstudio::Servers,
+    job: &super::asks::Job,
+) -> Result<String, String> {
+    use super::asks::{persona, quoted};
+    let (system, message) = (persona(&job.sender), quoted(&job.sender, &job.message));
+    match (engine, tool) {
+        (Engine::Command { model, effort, .. }, Some(tool)) => {
+            let ask = tools::Ask {
+                model: model.clone(),
+                effort: effort.clone(),
+                web_search: false,
+                seconds: 600,
+                alone: true,
+            };
+            tools::ask(tool, &format!("{system}\n\n{message}"), &ask).await
+        }
+        (Engine::LmStudio { model }, _) => {
+            let length = super::lmstudio::Length {
+                tokens: 4000,
+                seconds: 600,
+            };
+            super::lmstudio::reply_within(servers, model, &system, &message, length)
+                .await
+                .map_err(|e| format!("{e} A long question may not fit in a local model."))
+        }
+        _ => Err("That AI isn't available.".into()),
+    }
+}
+
+/// The questions waiting for the owner.
+#[tauri::command]
+pub fn asks_list(center: State<'_, Arc<Asks>>) -> Value {
+    center.view()
+}
+
+/// The owner's answer: "once", "always" or "decline".
+#[tauri::command]
+pub fn asks_decide(center: State<'_, Arc<Asks>>, id: String, decision: String) {
+    let decision = match decision.as_str() {
+        "once" => super::asks::Decision::Once,
+        "always" => super::asks::Decision::Always,
+        _ => super::asks::Decision::Decline,
+    };
+    center.decide(&id, decision);
+}
+
+/// Whether connected apps may ask, and the apps always allowed, from the settings.
+pub fn asks_settings(settings: &Map<String, Value>) -> (bool, Vec<String>) {
+    let on = settings.get("asksFromApps") == Some(&Value::Bool(true));
+    let allowed = settings
+        .get("askAllowedApps")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    (on, allowed)
 }
 
 /// The AI apps on this PC that EditR can connect to its memories, and Claude Code's command-line
