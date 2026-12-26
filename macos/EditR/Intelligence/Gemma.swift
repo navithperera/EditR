@@ -478,7 +478,9 @@ import Foundation
   /// December 2026) it found 86 that way and 70 with "click the…", with none wrong either way.
   /// "Icon" goes too: it says how a control looks, and "the repeat icon" once matched "Icon View".
   nonisolated static func task(_ target: String, scrolling: Bool) -> String {
-    var words = clean(target, limit: 300)
+    // Steps arrive whole: “Click the Send button”, or “scroll in the sidebar”.
+    let said = clean(target, limit: 300)
+    var words = scrolling ? said.replacing(/^scroll\s+(?:in|on|over)\s+/.ignoresCase(), with: "") : UsRTree.withoutCommand(said)
     if words.lowercased().hasPrefix("the ") { words = String(words.dropFirst(4)) }
     if words.lowercased().hasSuffix(" icon") { words = String(words.dropLast(5)) }
     return scrolling ? "scroll in the " + words : words
